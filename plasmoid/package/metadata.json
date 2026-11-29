@@ -14,7 +14,7 @@
         "License": "GPL-2.0-or-later",
         "Name": "NetWatch",
         "Version": "0.1.0",
-        "Website": "https://github.com/Lucenx9/plasma-netwatch"
+        "Website": "https://github.com/Lucenx9/plasma-netwatch-public"
     },
     "X-Plasma-API-Minimum-Version": "6.0",
     "X-Plasma-NotificationArea": "true",
