@@ -1,25 +1,39 @@
-# CODING AGENTS: READ THIS FIRST
+# Plasma NetWatch
 
-This is a **handoff bundle** from Claude Design (claude.ai/design).
+NetWatch shows live download and upload rates in your KDE Plasma 6 panel. Open the widget to see traffic by application, inspect active and recently closed connections, or check usage against your monthly data limit.
 
-A user mocked up designs in HTML/CSS/JS using an AI design tool, then exported this bundle so a coding agent can implement the designs for real.
+## Install the widget
 
-## What you should do — IMPORTANT
+NetWatch requires Linux, KDE Plasma 6, and Python 3. From the repository root, run the install command as your desktop user.
 
-**Read the chat transcripts first.** There are 1 chat transcript(s) in `chats/`. The transcripts show the full back-and-forth between the user and the design assistant — they tell you **what the user actually wants** and **where they landed** after iterating. Don't skip them. The final HTML files are the output, but the chat is where the intent lives.
+```sh
+kpackagetool6 -t Plasma/Applet -i plasmoid/package
+```
 
-**Read `project/Plasma NetWatch v2.dc.html` in full.** The user had this file open when they triggered the handoff, so it's almost certainly the primary design they want built. Read it top to bottom — don't skim. Then **follow its imports**: open every file it pulls in (shared components, CSS, scripts) so you understand how the pieces fit together before you start implementing.
+In Plasma, open **Add Widgets…**. Search for **NetWatch** and add it to your panel. You can also enable NetWatch in **System Tray Settings**.
 
-**If anything is ambiguous, ask the user to confirm before you start implementing.** It's much cheaper to clarify scope up front than to build the wrong thing.
+To update an existing installation, run this command from the repository root.
 
-## About the design files
+```sh
+kpackagetool6 -t Plasma/Applet -u plasmoid/package
+```
 
-The design medium is **HTML/CSS/JS** — these are prototypes, not production code. Your job is to **recreate them pixel-perfectly** in whatever technology makes sense for the target codebase (React, Vue, native, whatever fits). Match the visual output; don't copy the prototype's internal structure unless it happens to fit.
+## Measure UDP traffic and short connections
 
-**Don't render these files in a browser or take screenshots unless the user asks you to.** Everything you need — dimensions, colors, layout rules — is spelled out in the source. Read the HTML and CSS directly; a screenshot won't tell you anything they don't.
+By default, a Python daemon reads network interface totals and uses TCP socket counters to estimate traffic by application. The optional Linux collector counts IP bytes for recognized desktop application groups. These counts include UDP traffic, such as QUIC, and traffic from connections that close between samples.
 
-## Bundle contents
+1. Follow the [collector installation guide](collector/README.md) to install the collector with administrator privileges.
+2. Enable the collector's systemd socket for your desktop user as described in the guide.
+3. In the NetWatch settings, open **Monitoring**.
+4. Under **Attribute traffic**, select **Per application**.
 
-- `README.md` — this file
-- `chats/` — conversation transcripts (read these!)
-- `project/` — the `Plasma NetWatch UI mockups` project files (HTML prototypes, assets, components)
+The daemon connects to the collector automatically. If the collector is unavailable, the daemon uses TCP socket counters. To see which source is active, move the pointer over the status text in the popup.
+
+## Repository layout
+
+| Directory | Contents |
+| --- | --- |
+| [plasmoid/](plasmoid/README.md) | The installable widget in `package/`, its QML views, the Python daemon, and tests. The daemon stores traffic history in SQLite. |
+| [collector/](collector/) | The optional Rust collector, its eBPF accounting code, and systemd units. |
+| [project/](project/) | The original HTML design prototypes and their assets. |
+| [chats/](chats/) | The design conversation that accompanied the prototypes. |
