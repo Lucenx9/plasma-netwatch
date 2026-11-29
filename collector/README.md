@@ -21,8 +21,8 @@ Administrators can [build and distribute native packages](#publish-native-packag
 To download from GitHub, use an account with access to this repository. Your administrator can also give you the archive and checksum.
 
 1. Run `uname -m` to find your CPU architecture. NetWatch builds packages for `x86_64` and `aarch64`.
-2. If a [GitHub release](https://github.com/Lucenx9/plasma-netwatch-public/releases) includes the package, download the matching `.tar.gz` file and its `.sha256` file.
-   For a development build, open a successful [build from the main branch](https://github.com/Lucenx9/plasma-netwatch-public/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush). Select a revision you trust. Download the artifact for your architecture and extract the ZIP file.
+2. If a [GitHub release](https://github.com/Lucenx9/plasma-netwatch/releases) includes the package, download the matching `.tar.gz` file and its `.sha256` file.
+   For a development build, open a successful [build from the main branch](https://github.com/Lucenx9/plasma-netwatch/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush). Select a revision you trust. Download the artifact for your architecture and extract the ZIP file.
 3. Open a shell in the directory that contains both files. Check the archive and extract it.
 
    ```sh

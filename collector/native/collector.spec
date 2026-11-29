@@ -3,7 +3,7 @@ Version:        %{collector_version}
 Release:        1%{?dist}
 Summary:        Per-user IP traffic accounting for Plasma NetWatch
 License:        GPL-2.0-or-later
-URL:            https://github.com/Lucenx9/plasma-netwatch-public
+URL:            https://github.com/Lucenx9/plasma-netwatch
 Source0:        payload.tar.gz
 Requires:       systemd, polkit
 ExclusiveArch:  x86_64 aarch64

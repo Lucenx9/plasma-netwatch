@@ -132,7 +132,7 @@ ColumnLayout {
         visible: root.guideNeeded
         text: i18n("Open collector setup guide")
         icon.name: "help-contents"
-        onClicked: Qt.openUrlExternally("https://github.com/Lucenx9/plasma-netwatch-public/blob/main/collector/README.md#install-the-collector-for-one-user")
+        onClicked: Qt.openUrlExternally("https://github.com/Lucenx9/plasma-netwatch/blob/main/collector/README.md#install-the-collector-for-one-user")
     }
     QQC2.Label {
         visible: root.pending !== "" && root.pending !== "status" || root.feedback !== ""
