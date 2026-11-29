@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics><meta name="design_doc_mode" content="canvas"><link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@300;400;500;600;700&family=Noto+Sans+Mono:wght@400;500&display=swap" rel="stylesheet"><style>body{margin:0;background:#e9eaeb;font-family:'Noto Sans',sans-serif}a{color:#2980b9}a:hover{color:#3daee9}.dv-turn{padding:40px 44px 32px;border-bottom:1px solid rgba(0,0,0,.08);scroll-margin-top:16px}.dv-thd{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}.dv-tid{font:600 10px ui-monospace,Menlo,monospace;padding:3px 7px;background:#1a1a1a;color:#fff;border-radius:4px;text-decoration:none}.dv-tname{font:600 13px/1.2 'Noto Sans',sans-serif;color:#1a1a1a}.dv-opts{display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start}.dv-opt{flex:none;display:flex;flex-direction:column;gap:9px;scroll-margin-top:16px}.dv-oid{font:600 10.5px ui-monospace,Menlo,monospace;padding:3px 7px;background:rgba(0,0,0,.08);color:#1a1a1a;border-radius:5px;text-decoration:none}.dv-olabel{display:flex;align-items:baseline;gap:8px;font:400 12px/1.3 'Noto Sans',sans-serif;color:rgba(0,0,0,.6)}.dv-card{background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.06);overflow:hidden;display:flex;width:max-content}.dv-opt:target .dv-oid{background:#3daee9;color:#fff}.dv-next{margin:26px 0 0;font:12px/1.5 'Noto Sans',sans-serif;color:rgba(0,0,0,.55)}</style></helmet>
+<section class="dv-turn" id="t2">
+<div class="dv-thd"><a class="dv-tid" href="#t2">2</a><span class="dv-tname">Refined main widget — 1c + 1b header, with 1a panel modes and 1d as Advanced view</span></div>
+<p style="margin:0 0 28px;max-width:900px;font:12px/1.6 'Noto Sans',sans-serif;color:rgba(0,0,0,.6);text-wrap:pretty">Icons are real Breeze icons (KDE apps, actions, status, preferences). Third-party apps use their own icons, as they would on a real desktop. Every popup is live and clickable: tabs, app rows open the detail view, connection rows expand, history ranges switch, and the stats button in the header opens the Advanced view. Turn 1 is in <a href="Plasma NetWatch.dc.html">Plasma NetWatch</a>.</p>
+<div class="dv-opts">
+
+<div class="dv-opt" id="2a"><div class="dv-olabel"><a class="dv-oid" href="#2a">2a</a>Panel representations A–E (from 1a) + paused, limited and unavailable states</div>
+<div class="dv-card">
+<sc-for list="{{ themes }}" as="t" hint-placeholder-count="2">
+<div style="{{ t.vars }}">
+<div style="background:var(--desk);padding:26px 30px 30px;display:flex;gap:28px;align-items:flex-start;color:var(--fg)">
+<div style="display:flex;flex-direction:column;gap:14px;width:440px">
+<div style="font:600 10.5px ui-monospace,Menlo,monospace;color:var(--desklabel)">{{ t.name }}</div>
+<sc-for list="{{ reps }}" as="r" hint-placeholder-count="4">
+<div style="display:flex;flex-direction:column;gap:5px">
+<div style="font:8pt 'Noto Sans',sans-serif;color:var(--desklabel)">{{ r.label }}</div>
+<div style="height:44px;background:var(--panel);border:1px solid var(--frame);border-radius:8px;display:flex;align-items:center;padding:0 6px;gap:2px;font-family:'Noto Sans',sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.12)">
+<div style="flex:1"></div>
+<div style="height:36px;border-radius:4px;display:flex;align-items:center;padding:0 8px;background:{{ r.hover }};font-variant-numeric:tabular-nums;white-space:nowrap">
+<sc-if value="{{ r.isTwo }}" hint-placeholder-val="{{ false }}"><div style="display:flex;flex-direction:column;font-size:8.5pt;line-height:1.25;min-width:84px;opacity:{{ r.op }}"><div style="display:flex;gap:5px"><span style="color:#3daee9;font-weight:700">↓</span><span>{{ r.dl }}</span></div><div style="display:flex;gap:5px"><span style="color:#9b59b6;font-weight:700">↑</span><span>{{ r.ul }}</span></div></div></sc-if>
+<sc-if value="{{ r.isSpark }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:8px"><div style="position:relative;width:64px;height:26px;border-radius:3px;overflow:hidden;background:var(--track)"><svg viewBox="0 0 59 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><path d="{{ dlArea }}" fill="#3daee9" fill-opacity="0.3"></path><path d="{{ dlLine }}" fill="none" stroke="#3daee9" stroke-width="1.5" vector-effect="non-scaling-stroke"></path><path d="{{ ulLine }}" fill="none" stroke="#9b59b6" stroke-width="1.5" vector-effect="non-scaling-stroke"></path></svg></div><div style="display:flex;flex-direction:column;font-size:8pt;line-height:1.25;min-width:40px"><span>{{ dlShort }}</span><span style="color:var(--fg2)">{{ ulShort }}</span></div></div></sc-if>
+<sc-if value="{{ r.isLine }}" hint-placeholder-val="{{ false }}"><div style="display:flex;gap:10px;font-size:9pt"><div style="display:flex;gap:3px;min-width:42px"><span style="color:#3daee9;font-weight:700">↓</span><span>{{ dlShort }}</span></div><div style="display:flex;gap:3px;min-width:42px"><span style="color:#9b59b6;font-weight:700">↑</span><span>{{ ulShort }}</span></div></div></sc-if>
+<sc-if value="{{ r.isIcon }}" hint-placeholder-val="{{ false }}"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M7 4 L7 16 M3.5 12.5 L7 16 L10.5 12.5" fill="none" stroke="#3daee9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path><path d="M15 18 L15 6 M11.5 9.5 L15 6 L18.5 9.5" fill="none" stroke="#9b59b6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+</div>
+<div style="display:flex;align-items:center;gap:2px;padding:0 4px"><div style="width:28px;height:36px;display:flex;align-items:center;justify-content:center"><img src="{{ t.ic }}kdeconnecttray.svg" width="22" height="22"></div><div style="width:28px;height:36px;display:flex;align-items:center;justify-content:center"><img src="{{ t.ic }}wifi.svg" width="22" height="22"></div></div>
+<div style="display:flex;flex-direction:column;align-items:center;padding:0 8px;font-size:9pt;line-height:1.2"><span>14:32</span><span style="font-size:7.5pt;color:var(--fg2)">Sun 29 Nov</span></div>
+</div>
+</div>
+</sc-for>
+<div style="display:flex;flex-direction:column;gap:5px">
+<div style="font:8pt 'Noto Sans',sans-serif;color:var(--desklabel)">States · paused · limited coverage · unavailable</div>
+<div style="display:flex;gap:10px">
+<div style="height:44px;flex:1;background:var(--panel);border:1px solid var(--frame);border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 2px 8px rgba(0,0,0,.12)"><img src="{{ t.ic }}pause.svg" width="16" height="16" style="opacity:.7"><div style="display:flex;flex-direction:column;font-size:8.5pt;line-height:1.25;color:var(--fg2)"><span>↓ 2.41 MB/s</span><span>↑ 318 KB/s</span></div></div>
+<div style="height:44px;flex:1;background:var(--panel);border:1px solid var(--frame);border-radius:8px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.12)"><div style="position:relative;display:flex;flex-direction:column;font-size:8.5pt;line-height:1.25;padding-right:12px"><span><span style="color:#3daee9;font-weight:700">↓</span> 1.98 MB/s</span><span><span style="color:#9b59b6;font-weight:700">↑</span> 240 KB/s</span><img src="{{ t.ic }}warning.svg" width="12" height="12" style="position:absolute;right:-4px;top:0"></div></div>
+<div style="height:44px;flex:1;background:var(--panel);border:1px solid var(--frame);border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 2px 8px rgba(0,0,0,.12)"><img src="{{ t.ic }}disconnect.svg" width="16" height="16" style="opacity:.6"><div style="display:flex;flex-direction:column;font-size:8.5pt;line-height:1.25;color:var(--fg2)"><span>↓ —</span><span>↑ —</span></div></div>
+</div>
+</div>
+</div>
+<div style="display:flex;flex-direction:column;gap:5px;align-items:center;padding-top:28px">
+<div style="font:8pt 'Noto Sans',sans-serif;color:var(--desklabel)">E · Vertical</div>
+<div style="width:48px;height:360px;background:var(--panel);border:1px solid var(--frame);border-radius:8px;display:flex;flex-direction:column;align-items:center;padding:6px 0;gap:4px;font-family:'Noto Sans',sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.12)">
+<div style="flex:1"></div>
+<div style="width:40px;border-radius:4px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:7.5pt;line-height:1.15;font-variant-numeric:tabular-nums;background:var(--hover)">
+<div style="position:relative;width:32px;height:18px;border-radius:2px;overflow:hidden;background:var(--track)"><svg viewBox="0 0 59 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><path d="{{ dlArea }}" fill="#3daee9" fill-opacity="0.35"></path><path d="{{ ulLine }}" fill="none" stroke="#9b59b6" stroke-width="1.2" vector-effect="non-scaling-stroke"></path></svg></div>
+<div style="display:flex;flex-direction:column;align-items:center"><span style="color:#3daee9;font-weight:700">↓</span><span>{{ dlShort }}</span></div>
+<div style="display:flex;flex-direction:column;align-items:center"><span style="color:#9b59b6;font-weight:700">↑</span><span>{{ ulShort }}</span></div>
+</div>
+<img src="{{ t.ic }}kdeconnecttray.svg" width="22" height="22" style="margin:4px 0">
+<img src="{{ t.ic }}wifi.svg" width="22" height="22" style="margin:4px 0">
+<div style="font-size:8pt;padding:4px 0">14:32</div>
+</div>
+</div>
+</div>
+</div>
+</sc-for>
+</div>
+</div>
+
+<div class="dv-opt" id="2b"><div class="dv-olabel"><a class="dv-oid" href="#2b">2b</a>Main popup — Overview (interactive; 1b header over 1c tabs)</div>
+<div class="dv-card">
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Popup" theme="light" view="overview" hint-size="422px,602px"></dc-import></div>
+<div style="background:#14181c;padding:30px"><dc-import name="NetWatch Popup" theme="dark" view="overview" hint-size="422px,602px"></dc-import></div>
+</div>
+</div>
+
+<div class="dv-opt" id="2c"><div class="dv-olabel"><a class="dv-oid" href="#2c">2c</a>Per-application detail — known app · unknown process</div>
+<div class="dv-card">
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Popup" theme="light" view="app" app="firefox" hint-size="422px,602px"></dc-import></div>
+<div style="background:#14181c;padding:30px"><dc-import name="NetWatch Popup" theme="dark" view="app" app="python3" hint-size="422px,602px"></dc-import></div>
+</div>
+</div>
+
+<div class="dv-opt" id="2d"><div class="dv-olabel"><a class="dv-oid" href="#2d">2d</a>Expandable connections, with recently closed (inactive) rows</div>
+<div class="dv-card">
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Popup" theme="light" view="conns" expanded="c1" hint-size="422px,602px"></dc-import></div>
+<div style="background:#14181c;padding:30px"><dc-import name="NetWatch Popup" theme="dark" view="conns" expanded="i2" hint-size="422px,602px"></dc-import></div>
+</div>
+</div>
+
+<div class="dv-opt" id="2e"><div class="dv-olabel"><a class="dv-oid" href="#2e">2e</a>Traffic history — Day / Week / Month / Year, data limit</div>
+<div class="dv-card">
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Popup" theme="light" view="history" range="week" hint-size="422px,602px"></dc-import></div>
+<div style="background:#14181c;padding:30px"><dc-import name="NetWatch Popup" theme="dark" view="history" range="month" hint-size="422px,602px"></dc-import></div>
+</div>
+</div>
+
+<div class="dv-opt" id="2f"><div class="dv-olabel"><a class="dv-oid" href="#2f">2f</a>States — data unavailable · limited coverage (overview, apps)</div>
+<div class="dv-card">
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Popup" theme="light" view="overview" state="unavailable" hint-size="422px,602px"></dc-import></div>
+<div style="background:#14181c;padding:30px"><dc-import name="NetWatch Popup" theme="dark" view="overview" state="limited" hint-size="422px,602px"></dc-import></div>
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Popup" theme="light" view="apps" state="limited" hint-size="422px,602px"></dc-import></div>
+</div>
+</div>
+
+<div class="dv-opt" id="2g"><div class="dv-olabel"><a class="dv-oid" href="#2g">2g</a>Configuration dialog — Appearance · History · Monitoring (sidebar is clickable)</div>
+<div class="dv-card" style="flex-wrap:wrap;width:1720px">
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Settings" theme="light" page="appearance" hint-size="782px,582px"></dc-import></div>
+<div style="background:#14181c;padding:30px"><dc-import name="NetWatch Settings" theme="dark" page="appearance" hint-size="782px,582px"></dc-import></div>
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Settings" theme="light" page="history" hint-size="782px,582px"></dc-import></div>
+<div style="background:#14181c;padding:30px"><dc-import name="NetWatch Settings" theme="dark" page="monitoring" hint-size="782px,582px"></dc-import></div>
+</div>
+</div>
+
+<div class="dv-opt" id="2h"><div class="dv-olabel"><a class="dv-oid" href="#2h">2h</a>Advanced view (optional, from 1d) — opened from the stats button in the header</div>
+<div class="dv-card" style="flex-direction:column">
+<div style="background:#c9d1d8;padding:30px"><dc-import name="NetWatch Popup" theme="light" view="advanced" hint-size="882px,600px"></dc-import></div>
+<div style="background:#14181c;padding:30px"><dc-import name="NetWatch Popup" theme="dark" view="advanced" hint-size="882px,600px"></dc-import></div>
+</div>
+</div>
+
+</div>
+<p class="dv-next">Try next: "make the panel display a per-panel setting in <a class="dv-oid" href="#2g">2g</a>" · "add notification designs for data limit / new unknown process" · "tablet / touch spacing variant of <a class="dv-oid" href="#2b">2b</a>"</p>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const fmt=k=>k>=1024?(k/1024).toFixed(2)+' MB/s':Math.round(k)+' KB/s';
+const short=k=>k>=1024?(k/1024).toFixed(1)+'M':Math.round(k)+'K';
+const next=(p,base,vol)=>{let v=p+(base-p)*0.3+(Math.random()-.5)*vol;if(Math.random()<.06)v*=1.6;return Math.max(8,v);};
+const seed=(base,vol)=>{const a=[base];for(let i=1;i<60;i++)a.push(next(a[i-1],base,vol));return a;};
+const vars=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>['--'+k,v]));
+const THEMES=[
+ {name:'Breeze Light',ic:'icons/',vars:vars({desk:'#c9d1d8',desklabel:'#3b4148',fg:'#232629',fg2:'#5f676e',frame:'rgba(35,38,41,.2)',panel:'#eff0f1',hover:'rgba(61,174,233,.14)',track:'rgba(35,38,41,.08)'})},
+ {name:'Breeze Dark',ic:'icons/dark/',vars:vars({desk:'#14181c',desklabel:'#a8b0b8',fg:'#fcfcfc',fg2:'#a1a9b1',frame:'rgba(252,252,252,.14)',panel:'#202326',hover:'rgba(61,174,233,.2)',track:'rgba(252,252,252,.08)'})}
+];
+class Component extends DCLogic {
+  state={dl:seed(2400,700),ul:seed(320,140)};
+  componentDidMount(){this.iv=setInterval(()=>this.setState(s=>({dl:[...s.dl.slice(1),next(s.dl[59],2400,700)],ul:[...s.ul.slice(1),next(s.ul[59],320,140)]})),1000);}
+  componentWillUnmount(){clearInterval(this.iv);}
+  renderVals(){
+    const {dl,ul}=this.state,cd=dl[59],cu=ul[59],max=Math.max(...dl,...ul)*1.15;
+    const path=a=>a.map((v,i)=>(i?'L':'M')+i+','+(100-v/max*100).toFixed(1)).join(' ');
+    const dlLine=path(dl);
+    const base={isTwo:false,isSpark:false,isLine:false,isIcon:false,op:1,dl:fmt(cd),ul:fmt(cu),hover:'transparent'};
+    const reps=[{...base,label:'A · Two-line rates (default) — shown hovered',isTwo:true,hover:'var(--hover)'},{...base,label:'B · Graph with inline rate',isSpark:true},{...base,label:'C · Single line, short units',isLine:true},{...base,label:'D · Icon only (rates in tooltip)',isIcon:true}];
+    return {themes:THEMES,reps,dlShort:short(cd),ulShort:short(cu),dlLine,dlArea:dlLine+' L59,100 L0,100 Z',ulLine:path(ul)};
+  }
+}
+</script>
+</body>
+</html>
