@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Traffic history: Day / Week / Month (billing cycle) / Year, data limit.
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls as QQC2
+import org.kde.plasma.plasmoid
+import org.kde.kirigami as Kirigami
+import org.kde.plasma.components as PlasmaComponents3
+import org.kde.plasma.extras as PlasmaExtras
+
+import "Fmt.js" as Fmt
+
+PlasmaComponents3.ScrollView {
+    id: page
+    required property var backend
+    property bool active: false
+    property string range: "week"
+    property string iface: "all"
+    signal configure()
+
+    onActiveChanged: if (active) backend.fetchHistory()
+
+    readonly property string units: backend.units
+    readonly property var hist: backend.history
+    readonly property var rangeData: hist && hist.data ? (hist.data[iface] || hist.data.all) : null
+    readonly property var cur: rangeData ? rangeData[range] : null
+
+    function d(t) {
+        return new Date(t * 1000);
+    }
+
+    readonly property var bars: {
+        if (!cur)
+            return [];
+        const out = [];
+        const n = cur.bars.length;
+        for (let i = 0; i < n; i++) {
+            const b = cur.bars[i];
+            const dt = d(b.t);
+            let label = "", tip = "";
+            if (range === "day") {
+                label = i % 6 === 0 ? Qt.formatTime(dt, "HH:mm") : "";
+                tip = Qt.formatTime(dt, "HH:mm") + " – " + Qt.formatTime(d(b.t + 3600), "HH:mm");
+            } else if (range === "week") {
+                label = i === n - 1 ? i18n("Today") : Qt.locale().dayName(dt.getDay(), Locale.ShortFormat);
+                tip = (dt).toLocaleDateString(Qt.locale(), Locale.LongFormat);
+            } else if (range === "month") {
+                label = i % 7 === 0 ? String(dt.getDate()) : "";
+                tip = (dt).toLocaleDateString(Qt.locale(), Locale.LongFormat);
+            } else {
+                label = Qt.locale().monthName(dt.getMonth(), Locale.NarrowFormat);
+                tip = Qt.formatDate(dt, "MMMM yyyy");
+            }
+            out.push({ label: label, tip: tip, rx: b.rx, tx: b.tx, future: b.future });
+        }
+        return out;
+    }
+
+    readonly property string period: {
+        if (!cur)
+            return "";
+        const s = d(cur.start), e = d(cur.end - 1);
+        if (range === "day")
+            return i18n("Today, %1", Qt.formatDate(s, "d MMM"));
+        if (range === "week")
+            return Qt.formatDate(s, "d MMM") + " – " + Qt.formatDate(e, "d MMM");
+        if (range === "month")
+            return i18n("%1 – %2 · billing cycle", Qt.formatDate(s, "d MMM"), Qt.formatDate(e, "d MMM"));
+        return Qt.formatDate(s, "MMM yyyy") + " – " + Qt.formatDate(e, "MMM yyyy");
+    }
+    readonly property real sumRx: bars.reduce((a, b) => a + b.rx, 0)
+    readonly property real sumTx: bars.reduce((a, b) => a + b.tx, 0)
+
+    contentWidth: availableWidth
+
+    ColumnLayout {
+        width: page.availableWidth
+        spacing: Kirigami.Units.largeSpacing
+
+        PlasmaExtras.PlaceholderMessage {
+            visible: !page.cur
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.gridUnit * 4
+            iconName: "view-history"
+            text: i18n("No history yet")
+            explanation: i18n("Traffic totals are saved once a minute.")
+        }
+
+        RowLayout {
+            visible: !!page.cur
+            Layout.fillWidth: true
+            Layout.margins: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: 0
+
+            Row {
+                spacing: 0
+                Repeater {
+                    model: [["day", i18n("Day")], ["week", i18n("Week")], ["month", i18n("Month")], ["year", i18n("Year")]]
+                    PlasmaComponents3.ToolButton {
+                        required property var modelData
+                        text: modelData[1]
+                        checkable: true
+                        checked: page.range === modelData[0]
+                        onClicked: page.range = modelData[0]
+                        QQC2.ButtonGroup.group: rangeGroup
+                    }
+                }
+                QQC2.ButtonGroup { id: rangeGroup }
+            }
+            Item { Layout.fillWidth: true }
+            PlasmaComponents3.ComboBox {
+                id: ifaceBox
+                readonly property var ifaces: page.hist ? page.hist.interfaces : []
+                model: [i18n("All interfaces")].concat(ifaces.map(i => i.name))
+                currentIndex: page.iface === "all" ? 0 : 1 + ifaces.findIndex(i => i.name === page.iface)
+                onActivated: index => page.iface = index === 0 ? "all" : ifaces[index - 1].name
+            }
+        }
+
+        RowLayout {
+            visible: !!page.cur
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.largeSpacing
+            PlasmaComponents3.Label { Layout.fillWidth: true; text: page.period; font: Kirigami.Theme.smallFont; opacity: 0.75; elide: Text.ElideRight }
+            PlasmaComponents3.Label { textFormat: Text.StyledText; text: "<font color=\"" + page.backend.dlColor + "\"><b>↓</b></font> " + Fmt.bytes(page.sumRx, page.units) }
+            PlasmaComponents3.Label { textFormat: Text.StyledText; text: "<font color=\"" + page.backend.ulColor + "\"><b>↑</b></font> " + Fmt.bytes(page.sumTx, page.units) }
+        }
+
+        BarChart {
+            visible: !!page.cur
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            Layout.preferredHeight: Kirigami.Units.gridUnit * 9.5
+            bars: page.bars
+            dlColor: page.backend.dlColor
+            ulColor: page.backend.ulColor
+            units: page.units
+        }
+
+        // Monthly data limit
+        ViewBox {
+            readonly property var lim: page.hist ? page.hist.limit : null
+            visible: !!lim && lim.enabled && page.iface === "all"
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            implicitHeight: limCol.implicitHeight + Kirigami.Units.smallSpacing * 4
+
+            ColumnLayout {
+                id: limCol
+                anchors.fill: parent
+                anchors.margins: Kirigami.Units.smallSpacing * 2
+                spacing: Kirigami.Units.smallSpacing
+                readonly property var lim: parent.lim || ({ used: 0, limit: 1, end: 0, warnPercent: 90 })
+                readonly property real frac: lim.limit > 0 ? lim.used / lim.limit : 0
+                RowLayout {
+                    Layout.fillWidth: true
+                    PlasmaComponents3.Label { Layout.fillWidth: true; text: i18n("Monthly data limit"); font.weight: Font.DemiBold }
+                    PlasmaComponents3.Label {
+                        text: i18n("Resets %1", Qt.formatDate(page.d(limCol.lim.end), "d MMM"))
+                        font: Kirigami.Theme.smallFont
+                        opacity: 0.75
+                    }
+                }
+                PlasmaComponents3.ProgressBar {
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 1
+                    value: Math.min(1, limCol.frac)
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    PlasmaComponents3.Label {
+                        Layout.fillWidth: true
+                        text: i18n("%1 of %2 used", Fmt.bytes(limCol.lim.used), Fmt.bytes(limCol.lim.limit))
+                        font: Kirigami.Theme.smallFont
+                        color: limCol.lim.warn ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor
+                        opacity: limCol.lim.warn ? 1 : 0.75
+                    }
+                    PlasmaComponents3.Label {
+                        text: i18n("Warn at %1%", limCol.lim.warnPercent)
+                        font: Kirigami.Theme.smallFont
+                        opacity: 0.75
+                    }
+                }
+            }
+        }
+
+        // Totals table
+        ViewBox {
+            id: totalsBox
+            visible: !!page.cur
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            implicitHeight: tbl.implicitHeight
+
+            readonly property var t: page.rangeData ? page.rangeData.totals : null
+
+            ColumnLayout {
+                id: tbl
+                width: parent.width
+                spacing: 0
+                TotalsRow { header: true; c1: i18n("Period"); c2: i18n("Received"); c3: i18n("Sent") }
+                Kirigami.Separator { Layout.fillWidth: true; opacity: 0.6 }
+                TotalsRow {
+                    readonly property var v: totalsBox.t ? totalsBox.t.today : null
+                    c1: i18n("Today"); c2: v ? Fmt.bytes(v.rx, page.units) : "—"; c3: v ? Fmt.bytes(v.tx, page.units) : "—"
+                }
+                TotalsRow {
+                    alt: true
+                    readonly property var v: totalsBox.t ? totalsBox.t.week : null
+                    c1: i18n("Last 7 days"); c2: v ? Fmt.bytes(v.rx, page.units) : "—"; c3: v ? Fmt.bytes(v.tx, page.units) : "—"
+                }
+                TotalsRow {
+                    readonly property var v: totalsBox.t ? totalsBox.t.month : null
+                    c1: v ? Qt.locale().standaloneMonthName(page.d(v.start).getMonth()) : ""
+                    c2: v ? Fmt.bytes(v.rx, page.units) : "—"; c3: v ? Fmt.bytes(v.tx, page.units) : "—"
+                }
+            }
+        }
+
+        PlasmaComponents3.ToolButton {
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: Kirigami.Units.largeSpacing
+            icon.name: "configure"
+            text: i18n("Configure History…")
+            onClicked: page.configure()
+        }
+    }
+
+    component TotalsRow: Rectangle {
+        property bool header: false
+        property bool alt: false
+        property string c1
+        property string c2
+        property string c3
+        Layout.fillWidth: true
+        implicitHeight: r.implicitHeight + Kirigami.Units.smallSpacing * 2
+        color: alt ? Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.03) : "transparent"
+        RowLayout {
+            id: r
+            anchors.fill: parent
+            anchors.leftMargin: Kirigami.Units.smallSpacing * 2
+            anchors.rightMargin: Kirigami.Units.smallSpacing * 2
+            PlasmaComponents3.Label { Layout.fillWidth: true; text: c1; font: header ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont; opacity: header ? 0.75 : 1 }
+            PlasmaComponents3.Label { Layout.preferredWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight; text: c2; font: header ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont; opacity: header ? 0.75 : 1 }
+            PlasmaComponents3.Label { Layout.preferredWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight; text: c3; font: header ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont; opacity: header ? 0.75 : 1 }
+        }
+    }
+}

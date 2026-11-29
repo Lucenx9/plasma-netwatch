@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+
+  <group name="Appearance">
+    <!-- two | graph | line | icon -->
+    <entry name="panelDisplay" type="String"><default>two</default></entry>
+    <entry name="showDownload" type="Bool"><default>true</default></entry>
+    <entry name="showUpload" type="Bool"><default>true</default></entry>
+    <entry name="hideWhenIdle" type="Bool"><default>false</default></entry>
+    <!-- bytes | bits | binary -->
+    <entry name="units" type="String"><default>bytes</default></entry>
+    <entry name="updateInterval" type="Double"><default>1.0</default></entry>
+    <!-- area | line -->
+    <entry name="graphStyle" type="String"><default>area</default></entry>
+    <entry name="autoScale" type="Bool"><default>true</default></entry>
+    <entry name="fixedMaximumMB" type="Int"><default>100</default></entry>
+    <entry name="downloadColor" type="Color"><default>#3daee9</default></entry>
+    <entry name="uploadColor" type="Color"><default>#9b59b6</default></entry>
+    <entry name="useAccentColor" type="Bool"><default>false</default></entry>
+  </group>
+
+  <group name="History">
+    <!-- 0 = forever -->
+    <entry name="historyRetentionDays" type="Int"><default>365</default></entry>
+    <entry name="minuteResolutionHours" type="Int"><default>48</default></entry>
+    <entry name="perAppHistory" type="Bool"><default>true</default></entry>
+    <entry name="countVirtual" type="Bool"><default>false</default></entry>
+    <entry name="excludedInterfaces" type="StringList"><default></default></entry>
+    <entry name="limitEnabled" type="Bool"><default>false</default></entry>
+    <entry name="limitGB" type="Int"><default>250</default></entry>
+    <entry name="cycleDay" type="Int"><default>1</default></entry>
+    <entry name="notifyLimit" type="Bool"><default>true</default></entry>
+    <entry name="warnPercent" type="Int"><default>90</default></entry>
+    <entry name="lastLimitNotice" type="String"><default></default></entry>
+  </group>
+
+  <group name="Monitoring">
+    <!-- app | totals -->
+    <entry name="attribution" type="String"><default>app</default></entry>
+    <!-- exe | group | hide -->
+    <entry name="unknownProcesses" type="String"><default>exe</default></entry>
+    <entry name="resolveNames" type="Bool"><default>true</default></entry>
+    <entry name="serviceNames" type="Bool"><default>true</default></entry>
+    <entry name="keepClosed" type="Bool"><default>true</default></entry>
+    <entry name="keepClosedMinutes" type="Int"><default>10</default></entry>
+    <entry name="includeLan" type="Bool"><default>true</default></entry>
+    <entry name="includeLoopback" type="Bool"><default>false</default></entry>
+    <entry name="storeDomains" type="Bool"><default>false</default></entry>
+  </group>
+
+  <group name="State">
+    <entry name="showClosed" type="Bool"><default>true</default></entry>
+    <entry name="advancedView" type="Bool"><default>false</default></entry>
+    <!-- download | upload | name -->
+    <entry name="appSort" type="String"><default>download</default></entry>
+  </group>
+</kcfg>

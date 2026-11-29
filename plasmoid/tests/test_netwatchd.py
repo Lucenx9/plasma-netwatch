@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Unit tests for netwatchd's pure helpers. Run: python3 -m unittest discover plasmoid/tests"""
+import importlib.util
+import os
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "..", "package", "contents", "code", "netwatchd.py")
+
+_tmp = tempfile.mkdtemp()
+os.environ["XDG_RUNTIME_DIR"] = _tmp
+os.environ["XDG_DATA_HOME"] = _tmp
+spec = importlib.util.spec_from_file_location("netwatchd", SCRIPT)
+nw = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(nw)
+
+
+class ScopeTest(unittest.TestCase):
+    def cg(self, unit):
+        return "0::/user.slice/user-1000.slice/user@1000.service/app.slice/" + unit
+
+    def test_service(self):
+        self.assertEqual(nw.scope_app_id(self.cg("app-firefox@3a9f.service")), ("firefox", False))
+
+    def test_scope(self):
+        self.assertEqual(nw.scope_app_id(self.cg("app-org.kde.kmail2-12345.scope")), ("org.kde.kmail2", False))
+
+    def test_flatpak(self):
+        self.assertEqual(nw.scope_app_id(self.cg("app-flatpak-com.spotify.Client-4711.scope")), ("com.spotify.Client", True))
+
+    def test_escaped(self):
+        self.assertEqual(nw.scope_app_id(self.cg("app-org.kde.discover\\x2dnotifier@x.service"))[0], "org.kde.discover-notifier")
+
+    def test_no_app(self):
+        self.assertEqual(nw.scope_app_id("0::/system.slice/NetworkManager.service"), (None, False))
+
+
+class IdentifyTest(unittest.TestCase):
+    def setUp(self):
+        self.desk = nw.DesktopIndex()
+        self.desk.loaded = time.time()
+        self.desk.by_id = {"org.kde.kmail2": {"id": "org.kde.kmail2", "name": "KMail", "icon": "kmail"}}
+        self.desk.by_exec = {"kmail": self.desk.by_id["org.kde.kmail2"]}
+
+    def info(self, **kw):
+        d = {"cgroup": "", "exe": "/usr/bin/python3.12", "comm": "python3", "cmd": "", "pid": 1, "started": 0}
+        d.update(kw)
+        return d
+
+    def test_by_exec(self):
+        key, meta = nw.identify(self.info(exe="/usr/bin/kmail", comm="kmail"), self.desk, "exe")
+        self.assertEqual((key, meta["name"], meta["unknown"]), ("app:org.kde.kmail2", "KMail", False))
+
+    def test_script_named_after_script(self):
+        _key, meta = nw.identify(self.info(cmd="python3 /home/a/bin/backup-sync.py --watch"), self.desk, "exe")
+        self.assertEqual(meta["name"], "python3 (backup-sync.py)")
+        self.assertTrue(meta["unknown"])
+
+    def test_python_c_not_named_after_code(self):
+        _key, meta = nw.identify(self.info(cmd="python3 -c import x"), self.desk, "exe")
+        self.assertEqual(meta["name"], "python3")
+
+    def test_group_and_hide(self):
+        self.assertEqual(nw.identify(self.info(), self.desk, "group")[0], "other")
+        self.assertEqual(nw.identify(self.info(), self.desk, "hide"), (None, None))
+
+
+class CalendarTest(unittest.TestCase):
+    def test_cycle_bounds(self):
+        now = time.mktime((2026, 11, 29, 12, 0, 0, 0, 0, -1))
+        start, end = nw.cycle_bounds(now, 1)
+        self.assertEqual(time.localtime(start)[:3], (2026, 11, 1))
+        self.assertEqual(time.localtime(end)[:3], (2026, 12, 1))
+        start, end = nw.cycle_bounds(now, 28)
+        self.assertEqual(time.localtime(start)[:3], (2026, 11, 28))
+        now = time.mktime((2026, 1, 5, 12, 0, 0, 0, 0, -1))
+        start, end = nw.cycle_bounds(now, 15)
+        self.assertEqual(time.localtime(start)[:3], (2025, 12, 15))
+        self.assertEqual(time.localtime(end)[:3], (2026, 1, 15))
+
+
+class HistoryTest(unittest.TestCase):
+    def test_rollup_keeps_totals(self):
+        h = nw.History(os.path.join(_tmp, "t.sqlite"))
+        now = int(time.time())
+        old = now - 5 * 86400
+        for m in range(0, 180, 1):
+            h.add_traffic(old - old % 60 + m * 60, {"eth0": (100, 10)})
+        h.commit()
+        h.rollup(dict(nw.DEFAULT_CONFIG))
+        rows = h.rows(0, now + 86400)
+        self.assertEqual(sum(r[2] for r in rows), 180 * 100)
+        self.assertEqual(sum(r[3] for r in rows), 180 * 10)
+        res = {r[0] for r in h.db.execute("SELECT res FROM traffic")}
+        self.assertEqual(res, {3600})
+
+
+class AddressTest(unittest.TestCase):
+    def test_lan(self):
+        self.assertTrue(nw.is_lan("192.168.1.42"))
+        self.assertFalse(nw.is_lan("140.82.121.6"))
+        self.assertTrue(nw.is_loopback("::1"))
+
+    def test_services(self):
+        self.assertEqual(nw.service_name(443, "tcp"), "HTTPS")
+        self.assertEqual(nw.service_name(1716, "tcp"), "KDE Connect")
+
+
+if __name__ == "__main__":
+    unittest.main()

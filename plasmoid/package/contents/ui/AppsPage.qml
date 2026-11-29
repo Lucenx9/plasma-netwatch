@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Applications using the network.
+import QtQuick
+import QtQuick.Layouts
+import org.kde.plasma.plasmoid
+import org.kde.kirigami as Kirigami
+import org.kde.plasma.components as PlasmaComponents3
+import org.kde.plasma.extras as PlasmaExtras
+
+import "Fmt.js" as Fmt
+
+ColumnLayout {
+    id: page
+    required property var backend
+    signal openApp(string id)
+
+    readonly property string sortKey: Plasmoid.configuration.appSort
+    readonly property var apps: {
+        const a = backend.apps.slice();
+        if (sortKey === "upload")
+            a.sort((x, y) => y.ul - x.ul);
+        else if (sortKey === "name")
+            a.sort((x, y) => (x.unattributed ? 1 : 0) - (y.unattributed ? 1 : 0) || x.name.localeCompare(y.name));
+        else
+            a.sort((x, y) => y.dl - x.dl);
+        return a;
+    }
+
+    spacing: Kirigami.Units.smallSpacing
+
+    RowLayout {
+        visible: page.backend.perApp
+        Layout.fillWidth: true
+        Layout.margins: Kirigami.Units.smallSpacing * 2
+        Layout.bottomMargin: 0
+        PlasmaComponents3.Label {
+            Layout.fillWidth: true
+            text: i18np("%1 application using the network", "%1 applications using the network",
+                        page.apps.filter(a => !a.unattributed).length)
+            font: Kirigami.Theme.smallFont
+            opacity: 0.75
+            elide: Text.ElideRight
+        }
+        PlasmaComponents3.ComboBox {
+            id: sortBox
+            model: [i18nc("@item:inlistbox sort by", "Sort: Download"), i18nc("@item:inlistbox sort by", "Sort: Upload"),
+                    i18nc("@item:inlistbox sort by", "Sort: Name")]
+            currentIndex: ["download", "upload", "name"].indexOf(page.sortKey)
+            onActivated: index => Plasmoid.configuration.appSort = ["download", "upload", "name"][index]
+        }
+    }
+
+    PlasmaComponents3.ScrollView {
+        visible: page.backend.perApp
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+
+        ListView {
+            id: list
+            model: page.apps
+            clip: true
+            topMargin: Kirigami.Units.smallSpacing
+            bottomMargin: Kirigami.Units.smallSpacing
+            leftMargin: Kirigami.Units.smallSpacing * 2
+            rightMargin: Kirigami.Units.smallSpacing * 2
+            reuseItems: true
+
+            delegate: PlasmaComponents3.ItemDelegate {
+                id: row
+                required property var modelData
+                width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
+                hoverEnabled: !modelData.unattributed
+                onClicked: if (!modelData.unattributed) page.openApp(modelData.id)
+
+                readonly property string sub: {
+                    const a = modelData;
+                    if (a.unattributed)
+                        return i18n("UDP, other users and system services");
+                    if (a.idle)
+                        return i18n("Recently closed connections only");
+                    if (a.unknown && !a.group)
+                        return i18n("Unknown application · PID %1", a.pid);
+                    return i18np("%1 connection", "%1 connections", a.conns) + " · "
+                         + i18np("%1 process", "%1 processes", a.procs);
+                }
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing * 2
+                    Kirigami.Icon {
+                        source: row.modelData.icon
+                        fallback: "application-x-executable"
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.medium
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+                        opacity: row.modelData.idle ? 0.6 : 1
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        PlasmaComponents3.Label {
+                            Layout.fillWidth: true
+                            text: row.modelData.name
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            color: Kirigami.Theme.textColor
+                        }
+                        PlasmaComponents3.Label {
+                            Layout.fillWidth: true
+                            text: row.sub
+                            font: Kirigami.Theme.smallFont
+                            opacity: 0.75
+                            elide: Text.ElideRight
+                            color: Kirigami.Theme.textColor
+                        }
+                    }
+                    ColumnLayout {
+                        spacing: 0
+                        Layout.minimumWidth: Kirigami.Units.gridUnit * 4.5
+                        RateText { Layout.alignment: Qt.AlignRight; arrow: "↓"; arrowColor: page.backend.dlColor; value: Fmt.rate(row.modelData.dl, page.backend.units) }
+                        RateText { Layout.alignment: Qt.AlignRight; arrow: "↑"; arrowColor: page.backend.ulColor; value: Fmt.rate(row.modelData.ul, page.backend.units); opacity: 0.75 }
+                    }
+                    Kirigami.Icon {
+                        source: "go-next-symbolic"
+                        visible: !row.modelData.unattributed
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        opacity: 0.6
+                    }
+                    Item {
+                        visible: !!row.modelData.unattributed
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                    }
+                }
+            }
+
+            PlasmaExtras.PlaceholderMessage {
+                anchors.centerIn: parent
+                width: parent.width - Kirigami.Units.gridUnit * 4
+                visible: list.count === 0
+                iconName: "network-workgroup"
+                text: i18n("No applications are using the network")
+            }
+        }
+    }
+
+    PlasmaExtras.PlaceholderMessage {
+        visible: !page.backend.perApp
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.margins: Kirigami.Units.gridUnit
+        iconName: "network-workgroup"
+        text: i18n("Per-application monitoring is off")
+        explanation: i18n("Turn on per-application attribution in the Monitoring settings.")
+    }
+
+    component RateText: PlasmaComponents3.Label {
+        property string arrow
+        property color arrowColor
+        property string value
+        textFormat: Text.StyledText
+        text: "<font color=\"" + arrowColor + "\">" + arrow + "</font> " + value
+        font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.1
+        font.features: { "tnum": 1 }
+        color: Kirigami.Theme.textColor
+    }
+}

@@ -1,0 +1,22 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Plasma NetWatch contributors"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Real-time network traffic per application, active connections and traffic history",
+        "EnabledByDefault": true,
+        "Icon": "network-workgroup",
+        "Id": "org.kde.plasma.netwatch",
+        "License": "GPL-2.0-or-later",
+        "Name": "NetWatch",
+        "Version": "0.1.0",
+        "Website": "https://invent.kde.org/"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}
