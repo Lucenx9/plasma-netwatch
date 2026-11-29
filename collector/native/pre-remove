@@ -25,13 +25,16 @@ $instances
 EOF
 }
 
+if [ ! -d /run/systemd/system ] || /usr/bin/systemd-detect-virt --chroot --quiet; then
+    remove_links /etc/systemd/system
+    exit 0
+fi
+
+stop_instances socket
+stop_instances service
 remove_links /etc/systemd/system
-if [ -d /run/systemd/system ] && ! /usr/bin/systemd-detect-virt --chroot --quiet; then
-    remove_links /run/systemd/system
-    /usr/bin/systemctl daemon-reload
-    stop_instances socket
-    stop_instances service
-    if [ -d /run/netwatch-collector ]; then
-        rmdir --ignore-fail-on-non-empty /run/netwatch-collector
-    fi
+remove_links /run/systemd/system
+/usr/bin/systemctl daemon-reload
+if [ -d /run/netwatch-collector ]; then
+    rmdir --ignore-fail-on-non-empty /run/netwatch-collector
 fi

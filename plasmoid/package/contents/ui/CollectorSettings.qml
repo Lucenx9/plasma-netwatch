@@ -43,6 +43,8 @@ ColumnLayout {
                 root.collectorState = reply.state || null;
             if (reply.result === "cancelled")
                 root.feedback = i18n("Authorization cancelled.");
+            else if (reply.result === "timeout")
+                root.feedback = i18n("The system took too long to respond. Try again.")
             else if (reply.result === "error")
                 root.feedback = i18n("Could not complete the operation. %1", reply.detail || "");
             else if (reply.result === "unavailable")
@@ -79,7 +81,7 @@ ColumnLayout {
         visible: !!(root.collectorState?.provider || (root.collectorState?.manageable && !root.ready))
         enabled: !root.pending
         text: root.collectorState?.installed ? i18n("Enable for this account") : i18n("Install and enable…")
-        onClicked: root.request("enable")
+        onClicked: root.request(root.collectorState.installed ? "enable" : "install")
     }
     QQC2.Button {
         visible: !!root.collectorState?.manageable && root.configured
@@ -92,6 +94,13 @@ ColumnLayout {
         enabled: !root.pending
         text: i18n("Uninstall collector…")
         onClicked: removeDialog.open()
+    }
+    QQC2.Button {
+        visible: root.collectorState?.manager === "dnf" && !root.collectorState.installed
+                 && !root.collectorState.legacy && !root.collectorState.provider
+        enabled: !root.pending
+        text: i18n("Check repositories for the collector")
+        onClicked: root.request("refresh")
     }
     QQC2.Button {
         visible: root.guideNeeded

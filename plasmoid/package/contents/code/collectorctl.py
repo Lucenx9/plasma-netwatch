@@ -20,9 +20,9 @@ DPKG = "/usr/bin/dpkg"
 MANAGE = "/usr/lib/netwatch-collector/manage"
 
 
-def run(*args):
+def run(*args, timeout=15):
     return subprocess.run(args, capture_output=True, text=True, errors="replace",
-                          env={**os.environ, "LC_ALL": "C"}, check=False)
+                          env={**os.environ, "LC_ALL": "C"}, timeout=timeout, check=False)
 
 
 def pacman_provider():
@@ -113,7 +113,7 @@ def provider_for(manager):
     if manager == "pacman":
         return pacman_provider()
     if manager == "dnf":
-        query = run(DNF, "-q", "--assumeno", "repoquery", "--available", "--queryformat",
+        query = run(DNF, "-q", "--cacheonly", "--assumeno", "repoquery", "--available", "--queryformat",
                     "%{name} %{repoid}\\n", PACKAGE)
         if not query.returncode:
             for line in query.stdout.splitlines():
@@ -132,7 +132,7 @@ def install_command(manager, provider):
         return (PACMAN, "-S", "--needed", "--noconfirm", "--", provider + "/" + PACKAGE)
     if manager == "dnf":
         # Require package signatures and already imported keys for this transaction.
-        return (DNF, "-y", "--setopt=*.pkg_gpgcheck=1", "--setopt=*.gpgkey=",
+        return (DNF, "-y", f"--setopt={provider}.pkg_gpgcheck=1", f"--setopt={provider}.gpgkey=",
                 "install", "--from-repo=" + provider, PACKAGE)
     if manager == "apt":
         return (APT, "-y", "--no-remove", "-o", "APT::Get::AllowUnauthenticated=false",
@@ -178,7 +178,7 @@ def status():
 
 
 def authorize(*args):
-    result = run(PKEXEC, "--disable-internal-agent", *args)
+    result = run(PKEXEC, "--disable-internal-agent", *args, timeout=None)
     if result.returncode == 126:
         return {"result": "cancelled"}
     if result.returncode:
@@ -190,13 +190,20 @@ def action(verb):
     state = status()
     if verb == "status":
         return {"result": "ok", "state": state}
+    if verb == "refresh" and state["manager"] == "dnf":
+        result = run(DNF, "-q", "--assumeno", "--refresh", "makecache", timeout=90)
+        if result.returncode:
+            return {"result": "error", "detail": result.stderr.strip()[-1200:]}
+        return {"result": "ok"}
     if verb == "remove" and state["installed"] and not state["legacy"]:
         return authorize(*remove_command(state["manager"]))
-    if verb == "enable" and state["provider"]:
+    if verb == "install" and state["provider"]:
         result = authorize(*install_command(state["manager"], state["provider"]))
         if result["result"] != "ok":
             return result
         state = status()
+    if verb == "install":
+        verb = "enable"
     if verb in ("enable", "disable") and state["manageable"]:
         return authorize(MANAGE, verb)
     return {"result": "unavailable"}
@@ -205,6 +212,8 @@ def action(verb):
 if __name__ == "__main__":
     try:
         reply = action(sys.argv[1])
+    except subprocess.TimeoutExpired:
+        reply = {"result": "timeout"}
     except (IndexError, OSError, RuntimeError) as err:
         reply = {"result": "error", "detail": str(err)}
     print(json.dumps(reply))

@@ -38,6 +38,7 @@ baseurl=file://$repo
 enabled=1
 gpgcheck=1
 EOF
+        dnf5 -q --refresh makecache
         ;;
     *) exit 2 ;;
 esac

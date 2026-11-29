@@ -12,7 +12,7 @@ The collector requires Linux with cgroup v2, systemd, and cgroup eBPF support. T
 
 Open **NetWatch Settings → Monitoring → Optional IP collector**. If a configured system repository provides a trusted collector package, **Install and enable…** installs it system-wide, then enables the socket for the desktop account that requested it. Plasma can ask for administrator authorization for each step. Cancelling the second prompt leaves the package installed, ready to enable later. Installing the package alone leaves every account disabled. With an existing package, each user can choose **Enable for this account**.
 
-The widget follows the system's repository configuration and package selection. Arch/CachyOS requires trusted pacman package signatures. Fedora uses DNF5 and RPM signatures. Ubuntu uses APT's authenticated archive metadata and the system Python APT bindings (`python3-apt`). Fedora Atomic desktops use the guide. An administrator manages signing keys and repositories outside the widget.
+The widget follows the system's repository configuration and package selection. Arch/CachyOS requires trusted pacman package signatures. Fedora uses DNF5 and RPM signatures. It checks cached metadata when Settings opens. Use **Check repositories for the collector** to refresh it. Ubuntu 24.04 LTS and later use APT's authenticated archive metadata and the system Python APT bindings (`python3-apt`). Fedora Atomic desktops use the guide. An administrator manages signing keys and repositories outside the widget.
 
 Administrators can [build and distribute native packages](#publish-native-packages). Systems without a suitable repository, including other distributions, show the setup guide. For an existing manual installation, use the manual instructions below.
 
@@ -81,7 +81,7 @@ You can also read the `appCollector` field in `$XDG_RUNTIME_DIR/netwatch/live.js
 
 ## Disable or uninstall
 
-For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. Updates use the usual system package manager and preserve enabled accounts.
+For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. The widget uses RPM or dpkg for exact removal, so a dependent package can block the operation. Updates use the usual system package manager and preserve enabled accounts.
 
 Removing a widget from the panel leaves other widgets and accounts alone. Traffic history belongs to the user. To erase it, use **NetWatch Settings → History → Clear History…**.
 
