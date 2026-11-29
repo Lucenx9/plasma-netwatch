@@ -118,6 +118,28 @@ Item {
             tryVerify(() => pixel()[2] > pixel()[0]);
         }
 
+        function test_historyLabelsFollowBarsInMirroredPopup() {
+            const chart = createTemporaryObject(barChart, root, {
+                width: 400,
+                bars: ["08:00", "09:00", "10:00"].map((label, i) => ({ label, tip: label, rx: i + 1, tx: 0 }))
+            });
+            root.LayoutMirroring.childrenInherit = true;
+            root.LayoutMirroring.enabled = true;
+            try {
+                verify(waitForPolish(root.Window.window));
+                const slots = findChild(chart, "historyBars");
+                const labels = findChild(chart, "historyLabels");
+                for (let i = 0; i < slots.count; i++) {
+                    const bar = slots.itemAt(i);
+                    const label = labels.itemAt(i);
+                    fuzzyCompare(bar.mapToItem(chart, bar.width / 2, 0).x,
+                                 label.mapToItem(chart, label.width / 2, 0).x, 1);
+                }
+            } finally {
+                root.LayoutMirroring.enabled = false;
+            }
+        }
+
         function test_narrowBarsAndByteTicks() {
             const bars = Array.from({ length: 31 }, () => ({ label: "", tip: "", rx: 5, tx: 1 }));
             const chart = createTemporaryObject(barChart, root, { bars: bars });
@@ -127,6 +149,15 @@ Item {
             verify(chart.maxValue >= 5);
             chart.bars = [{ label: "", tip: "", rx: 1, tx: 0 }];
             compare(chart.scale.ticks, [1]);
+        }
+
+        function test_binaryScaleAtUnitBoundary() {
+            const mib = 1024 * 1024;
+            const chart = createTemporaryObject(barChart, root, {
+                units: "binary", bars: [{ label: "", tip: "", rx: 1010 * mib, tx: 0 }]
+            });
+            compare(chart.maxValue, 1024 * mib);
+            compare(chart.scale.ticks.map(v => chart.tickText(v)), ["512 MiB", "1 GiB"]);
         }
 
         function test_stackedBarPreservesProportions() {

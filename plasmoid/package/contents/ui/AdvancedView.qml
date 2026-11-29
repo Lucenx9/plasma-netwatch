@@ -559,6 +559,8 @@ RowLayout {
 
                 GridLayout {
                     Layout.fillWidth: true
+                    LayoutMirroring.enabled: false
+                    LayoutMirroring.childrenInherit: true
                     columns: strip.rawMax > 0 ? 2 : 1
                     columnSpacing: Kirigami.Units.smallSpacing * 1.5
                     rowSpacing: Kirigami.Units.smallSpacing

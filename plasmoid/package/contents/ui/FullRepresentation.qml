@@ -21,7 +21,6 @@ PlasmaExtras.Representation {
     // overview | apps | app | conns | history
     property string view: "overview"
     property string appId: ""
-    property string connFilter: ""
     readonly property bool advanced: Plasmoid.configuration.advancedView
     readonly property var net: backend.live && backend.live.network ? backend.live.network : ({})
 
@@ -31,14 +30,23 @@ PlasmaExtras.Representation {
     Layout.preferredHeight: Kirigami.Units.gridUnit * 33.5
 
     function openApp(id) {
+        const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
         appId = id;
         view = "app";
         if (advanced)
             Plasmoid.configuration.advancedView = false;
+        appDetail.focusBack(reason);
     }
 
-    function showConnections(filter) {
-        connFilter = filter || "";
+    function backToApps() {
+        const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
+        view = "apps";
+        if (!appsPage.focusApp(appId, reason))
+            tabs.itemAt(tabs.currentIndex).forceActiveFocus(reason);
+    }
+
+    function showConnections(filter, applicationId = "") {
+        connectionsPage.setFilter(filter, applicationId);
         view = "conns";
     }
 
@@ -88,7 +96,7 @@ PlasmaExtras.Representation {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape && view === "app") {
-            view = "apps";
+            backToApps();
             event.accepted = true;
         }
     }
@@ -208,7 +216,8 @@ PlasmaExtras.Representation {
             }
 
             NavigationTabs {
-                hasConnectionFilter: full.connFilter !== ""
+                id: tabs
+                hasConnectionFilter: connectionsPage.filter !== ""
                 view: full.view
                 enabled: full.backend.available
                 visible: !full.advanced
@@ -260,22 +269,23 @@ PlasmaExtras.Representation {
                 onShowApps: full.view = "apps"
             }
             AppsPage {
+                id: appsPage
                 backend: full.backend
                 onOpenApp: id => full.openApp(id)
                 onConfigure: full.configure()
             }
             AppDetailPage {
+                id: appDetail
                 backend: full.backend
                 appId: full.appId
-                onBack: full.view = "apps"
-                onShowConnections: filter => full.showConnections(filter)
+                onBack: full.backToApps()
+                onShowConnections: (filter, applicationId) => full.showConnections(filter, applicationId)
             }
             ConnectionsPage {
+                id: connectionsPage
                 objectName: "connectionsPage"
                 updating: full.plasmoidItem.expanded && visible
                 backend: full.backend
-                filter: full.connFilter
-                onFilterEdited: text => full.connFilter = text
                 onOpenApp: id => full.openApp(id)
             }
             HistoryPage {

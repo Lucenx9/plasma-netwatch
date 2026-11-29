@@ -14,6 +14,15 @@ ColumnLayout {
     signal openApp(string id)
     signal configure()
 
+    function focusApp(id, reason) {
+        const index = apps.findIndex(app => app.id === id);
+        if (index < 0)
+            return false;
+        list.currentIndex = index;
+        list.forceActiveFocus(reason);
+        return true;
+    }
+
     readonly property bool socketFallback: backend.perApp && backend.available && !backend.paused
                                            && backend.live?.appCollector === "socket"
     readonly property string sortKey: backend.cfg.appSort
@@ -101,12 +110,19 @@ ColumnLayout {
 
             delegate: PlasmaComponents3.ItemDelegate {
                 id: row
+                required property int index
                 required property string payload
                 readonly property var modelData: JSON.parse(payload)
                 objectName: "app-" + modelData.id
                 width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
+                onActiveFocusChanged: if (activeFocus) {
+                    list.currentIndex = index;
+                    list.positionViewAtIndex(index, ListView.Contain);
+                }
                 activeFocusOnTab: !modelData.unattributed
                 hoverEnabled: !modelData.unattributed
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
                 onClicked: if (!modelData.unattributed) page.openApp(modelData.id)
                 text: modelData.name
                 Accessible.description: sub + " · " + i18n("Download %1, upload %2", Fmt.rate(modelData.dl, page.backend.units), Fmt.rate(modelData.ul, page.backend.units))

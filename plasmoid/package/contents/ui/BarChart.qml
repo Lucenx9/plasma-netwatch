@@ -11,6 +11,10 @@ import "Fmt.js" as Fmt
 ColumnLayout {
     id: chart
 
+    // Keep bars, axis and time labels on the same chronological axis.
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
+
     // [{label, tip, rx, tx, future}]
     property var bars: []
     property color dlColor
@@ -42,6 +46,11 @@ ColumnLayout {
             const n = Math.ceil(x / step - 1e-9);
             if (n >= 2 && n <= 4 && (!best || n * step < best.n * best.step - 1e-9))
                 best = { n: n, step: step };
+        }
+        // Near 1024, a decimal step can put the ceiling at 1500 KiB or MiB.
+        if (best.n * best.step > base) {
+            const nextUnit = base * u;
+            return { max: nextUnit, ticks: [nextUnit / 2, nextUnit] };
         }
         const ticks = [];
         for (let k = 1; k <= best.n; k++)
@@ -121,6 +130,7 @@ ColumnLayout {
                 spacing: chart.slotSpacing
 
                 Repeater {
+                    objectName: "historyBars"
                     model: chart.bars
                     Item {
                         id: slot
@@ -195,6 +205,7 @@ ColumnLayout {
         Layout.leftMargin: axis.width + Kirigami.Units.smallSpacing // align with the plot
         implicitHeight: fm.height
         Repeater {
+            objectName: "historyLabels"
             model: chart.bars
             PlasmaComponents3.Label {
                 required property var modelData
