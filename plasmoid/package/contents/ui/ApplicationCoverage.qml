@@ -7,6 +7,9 @@ import org.kde.plasma.components as PlasmaComponents3
 ColumnLayout {
     id: coverageInfo
     required property var live
+    required property bool limited
+    required property bool socketFallback
+    required property bool expanded
     signal configure()
 
     spacing: Kirigami.Units.smallSpacing
@@ -27,36 +30,32 @@ ColumnLayout {
 
     readonly property string details: [i18n("Interface totals include unattributed traffic."), reasonText].filter(Boolean).join("\n")
 
-    RowLayout {
+    PlasmaComponents3.Label {
         Layout.fillWidth: true
-        spacing: Kirigami.Units.smallSpacing
-        PlasmaComponents3.Label {
-            Layout.fillWidth: true
-            font: Kirigami.Theme.smallFont
-            wrapMode: Text.Wrap
-            text: coverageInfo.coverage != null
-                ? i18n("%1% of traffic matched to apps", Math.round(coverageInfo.coverage * 100))
-                : i18n("App coverage could not be calculated")
-        }
-        PlasmaComponents3.ToolButton {
-            id: detailsButton
-            checkable: true
-            icon.name: "documentinfo"
-            text: checked ? i18n("Hide coverage details") : i18n("Show coverage details")
-            display: PlasmaComponents3.AbstractButton.IconOnly
-            PlasmaComponents3.ToolTip.text: text
-            PlasmaComponents3.ToolTip.visible: hovered
-            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-        }
+        objectName: "coverageSummary"
+        visible: coverageInfo.limited
+        font: Kirigami.Theme.smallFont
+        wrapMode: Text.Wrap
+        text: coverageInfo.coverage != null
+            ? i18n("%1% of traffic matched to apps", Math.round(coverageInfo.coverage * 100))
+            : i18n("App coverage could not be calculated")
     }
     PlasmaComponents3.Label {
         Layout.fillWidth: true
-        visible: detailsButton.checked
+        visible: coverageInfo.expanded && coverageInfo.limited
         wrapMode: Text.Wrap
         text: coverageInfo.details
     }
+    PlasmaComponents3.Label {
+        Layout.fillWidth: true
+        objectName: "collectorHint"
+        visible: coverageInfo.expanded && coverageInfo.socketFallback
+        wrapMode: Text.Wrap
+        text: i18n("NetWatch checks TCP socket counters. These counters do not include UDP or QUIC traffic. The optional IP collector can count this traffic for applications.")
+    }
     PlasmaComponents3.Button {
-        visible: detailsButton.checked
+        objectName: "coverageSettings"
+        visible: coverageInfo.expanded
         text: i18n("Configure monitoring…")
         icon.name: "configure"
         onClicked: coverageInfo.configure()

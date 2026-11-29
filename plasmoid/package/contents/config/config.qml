@@ -4,6 +4,11 @@ import org.kde.plasma.configuration
 
 ConfigModel {
     ConfigCategory {
+        name: i18n("Monitoring")
+        icon: "network-workgroup"
+        source: "ConfigMonitoring.qml"
+    }
+    ConfigCategory {
         name: i18n("Appearance")
         icon: "preferences-desktop-theme-global"
         source: "ConfigAppearance.qml"
@@ -12,10 +17,5 @@ ConfigModel {
         name: i18n("History")
         icon: "view-history"
         source: "ConfigHistory.qml"
-    }
-    ConfigCategory {
-        name: i18n("Monitoring")
-        icon: "network-workgroup"
-        source: "ConfigMonitoring.qml"
     }
 }

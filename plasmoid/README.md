@@ -45,7 +45,9 @@ Coverage is the share of monitored traffic that NetWatch can attribute to applic
 
 The [optional Linux collector](../collector/README.md) counts IP bytes for recognized application scopes. These totals include UDP, QUIC, and connections that close between samples. The individual connection rows still use socket diagnostics.
 
-NetWatch lists the remaining traffic as **Unattributed traffic**. In **Per application** mode, the **Applications** tab shows the share of traffic matched to apps when coverage over the last 30 samples falls below 80%. NetWatch treats totals below 200 KiB over that window as full coverage when it can calculate coverage. Open the coverage details beside the list to see why some traffic could not be matched.
+NetWatch lists the remaining traffic as **Unattributed traffic**. In **Per application** mode, the **Applications** tab shows the share of traffic matched to apps when coverage over the last 30 samples falls below 80%. NetWatch treats totals below 200 KiB over that window as full coverage when it can calculate coverage.
+
+Open the coverage details in **Applications** to see why NetWatch cannot identify some traffic. If NetWatch uses TCP socket counters, the details also tell you about the optional IP collector. To check the collector or set it up, select **Configure monitoring…**. In **Monitoring**, select **Install and enable…** if available. If NetWatch shows **Enable for this account**, the collector is already on your system. On other systems, **Open collector setup guide** opens the installation instructions.
 
 When excluded interfaces carry traffic at the same time as attributed traffic, NetWatch omits the percentage. It also omits the percentage during a change of accounting source.
 

@@ -2,7 +2,6 @@
 // Applications using the network.
 import QtQuick
 import QtQuick.Layouts
-import org.kde.plasma.plasmoid
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
 import org.kde.plasma.extras as PlasmaExtras
@@ -15,7 +14,9 @@ ColumnLayout {
     signal openApp(string id)
     signal configure()
 
-    readonly property string sortKey: Plasmoid.configuration.appSort
+    readonly property bool socketFallback: backend.perApp && backend.available && !backend.paused
+                                           && backend.live?.appCollector === "socket"
+    readonly property string sortKey: backend.cfg.appSort
     readonly property var apps: {
         const a = backend.apps.slice();
         if (sortKey === "upload")
@@ -42,13 +43,27 @@ ColumnLayout {
             opacity: 0.75
             elide: Text.ElideRight
         }
+        PlasmaComponents3.ToolButton {
+            id: detailsButton
+            objectName: "coverageDetails"
+            readonly property bool hasDetails: page.backend.perApp && (page.backend.limited || page.socketFallback)
+            visible: hasDetails
+            onHasDetailsChanged: if (!hasDetails) checked = false
+            checkable: true
+            icon.name: "documentinfo"
+            text: checked ? i18n("Hide coverage details") : i18n("Show coverage details")
+            display: PlasmaComponents3.AbstractButton.IconOnly
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered || visualFocus
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
         PlasmaComponents3.ComboBox {
             id: sortBox
             implicitWidth: implicitContentWidth + leftPadding + rightPadding
             model: [i18nc("@item:inlistbox sort by", "Sort: Download"), i18nc("@item:inlistbox sort by", "Sort: Upload"),
                     i18nc("@item:inlistbox sort by", "Sort: Name")]
             currentIndex: ["download", "upload", "name"].indexOf(page.sortKey)
-            onActivated: index => Plasmoid.configuration.appSort = ["download", "upload", "name"][index]
+            onActivated: index => page.backend.cfg.appSort = ["download", "upload", "name"][index]
         }
     }
 
@@ -56,8 +71,11 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: Kirigami.Units.smallSpacing * 3
         Layout.rightMargin: Kirigami.Units.smallSpacing * 3
-        visible: page.backend.perApp && page.backend.limited
+        visible: detailsButton.hasDetails && (limited || expanded)
         live: page.backend.live
+        limited: page.backend.limited
+        socketFallback: page.socketFallback
+        expanded: detailsButton.checked
         onConfigure: page.configure()
     }
 
