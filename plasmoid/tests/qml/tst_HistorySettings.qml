@@ -48,15 +48,67 @@ Item {
         }
 
         function test_virtualInterfacesFit(data) {
-            const history = createTemporaryObject(historyPage, host, {width: data.width});
+            const history = createTemporaryObject(historyPage, host, {width: data.width, height: 420});
             const names = Array.from({length: 12}, (_, i) => "br-1234567890" + i);
             history.interfaces = names.map(name => ({name, kind: "virtual"}));
             const label = findChild(history, "virtualInterfaceNames");
             tryVerify(() => label.visible && label.lineCount > 1);
             verify(label.text.includes(names[names.length - 1]));
+            tryVerify(() => label.mapToItem(history.flickable, label.width, 0).x <= history.flickable.width - history.rightPadding);
+        }
+
+        function test_correctMiddleDigit() {
+            const history = createTemporaryObject(historyPage, host, {cfg_limitGB: 12345});
+            const control = findChild(history, "monthlyLimit");
+            control.locale = Qt.locale("en_US");
+            const editor = control.contentItem;
+            editor.forceActiveFocus();
+            editor.cursorPosition = editor.text.indexOf("4") + 1;
+            keyClick(Qt.Key_Backspace);
+            keyClick(Qt.Key_8);
+            compare(history.cfg_limitGB, 12385);
+            keyClick(Qt.Key_Return);
+            compare(history.cfg_limitGB, 12385);
+        }
+
+        function test_emptyEditor_data() {
+            return [
+                {tag: "limit-enter", name: "monthlyLimit", value: 250, enter: true},
+                {tag: "limit-tab", name: "monthlyLimit", value: 250, enter: false},
+                {tag: "threshold-enter", name: "warningThreshold", value: 90, enter: true},
+                {tag: "threshold-tab", name: "warningThreshold", value: 90, enter: false}
+            ];
+        }
+
+        function test_emptyEditor(data) {
+            const history = createTemporaryObject(historyPage, host, {cfg_notifyLimit: true, cfg_warnPercent: 90});
+            const control = findChild(history, data.name);
+            const editor = control.contentItem;
+            editor.forceActiveFocus();
+            editor.selectAll();
+            keyClick(Qt.Key_Backspace);
+            compare(editor.text, "");
+            keyClick(data.enter ? Qt.Key_Return : Qt.Key_Tab);
+            compare(control.value, data.value);
+            compare(editor.text, control.textFromValue(data.value, control.locale));
+            verify(editor.acceptableInput);
+        }
+
+        function test_virtualInterfaceFallbackFits() {
+            const history = createTemporaryObject(historyPage, host, {width: 320});
+            const label = findChild(history, "virtualInterfaceNames");
+            history.interfaces = [{name: "wg0", kind: "vpn"}];
+            tryCompare(label, "text", "wg0");
+            history.interfaces = [{name: "eth0", kind: "ethernet"}];
+            const checkBox = findChild(history, "countVirtual");
+            tryVerify(() => checkBox.mapToItem(history, checkBox.width, 0).x <= history.width);
             tryVerify(() => label.mapToItem(history, label.width, 0).x <= history.width);
-            history.interfaces = [];
-            tryCompare(label, "visible", false);
+            verify(label.visible);
+            verify(label.text.includes("bridges"));
+            compare(checkBox.Accessible.description, label.text);
+            checkBox.forceActiveFocus();
+            keyClick(Qt.Key_Space);
+            verify(history.cfg_countVirtual);
         }
 
         function test_monthlyLimit_data() {
