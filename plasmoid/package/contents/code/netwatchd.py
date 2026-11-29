@@ -724,6 +724,7 @@ class Daemon:
         self.closed = collections.OrderedDict()  # key -> conn dict
         self.last_conns = {}
         self.missing_conns = {}
+        self._scope_credits = {}
         self.owner_cache = {}         # inode -> pid
         self.unreadable = set()
         self.unreadable_reset = 0
@@ -798,6 +799,7 @@ class Daemon:
             self.socket_cfg = None
             self.last_conns.clear()
             self.missing_conns.clear()
+            self._scope_credits.clear()
             self.closed.clear()
             self.app_meta.clear()
             self.app_hist.clear()
@@ -1020,6 +1022,15 @@ class Daemon:
             self.closed.popitem(last=False)
         self.last_conns = current
 
+    def subtract_scope_overlap(self, cgroup, peer, rx, tx):
+        # A returning socket spans two samples. IP accounting is per scope and
+        # peer, so share its credit across returning sockets for that peer.
+        key = (cgroup, peer)
+        scope_rx, scope_tx = self._scope_credits.get(key, (0, 0))
+        overlap_rx, overlap_tx = min(rx, scope_rx), min(tx, scope_tx)
+        self._scope_credits[key] = (scope_rx - overlap_rx, scope_tx - overlap_tx)
+        return rx - overlap_rx, tx - overlap_tx
+
     def sample_sockets(self, start, now, dt):
         cfg = self.cfg
         window = self.sources.sample()
@@ -1078,7 +1089,8 @@ class Daemon:
             if info:
                 alive_pids.add(pid)
                 akey, meta = identify(info, self.desk, cfg["unknownProcesses"])
-            prev = self.last_conns.get(key, self.missing_conns.get(key))
+            missed = self.missing_conns.get(key)
+            prev = self.last_conns.get(key, missed)
             if prev and prev["tuple"] != tup:
                 prev = None
             closed = self.closed.pop(key, None)
@@ -1114,11 +1126,14 @@ class Daemon:
                 # Socket rates remain visible on the individual connection.
                 covered = s.uid == my_uid and s.cgroup in self.covered_scopes
                 if not covered:
+                    if missed is not None and prev is missed:
+                        drx, dtx = self.subtract_scope_overlap(s.cgroup, s.rip, drx, dtx)
                     self.credit(g, host or s.rip, drx, dtx)
                     if not loop:
                         attributed[0] += drx
                         attributed[1] += dtx
 
+        scope_credits = {}
         for cg, peer, rx, tx in window.scope_rows:
             identity = self.covered_scopes.get(cg)
             if not identity:
@@ -1129,11 +1144,13 @@ class Daemon:
             akey, meta = identity
             host = self.res.get(peer) if cfg["resolveNames"] else None
             self.credit(self.app_group(groups, akey, meta), host or peer, rx, tx)
+            scope_credits[cg, peer] = (rx, tx)
             if not loop:
                 attributed[0] += rx
                 attributed[1] += tx
 
         keep = cfg["keepClosed"]
+        self._scope_credits = scope_credits
         self.update_connection_history(current, time_wait, now)
         self.socket_cfg = cfg
 

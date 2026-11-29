@@ -64,17 +64,20 @@ def package_manager():
 
 def package_state(manager):
     if manager == "apt":
-        query = run("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", PACKAGE)
-        return query.stdout if query.returncode == 0 else "not-installed"
+        query = run("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status} ${db:Status-Eflag}", PACKAGE)
+        if query.returncode == 0:
+            state, _, flag = query.stdout.strip().partition(" ")
+            return state, flag == "reinstreq"
     if manager == "dnf" and run(RPM, "-q", "--quiet", PACKAGE).returncode == 0:
-        return "installed"
+        return "installed", False
     if manager == "pacman" and run(PACMAN, "-Qq", "--", PACKAGE).returncode == 0:
-        return "installed"
-    return "not-installed"
+        return "installed", False
+    return "not-installed", False
 
 
 def installed_package(manager):
-    return package_state(manager) == "installed"
+    state, _ = package_state(manager)
+    return state == "installed"
 
 
 def apt_checks_signatures(source_entry, apt_pkg):
@@ -380,15 +383,15 @@ def uses_legacy_unit(kind, unit, package_present):
 
 def status():
     manager = package_manager()
-    install_state = package_state(manager)
+    install_state, needs_reinstall = package_state(manager)
     installed = install_state == "installed"
     incomplete = install_state in ("half-installed", "unpacked", "half-configured", "triggers-awaited", "triggers-pending")
-    package_present = installed or incomplete
+    package_present = installed or incomplete or needs_reinstall
     socket = unit_properties("socket")
     service = unit_properties("service")
     # Local administrator units override vendor units, including after migration.
     legacy = uses_legacy_unit("socket", socket, package_present) or uses_legacy_unit("service", service, package_present)
-    removable = package_present and not legacy
+    removable = package_present and not (legacy or needs_reinstall)
     can_install = bool(manager and not (package_present or legacy))
     try:
         provider = provider_for(manager) if can_install else ""
@@ -403,6 +406,7 @@ def status():
         "buildTools": tools,
         "localBuild": local_build, "manager": manager, "installed": installed, "legacy": legacy, "provider": provider,
         "incomplete": incomplete,
+        "needsReinstall": needs_reinstall,
         "removable": removable,
         "manageable": installed and removable and os.access(MANAGE, os.X_OK),
         "enabled": socket.get("UnitFileState") == "enabled",

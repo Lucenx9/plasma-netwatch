@@ -217,6 +217,27 @@ class SamplingTest(unittest.TestCase):
         daemon.flush()
         self.assertEqual(daemon.hist.hosts_today(daemon.day)["app:org.example.Player"]["8.8.8.8"], 480)
 
+    def test_missing_sockets_share_the_credit_from_the_cgroup_window(self):
+        daemon = self.daemon(storeDomains=True)
+        cg = self.scope_fixture([[], [("8.8.8.8", 100, 0)], None])
+        app_id = "app:org.example.Player"
+        self.enterContext(patch.object(nw, "identify", return_value=(app_id, {
+            "name": "Player", "icon": "player", "unknown": False, "flatpak": True})))
+
+        def sample(rx):
+            self.sockets = [] if rx is None else [self.sock(rx, inode=ino)._replace(cgroup=cg) for ino in (42, 43)]
+            daemon.tick()
+            self.now += 1
+            live = self.live()
+            return live["appCollector"], live["apps"][0]["todayRx"]
+
+        self.assertEqual(sample(100), ("socket", 0))
+        self.assertEqual(sample(None), ("cgroup", 100))
+        self.assertEqual(sample(200), ("socket", 200))
+        self.assertEqual(sample(210), ("socket", 220))
+        daemon.flush()
+        self.assertEqual(daemon.hist.hosts_today(daemon.day)[app_id]["8.8.8.8"], 220)
+
     def test_overflow_discards_ip_bytes_through_the_fallback_tcp_snapshot(self):
         daemon = self.daemon()
         cg = 123

@@ -81,6 +81,8 @@ ColumnLayout {
         text: {
             if (!root.collectorState)
                 return root.pending ? i18n("Checking collector…") : i18n("Collector status unavailable.")
+            if (root.collectorState.needsReinstall)
+                return i18n("Reinstall the collector from its package repository or from a trusted .deb file. Then reopen these settings.")
             if (root.collectorState.legacy)
                 return i18n("System units for this collector are managed outside the package.")
             if (root.collectorState.incomplete)

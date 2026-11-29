@@ -69,7 +69,7 @@ class CollectorSettingsTest(unittest.TestCase):
                     "FragmentPath": f"/usr/lib/systemd/system/netwatch-collector@.{kind}"}
 
         with patch.object(ctl, "package_manager", return_value="apt"), \
-             patch.object(ctl, "run", return_value=result("unpacked")), \
+             patch.object(ctl, "run", return_value=result("unpacked ok")), \
              patch.object(ctl, "unit_properties", side_effect=unit), \
              patch.object(ctl, "authorize", return_value={"result": "ok"}) as elevated:
             state = ctl.status()
@@ -78,6 +78,22 @@ class CollectorSettingsTest(unittest.TestCase):
             self.assertFalse(state["manageable"])
             self.assertEqual(ctl.action("remove"), {"result": "ok"})
             elevated.assert_called_once_with(ctl.DPKG, "--purge", ctl.PACKAGE)
+
+    def test_deb_that_requires_reinstallation_cannot_be_purged(self):
+        def query(*args):
+            return result("half-installed reinstreq" if "db:Status-Eflag" in args[2] else "half-installed")
+
+        with patch.object(ctl, "package_manager", return_value="apt"), \
+             patch.object(ctl, "run", side_effect=query), \
+             patch.object(ctl, "unit_properties", return_value={"LoadState": "not-found"}), \
+             patch.object(ctl, "provider_for") as provider, patch.object(ctl, "authorize") as elevated:
+            state = ctl.status()
+            self.assertFalse(state["removable"])
+            self.assertFalse(state["localBuild"])
+            self.assertTrue(state["needsReinstall"])
+            self.assertEqual(ctl.action("remove"), {"result": "unavailable"})
+            provider.assert_not_called()
+            elevated.assert_not_called()
 
     def test_cancel_install_skips_activation(self):
         with patch.object(ctl, "status", return_value={"provider": "extra", "manager": "pacman"}), \
