@@ -60,7 +60,7 @@ KCM.SimpleKCM {
             }
         }
         QQC2.Label {
-            text: i18n("On a vertical panel, NetWatch always shows a small graph with short rates.")
+            text: i18n("In the system tray, NetWatch switches to short rates or an icon when space is limited. On a vertical panel outside the tray, it shows a graph with short rates.")
             font: Kirigami.Theme.smallFont
             opacity: 0.7
             wrapMode: Text.Wrap

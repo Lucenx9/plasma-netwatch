@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import QtQuick
+import QtQuick.Layouts
+import QtTest
+import org.kde.plasma.core as PlasmaCore
+import "../../package/contents/ui" as NetWatch
+
+Item {
+    width: 240
+    height: 160
+
+    QtObject {
+        id: config
+        property string panelDisplay: "two"
+        property bool showDownload: true
+        property bool showUpload: true
+        property string graphStyle: "area"
+    }
+
+    QtObject {
+        id: applet
+        property var configuration: config
+        property int containmentDisplayHints: PlasmaCore.Types.ContainmentForcesSquarePlasmoids
+        property int formFactor: PlasmaCore.Types.Horizontal
+    }
+
+    QtObject {
+        id: monitor
+        property bool limited: false
+        property bool paused: false
+        property bool unavailable: false
+        property real dl: 999500
+        property real ul: 3100
+        property string units: "bytes"
+        property color dlColor: "blue"
+        property color ulColor: "green"
+        property var dlHist: []
+        property var ulHist: []
+    }
+
+    NetWatch.CompactRepresentation {
+        id: compact
+        width: 22
+        height: 24
+        plasmoidItem: QtObject {
+            property var plasmoid: applet
+            property bool expanded: false
+        }
+        backend: monitor
+    }
+
+    TestCase {
+        name: "CompactRepresentation"
+        when: windowShown
+
+        function labels(item) {
+            let result = [];
+            for (const child of item.children) {
+                if (!child.visible)
+                    continue;
+                if (child.font !== undefined && child.text)
+                    result.push(child);
+                result = result.concat(labels(child));
+            }
+            return result;
+        }
+
+        function verifyBounds() {
+            for (const label of labels(compact)) {
+                const box = label.mapToItem(compact, 0, 0, label.width, label.height);
+                verify(box.x >= -0.5 && box.y >= -0.5
+                       && box.x + box.width <= compact.width + 0.5
+                       && box.y + box.height <= compact.height + 0.5,
+                       label.text + " outside " + compact.width + "×" + compact.height + " at " + box);
+                verify(label.contentWidth <= label.width + 1, label.text + " exceeds its label");
+            }
+        }
+
+        function test_trayResize_data() {
+            const rows = [];
+            for (const form of [PlasmaCore.Types.Horizontal, PlasmaCore.Types.Vertical]) {
+                for (const mode of ["two", "line", "graph", "icon"])
+                    rows.push({ tag: form + "-" + mode, form, mode });
+            }
+            return rows;
+        }
+
+        function test_trayResize(data) {
+            applet.formFactor = data.form;
+            config.panelDisplay = data.mode;
+            compact.width = 22;
+            compact.height = 24;
+            verify(waitForPolish(compact.Window.window));
+            verifyBounds();
+            compare(compact.mode, "icon");
+
+            compact.width = 80;
+            compact.height = 48;
+            verify(waitForPolish(compact.Window.window));
+            verifyBounds();
+            compare(labels(compact).length > 0, data.mode !== "icon");
+
+            compact.width = 240;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, data.mode);
+            verifyBounds();
+
+            compact.width = 22;
+            compact.height = 24;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, "icon");
+        }
+
+        function test_trayStaysStableAsTrafficChanges_data() {
+            return [22, 48, 64].map(size => ({ tag: size + "px", size }));
+        }
+
+        function test_trayStaysStableAsTrafficChanges(data) {
+            config.panelDisplay = "two";
+            compact.width = data.size;
+            compact.height = data.size;
+            verify(waitForPolish(compact.Window.window));
+            const initialMode = compact.mode;
+            for (const dl of [0, 5000, 123e6, 999.99e6, 0]) {
+                monitor.dl = dl;
+                monitor.ul = 0;
+                verify(waitForPolish(compact.Window.window));
+                compare(compact.mode, initialMode);
+                verifyBounds();
+            }
+        }
+
+        function test_graphFitsLargeSquare() {
+            config.panelDisplay = "graph";
+            compact.width = 128;
+            compact.height = 128;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, "graph");
+            verifyBounds();
+        }
+
+        function test_shortRatesFollowDirectionAndStatus() {
+            config.panelDisplay = "graph";
+            compact.width = 92;
+            compact.height = 48;
+            config.showDownload = false;
+            monitor.limited = true;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, "short");
+            compare(labels(compact).map(label => label.text).join(" "), "↑ 3K");
+            verifyBounds();
+
+            monitor.limited = false;
+            monitor.paused = true;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, "short");
+            verifyBounds();
+        }
+
+        function test_standaloneVertical() {
+            applet.containmentDisplayHints = 0;
+            applet.formFactor = PlasmaCore.Types.Vertical;
+            compact.width = 24;
+            compact.height = Qt.binding(() => compact.Layout.preferredHeight);
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, "vertical");
+            verifyBounds();
+        }
+
+        function test_standaloneHorizontal_data() {
+            return ["two", "line", "graph", "icon"].map(mode => ({ tag: mode, mode }));
+        }
+
+        function test_standaloneHorizontal(data) {
+            applet.containmentDisplayHints = 0;
+            config.panelDisplay = data.mode;
+            compact.height = 30;
+            compact.width = Qt.binding(() => compact.Layout.preferredWidth);
+            verify(waitForPolish(compact.Window.window));
+            const initialWidth = compact.width;
+            for (const dl of [5000, 123e6, 999.99e6]) {
+                monitor.dl = dl;
+                verify(waitForPolish(compact.Window.window));
+                compare(compact.mode, data.mode);
+                compare(compact.width, initialWidth);
+                verifyBounds();
+            }
+        }
+
+        function init() {
+            failOnWarning(/Binding loop/);
+            compact.width = 22;
+            compact.height = 24;
+            config.panelDisplay = "two";
+            applet.formFactor = PlasmaCore.Types.Horizontal;
+            config.showDownload = true;
+            monitor.dl = 999500;
+            monitor.ul = 3100;
+            monitor.limited = false;
+            monitor.paused = false;
+            applet.containmentDisplayHints = PlasmaCore.Types.ContainmentForcesSquarePlasmoids;
+        }
+    }
+}
