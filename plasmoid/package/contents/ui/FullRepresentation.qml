@@ -207,22 +207,19 @@ PlasmaExtras.Representation {
                 }
             }
 
-            PlasmaComponents3.TabBar {
-                id: tabs
+            NavigationTabs {
+                hasConnectionFilter: full.connFilter !== ""
+                view: full.view
                 enabled: full.backend.available
                 visible: !full.advanced
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
-                position: PlasmaComponents3.TabBar.Header
-                currentIndex: ["overview", "apps", "conns", "history"].indexOf(full.view === "app" ? "apps" : full.view)
-
-                // Distribute spare width after each translated label has its space.
-                readonly property real sparePerTab: Math.max(0, (availableWidth - overviewTab.implicitWidth
-                    - appsTab.implicitWidth - connsTab.implicitWidth - historyTab.implicitWidth) / 4)
-                PageTab { id: overviewTab; text: i18n("Overview"); onClicked: full.view = "overview" }
-                PageTab { id: appsTab; text: i18n("Applications"); onClicked: full.view = "apps" }
-                PageTab { id: connsTab; text: i18n("Connections"); onClicked: full.showConnections("") }
-                PageTab { id: historyTab; text: i18n("History"); onClicked: full.view = "history" }
+                onNavigate: destination => {
+                    if (destination === "conns")
+                        full.showConnections("");
+                    else
+                        full.view = destination;
+                }
             }
         }
     }
@@ -348,10 +345,6 @@ PlasmaExtras.Representation {
                 onClicked: full.backend.launch("plasma-systemmonitor")
             }
         }
-    }
-
-    component PageTab: PlasmaComponents3.TabButton {
-        width: implicitWidth + tabs.sparePerTab
     }
 
     component ArrowRate: RowLayout {

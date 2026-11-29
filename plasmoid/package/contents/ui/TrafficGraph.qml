@@ -12,12 +12,13 @@ Canvas {
 
     property var dl: []
     property var ul: []
+    property var samplePositions: []
     property color dlColor: "#3daee9"
     property color ulColor: "#9b59b6"
-    property bool filled: Plasmoid.configuration.graphStyle !== "line"
+    property bool filled: Plasmoid.configuration?.graphStyle !== "line"
     property bool showUpload: true
     property bool showDownload: true
-    property real fixedMax: Plasmoid.configuration.autoScale ? 0 : Plasmoid.configuration.fixedMaximumMB * 1e6
+    property real fixedMax: Plasmoid.configuration?.autoScale === false ? Plasmoid.configuration.fixedMaximumMB * 1e6 : 0
     property int gridLines: 3
     property bool drawGrid: true
     property real lineWidth: 1.5
@@ -27,16 +28,13 @@ Canvas {
     readonly property real maxValue: {
         if (fixedMax > 0)
             return fixedMax;
-        let m = 0;
-        if (showDownload)
-            for (let i = 0; i < dl.length; i++) m = Math.max(m, dl[i]);
-        if (showUpload)
-            for (let j = 0; j < ul.length; j++) m = Math.max(m, ul[j]);
+        const m = Math.max(showDownload ? Fmt.maxOf(dl) : 0, showUpload ? Fmt.maxOf(ul) : 0);
         return Math.max(1000, m * headroom);
     }
 
     onDlChanged: requestPaint()
     onUlChanged: requestPaint()
+    onSamplePositionsChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
     onDlColorChanged: requestPaint()
@@ -56,30 +54,34 @@ Canvas {
     readonly property color gridColor: Kirigami.Theme.textColor
     onGridColorChanged: requestPaint()
 
+    function rateY(rate) {
+        const inset = Math.min(height, lineWidth);
+        return height - Math.max(0, Math.min(1, rate / maxValue)) * (height - inset) - inset / 2;
+    }
+
     function _series(ctx, data, color, fill) {
         const n = data.length;
-        if (n < 2)
+        if (n === 0)
             return;
         const w = width, h = height;
-        const step = w / (n - 1);
-        const y = v => h - Math.min(1, v / maxValue) * (h - lineWidth) - lineWidth / 2;
-        ctx.beginPath();
-        ctx.moveTo(0, y(data[0]));
-        for (let i = 1; i < n; i++)
-            ctx.lineTo(i * step, y(data[i]));
+        const sampleX = i => w * (samplePositions[i] ?? (n === 1 ? 1 : i / (n - 1)));
+        const trace = () => {
+            ctx.beginPath();
+            ctx.moveTo(0, rateY(data[0]));
+            for (let i = 0; i < n; i++)
+                ctx.lineTo(sampleX(i), rateY(data[i]));
+        };
+        trace();
         if (fill) {
             ctx.save();
-            ctx.lineTo(w, h);
+            ctx.lineTo(sampleX(n - 1), h);
             ctx.lineTo(0, h);
             ctx.closePath();
             ctx.globalAlpha = fillOpacity;
             ctx.fillStyle = color;
             ctx.fill();
             ctx.restore();
-            ctx.beginPath();
-            ctx.moveTo(0, y(data[0]));
-            for (let k = 1; k < n; k++)
-                ctx.lineTo(k * step, y(data[k]));
+            trace();
         }
         ctx.lineWidth = lineWidth;
         ctx.strokeStyle = color;
@@ -90,6 +92,7 @@ Canvas {
     onPaint: {
         const ctx = getContext("2d");
         ctx.reset();
+        ctx.clearRect(0, 0, width, height);
         if (drawGrid && gridLines > 0) {
             ctx.save();
             ctx.strokeStyle = gridColor;

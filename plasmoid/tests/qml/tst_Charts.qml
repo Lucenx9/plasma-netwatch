@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import QtQuick
+import QtTest
+import org.kde.kirigami as Kirigami
+import "../../package/contents/ui" as NetWatch
+
+Item {
+    id: root
+    width: 440
+    height: 400
+
+    Component {
+        id: rateChart
+        NetWatch.RateChart {
+            width: 400
+            dl: [100, 900, 200]
+            ul: [200, 400, 300]
+            dlColor: "red"
+            ulColor: "blue"
+            units: "bytes"
+            fixedMaximum: 1000
+            sampleStart: 100
+            sampleEnd: 110
+        }
+    }
+
+    Component {
+        id: trafficGraph
+        NetWatch.TrafficGraph {
+            width: 100
+            height: 50
+            dl: [500]
+            dlColor: "red"
+            fixedMax: 1000
+            lineWidth: 2
+            filled: false
+            drawGrid: false
+        }
+    }
+
+    Component {
+        id: barChart
+        NetWatch.BarChart {
+            width: 70
+            height: 100
+            dlColor: "red"
+            ulColor: "blue"
+        }
+    }
+
+    Component {
+        id: stackedBar
+        NetWatch.StackedBar {
+            width: 100
+            height: 4
+            dlFraction: 0.6
+            ulFraction: 0.4
+            dlColor: "red"
+            ulColor: "blue"
+        }
+    }
+
+    TestCase {
+        name: "Charts"
+        when: windowShown
+
+        function canvasPixel(graph, x, y) {
+            // Canvas readback uses native pixels while graph geometry is logical.
+            const dpr = graph.Screen.devicePixelRatio;
+            const ctx = graph.getContext("2d");
+            return ctx.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data;
+        }
+
+        function test_rateInspectionUsesTimeAxis() {
+            const chart = createTemporaryObject(rateChart, root, { sampleOffsets: [-9000, -8000, 0] });
+            const graph = chart.children[1].children[0];
+            verify(graph.width > 100);
+            mouseMove(graph, Math.round(graph.width * 0.22), Math.round(graph.height / 2));
+            tryCompare(graph, "selectedIndex", 1);
+            fuzzyCompare(graph.sampleX, graph.width * 0.2, 0.001);
+
+            mouseMove(root, root.width - 1, root.height - 1);
+            tryCompare(graph, "selectedIndex", 2);
+            graph.forceActiveFocus();
+            keyClick(Qt.Key_Home);
+            compare(graph.selectedIndex, 0);
+            fuzzyCompare(graph.sampleX, graph.width * 0.1, 0.001);
+            keyClick(Qt.Key_End);
+            compare(graph.selectedIndex, 2);
+            compare(graph.sampleX, graph.width);
+
+            chart.sampleOffsets = [];
+            keyClick(Qt.Key_Left);
+            compare(graph.selectedIndex, 1);
+            compare(graph.sampleX, graph.width / 2);
+        }
+
+        function test_singleSampleRepaintsAndClears() {
+            const graph = createTemporaryObject(trafficGraph, root);
+            tryVerify(() => graph.available);
+            const alpha = (x, y) => canvasPixel(graph, x, y)[3];
+            tryVerify(() => alpha(95, 25) > 0);
+            graph.width = 150;
+            tryVerify(() => alpha(145, 25) > 0);
+            graph.dl = [];
+            tryVerify(() => alpha(145, 25) === 0);
+        }
+
+        function test_gridRepaintsWithThemeAndVisibility() {
+            const graph = createTemporaryObject(trafficGraph, root, { dl: [], drawGrid: true, gridLines: 1 });
+            tryVerify(() => graph.available);
+            const pixel = () => canvasPixel(graph, 1, 25.5);
+            graph.Kirigami.Theme.textColor = "red";
+            tryVerify(() => pixel()[0] > pixel()[2]);
+            graph.visible = false;
+            graph.Kirigami.Theme.textColor = "blue";
+            graph.visible = true;
+            tryVerify(() => pixel()[2] > pixel()[0]);
+        }
+
+        function test_narrowBarsAndByteTicks() {
+            const bars = Array.from({ length: 31 }, () => ({ label: "", tip: "", rx: 5, tx: 1 }));
+            const chart = createTemporaryObject(barChart, root, { bars: bars });
+            tryVerify(() => chart.slotWidth > 0);
+            for (const tick of chart.scale.ticks)
+                verify(Number.isInteger(tick));
+            verify(chart.maxValue >= 5);
+            chart.bars = [{ label: "", tip: "", rx: 1, tx: 0 }];
+            compare(chart.scale.ticks, [1]);
+        }
+
+        function test_stackedBarPreservesProportions() {
+            const bar = createTemporaryObject(stackedBar, root);
+            const segments = bar.children[0].children;
+            const download = segments[0];
+            const upload = segments[1];
+            fuzzyCompare(upload.x + upload.width, bar.width, 0.001);
+            fuzzyCompare(download.width / (download.width + upload.width), 0.6, 0.001);
+
+            bar.width = 2;
+            tryVerify(() => Math.abs(upload.x + upload.width - bar.width) < 0.001);
+            verify(upload.width > 0);
+        }
+    }
+}

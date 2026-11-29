@@ -59,11 +59,13 @@ MouseArea {
     clip: squareCell
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+    property bool expandedAtPress: false
+    onPressed: expandedAtPress = plasmoidItem.expanded
     onClicked: mouse => {
         if (mouse.button === Qt.MiddleButton)
             backend.togglePause();
         else
-            compact.plasmoidItem.expanded = !compact.plasmoidItem.expanded;
+            compact.plasmoidItem.expanded = !compact.expandedAtPress;
     }
 
     Layout.preferredWidth: {
@@ -103,6 +105,16 @@ MouseArea {
         font.features: { "tnum": 1 }
         text: "8888M"
     }
+
+    TextMetrics {
+        id: verticalMetrics
+        font.family: Kirigami.Theme.smallFont.family
+        font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+        font.features: { "tnum": 1 }
+        text: "8888M"
+    }
+    readonly property int verticalRateSize: Math.max(1, Math.floor(verticalMetrics.font.pixelSize
+        * Math.min(1, width / Math.max(1, verticalMetrics.advanceWidth))))
 
     readonly property real twoLineSize: Math.max(8, Math.min(Kirigami.Theme.smallFont.pixelSize * 1.05, height * 0.33))
     readonly property real lineSize: Math.max(8, Math.min(Kirigami.Theme.defaultFont.pixelSize, height * 0.5))
@@ -145,7 +157,7 @@ MouseArea {
             id: graphMode
             visible: compact.mode === "graph"
             anchors.centerIn: parent
-            spacing: Kirigami.Units.smallSpacing * 2
+            spacing: Kirigami.Units.smallSpacing
 
             Rectangle {
                 Layout.preferredWidth: compact.squareCell ? Kirigami.Units.gridUnit * 2 : Math.round(compact.height * 1.75)
@@ -178,21 +190,25 @@ MouseArea {
             }
             ColumnLayout {
                 spacing: 0
-                PlasmaComponents3.Label {
+                RateLabel {
+                    arrow: "↓"
+                    arrowColor: compact.backend.dlColor
                     text: compact.dlShort
                     visible: compact.showDl
-                    font.pixelSize: compact.twoLineSize
-                    font.features: { "tnum": 1 }
-                    color: compact.fg
-                    Layout.minimumWidth: Math.ceil(shortTwoMetrics.advanceWidth)
+                    pixelSize: compact.twoLineSize
+                    dim: compact.dim
+                    spacing: 1
+                    valueWidth: Math.ceil(shortTwoMetrics.advanceWidth)
                 }
-                PlasmaComponents3.Label {
+                RateLabel {
+                    arrow: "↑"
+                    arrowColor: compact.backend.ulColor
                     text: compact.ulShort
                     visible: compact.showUl
-                    font.pixelSize: compact.twoLineSize
-                    font.features: { "tnum": 1 }
-                    color: Kirigami.Theme.disabledTextColor
-                    Layout.minimumWidth: Math.ceil(shortTwoMetrics.advanceWidth)
+                    pixelSize: compact.twoLineSize
+                    dim: compact.dim
+                    spacing: 1
+                    valueWidth: Math.ceil(shortTwoMetrics.advanceWidth)
                 }
             }
         }
@@ -204,15 +220,9 @@ MouseArea {
             anchors.centerIn: parent
             spacing: Kirigami.Units.largeSpacing
 
-            Kirigami.Icon {
-                visible: compact.statusIcon !== ""
-                source: compact.statusIcon
-                Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                opacity: 0.7
-            }
             RateLabel {
                 arrow: "↓"
+                statusIcon: compact.statusIcon
                 arrowColor: compact.backend.dlColor
                 text: compact.dlShort
                 visible: compact.showDl
@@ -222,6 +232,7 @@ MouseArea {
             }
             RateLabel {
                 arrow: "↑"
+                statusIcon: compact.showDl ? "" : compact.statusIcon
                 arrowColor: compact.backend.ulColor
                 text: compact.ulShort
                 visible: compact.showUl
@@ -235,7 +246,7 @@ MouseArea {
         Item {
             visible: compact.mode === "icon"
             anchors.centerIn: parent
-            width: Math.min(compact.width, compact.height) * 0.8
+            width: Math.floor(Math.min(compact.width, compact.height) * (compact.squareCell ? 1 : 0.8))
             height: width
 
             Kirigami.Icon {
@@ -261,6 +272,7 @@ MouseArea {
                 onPaint: {
                     const ctx = getContext("2d");
                     ctx.reset();
+                    ctx.clearRect(0, 0, width, height);
                     const s = width / 22;
                     ctx.scale(s, s);
                     ctx.lineWidth = 2;
@@ -345,55 +357,48 @@ MouseArea {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             horizontalAlignment: Text.AlignHCenter
-            fontSizeMode: Text.HorizontalFit
-            minimumPixelSize: 1
             text: verticalRate.rate
             color: compact.fg
-            font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+            font.family: verticalMetrics.font.family
+            font.pixelSize: compact.verticalRateSize
             font.features: { "tnum": 1 }
         }
     }
 
-    component StackedRates: RowLayout {
+    component StackedRates: ColumnLayout {
         id: stack
         required property string download
         required property string upload
         property real arrowSpacing: Math.round(compact.twoLineSize * 0.4)
         property real valueWidth: 0
-        spacing: Kirigami.Units.smallSpacing
-        Kirigami.Icon {
-            visible: compact.statusIcon !== ""
-            source: compact.statusIcon
-            Layout.preferredWidth: Kirigami.Units.iconSizes.small
-            Layout.preferredHeight: Kirigami.Units.iconSizes.small
-            opacity: 0.7
+        spacing: 0
+        RateLabel {
+            arrow: "↓"
+            statusIcon: compact.statusIcon
+            arrowColor: compact.backend.dlColor
+            text: stack.download
+            visible: compact.showDl
+            pixelSize: compact.twoLineSize
+            dim: compact.dim
+            valueWidth: stack.valueWidth
+            spacing: stack.arrowSpacing
         }
-        ColumnLayout {
-            spacing: 0
-            RateLabel {
-                arrow: "↓"
-                arrowColor: compact.backend.dlColor
-                text: stack.download
-                visible: compact.showDl
-                pixelSize: compact.twoLineSize
-                dim: compact.dim
-                valueWidth: stack.valueWidth
-                spacing: stack.arrowSpacing
-            }
-            RateLabel {
-                arrow: "↑"
-                arrowColor: compact.backend.ulColor
-                text: stack.upload
-                visible: compact.showUl
-                pixelSize: compact.twoLineSize
-                dim: compact.dim
-                valueWidth: stack.valueWidth
-                spacing: stack.arrowSpacing
-            }
+        RateLabel {
+            arrow: "↑"
+            statusIcon: compact.showDl ? "" : compact.statusIcon
+            arrowColor: compact.backend.ulColor
+            text: stack.upload
+            visible: compact.showUl
+            pixelSize: compact.twoLineSize
+            dim: compact.dim
+            valueWidth: stack.valueWidth
+            spacing: stack.arrowSpacing
         }
     }
 
     component RateLabel: RowLayout {
+        id: rateLabel
+        property string statusIcon: ""
         property string arrow
         property color arrowColor
         property alias text: value.text
@@ -401,11 +406,26 @@ MouseArea {
         property bool dim: false
         property real valueWidth: 0
         spacing: Math.round(pixelSize * 0.4)
-        PlasmaComponents3.Label {
-            text: parent.arrow
-            color: parent.dim ? Kirigami.Theme.disabledTextColor : parent.arrowColor
-            font.bold: true
-            font.pixelSize: parent.pixelSize
+        Item {
+            // The status symbol uses the same space as the first direction arrow.
+            implicitWidth: Math.max(direction.implicitWidth, Math.ceil(rateLabel.pixelSize))
+            implicitHeight: direction.implicitHeight
+            PlasmaComponents3.Label {
+                id: direction
+                anchors.centerIn: parent
+                visible: rateLabel.statusIcon === ""
+                text: rateLabel.arrow
+                color: rateLabel.dim ? Kirigami.Theme.disabledTextColor : rateLabel.arrowColor
+                font.bold: true
+                font.pixelSize: rateLabel.pixelSize
+            }
+            Kirigami.Icon {
+                anchors.centerIn: parent
+                visible: rateLabel.statusIcon !== ""
+                source: rateLabel.statusIcon
+                width: Math.min(parent.width, parent.height)
+                height: width
+            }
         }
         PlasmaComponents3.Label {
             id: value

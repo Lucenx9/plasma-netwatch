@@ -43,7 +43,7 @@ ColumnLayout {
         return r;
     }
 
-    ConnectionListModel {
+    SnapshotListModel {
         id: rowModel
         rows: page.updating ? page.connectionRows() : null
     }
@@ -144,6 +144,7 @@ ColumnLayout {
 
                 PlasmaComponents3.ItemDelegate {
                     id: connectionButton
+                    activeFocusOnTab: true
                     Layout.fillWidth: true
                     onClicked: page.expandedId = card.expanded ? "" : card.c.id
                     text: card.c.host || Fmt.ipPort(card.c.ip, card.c.port)
@@ -273,7 +274,8 @@ ColumnLayout {
         Layout.fillWidth: true
         font.family: mono ? "monospace" : Kirigami.Theme.smallFont.family
         font.pointSize: Kirigami.Theme.smallFont.pointSize
-        elide: Text.ElideRight
+        Layout.minimumWidth: 0
+        wrapMode: Text.Wrap
         textFormat: Text.PlainText
     }
 }

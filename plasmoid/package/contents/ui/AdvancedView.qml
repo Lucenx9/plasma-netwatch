@@ -65,7 +65,7 @@ RowLayout {
     function sidebarRows() {
         const m = [{ id: "all", name: i18n("All traffic"), icon: "network-workgroup",
                      meta: i18np("%1 connection", "%1 connections", backend.activeConnectionCount) },
-                   { label: i18n("Applications") }];
+                   { id: "applications-header", label: i18n("Applications") }];
         for (const a of backend.apps)
             if (!a.unattributed)
                 m.push({ id: a.id, name: a.name, icon: a.icon,
@@ -73,7 +73,7 @@ RowLayout {
         return m;
     }
 
-    ConnectionListModel {
+    SnapshotListModel {
         id: rowModel
         rows: adv.updating ? adv.connectionRows() : null
     }
@@ -170,17 +170,18 @@ RowLayout {
             QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
             anchors.fill: parent
             ListView {
-                readonly property var nextRows: adv.updating ? adv.sidebarRows() : null
-                onNextRowsChanged: if (nextRows !== null) model = nextRows
+                model: SnapshotListModel {
+                    rows: adv.updating ? adv.sidebarRows() : null
+                }
                 clip: true
                 topMargin: Kirigami.Units.smallSpacing
                 leftMargin: Kirigami.Units.smallSpacing
                 rightMargin: Kirigami.Units.smallSpacing
                 delegate: Loader {
-                    required property var modelData
-                    property var row: modelData
+                    required property string payload
+                    readonly property var row: JSON.parse(payload)
                     width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
-                    sourceComponent: modelData.label ? sideLabel : sideItem
+                    sourceComponent: row.label ? sideLabel : sideItem
                 }
             }
         }
@@ -204,10 +205,20 @@ RowLayout {
     Component {
         id: sideItem
         PlasmaComponents3.ItemDelegate {
+            activeFocusOnTab: true
+            objectName: "sidebar-" + row.id
             Accessible.name: row.name
             highlighted: adv.effectiveSelected === row.id
             onClicked: adv.selected = row.id
-            onDoubleClicked: if (row.id !== "all") adv.openApp(row.id)
+            function activate() {
+                if (row.id === "all")
+                    adv.selected = row.id;
+                else
+                    adv.openApp(row.id);
+            }
+            onDoubleClicked: activate()
+            Keys.onReturnPressed: activate()
+            Keys.onEnterPressed: activate()
             contentItem: RowLayout {
                 spacing: Kirigami.Units.smallSpacing * 2
                 AppIcon {
@@ -393,7 +404,14 @@ RowLayout {
                     bottomPadding: 3
                     leftPadding: adv.contentInset
                     rightPadding: adv.contentInset
-                    onDoubleClicked: if (modelData.app) adv.openApp(modelData.app)
+                    activeFocusOnTab: !!modelData.app
+                    function openDetails() {
+                        if (modelData.app)
+                            adv.openApp(modelData.app);
+                    }
+                    onDoubleClicked: openDetails()
+                    Keys.onReturnPressed: openDetails()
+                    Keys.onEnterPressed: openDetails()
                     PlasmaComponents3.ToolTip.text: (modelData.host ? modelData.host + "\n" : "")
                         + Fmt.ipPort(modelData.ip, modelData.port)
                         + (modelData.proto ? " · " + modelData.proto : "")
@@ -541,7 +559,7 @@ RowLayout {
 
                 GridLayout {
                     Layout.fillWidth: true
-                    columns: 2
+                    columns: strip.rawMax > 0 ? 2 : 1
                     columnSpacing: Kirigami.Units.smallSpacing * 1.5
                     rowSpacing: Kirigami.Units.smallSpacing
 
@@ -617,6 +635,7 @@ RowLayout {
 
                         Row {
                             id: strip
+                            objectName: "hourlyBars"
                             anchors.fill: parent
                             spacing: 2
                             readonly property var bars: dayRow.day ? dayRow.day.bars : []
@@ -688,6 +707,7 @@ RowLayout {
 
                     Item {
                         id: stripLabels
+                        objectName: "hourlyLabels"
                         Layout.fillWidth: true
                         implicitHeight: Math.ceil(smallFontMetrics.height)
                         readonly property real slot: (width - strip.spacing * (strip.barCount - 1)) / strip.barCount

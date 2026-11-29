@@ -164,7 +164,33 @@ Item {
             compact.height = Qt.binding(() => compact.Layout.preferredHeight);
             verify(waitForPolish(compact.Window.window));
             compare(compact.mode, "vertical");
+            const size = compact.verticalRateSize;
+            monitor.dl = 999.99e6;
+            monitor.ul = 123e6;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.verticalRateSize, size);
             verifyBounds();
+        }
+
+        function test_clickClosesPopupAfterFocusChanges() {
+            compact.plasmoidItem.expanded = true;
+            mousePress(compact);
+            // Plasma can close the popup while it transfers focus to the panel.
+            compact.plasmoidItem.expanded = false;
+            mouseRelease(compact);
+            verify(!compact.plasmoidItem.expanded);
+            mouseClick(compact);
+            verify(compact.plasmoidItem.expanded);
+        }
+
+        function test_graphLabelsShowDirection() {
+            config.panelDisplay = "graph";
+            compact.width = 160;
+            compact.height = 44;
+            config.showDownload = false;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, "graph");
+            compare(labels(compact).map(label => label.text).join(" "), "↑ 3K");
         }
 
         function test_standaloneHorizontal_data() {
@@ -178,9 +204,14 @@ Item {
             compact.width = Qt.binding(() => compact.Layout.preferredWidth);
             verify(waitForPolish(compact.Window.window));
             const initialWidth = compact.width;
-            monitor.limited = true;
+            monitor.paused = true;
             verify(waitForPolish(compact.Window.window));
             compare(compact.width, initialWidth);
+            monitor.paused = false;
+            monitor.unavailable = true;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.width, initialWidth);
+            monitor.unavailable = false;
             for (const dl of [5000, 123e6, 999.99e6]) {
                 monitor.dl = dl;
                 verify(waitForPolish(compact.Window.window));
@@ -201,6 +232,8 @@ Item {
             monitor.ul = 3100;
             monitor.limited = false;
             monitor.paused = false;
+            monitor.unavailable = false;
+            compact.plasmoidItem.expanded = false;
             applet.containmentDisplayHints = PlasmaCore.Types.ContainmentForcesSquarePlasmoids;
         }
     }

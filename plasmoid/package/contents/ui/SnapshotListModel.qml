@@ -3,6 +3,8 @@ import QtQml.Models
 
 ListModel {
     // A hidden view has no pending snapshot. Keep its rows and scroll state.
+    // An application snapshot can contain long histories that list rows never display.
+    property var payloadFields: null
     property var rows: null
     onRowsChanged: if (rows !== null) reconcile()
 
@@ -22,7 +24,7 @@ ListModel {
             const row = rows[i];
             // A string role preserves optional and null fields and lets us
             // skip notifications for rows repeated in consecutive snapshots.
-            const payload = JSON.stringify(row);
+            const payload = JSON.stringify(row, payloadFields);
             const from = keys.indexOf(row.id, i);
             if (from === -1) {
                 insert(i, { key: row.id, payload: payload });

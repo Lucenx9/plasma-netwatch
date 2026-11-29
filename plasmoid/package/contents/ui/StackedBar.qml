@@ -16,9 +16,14 @@ Rectangle {
     clip: true
 
     Row {
+        readonly property real download: Math.max(0, bar.dlFraction)
+        readonly property real upload: Math.max(0, bar.ulFraction)
+        readonly property real total: download + upload
+        readonly property real availableWidth: bar.width * Math.min(1, total) - spacing
+
         height: parent.height
-        spacing: bar.dlFraction > 0 && bar.ulFraction > 0 ? 1 : 0
-        Rectangle { height: parent.height; width: bar.width * Math.min(1, bar.dlFraction); color: bar.dlColor }
-        Rectangle { height: parent.height; width: bar.width * Math.min(1, bar.ulFraction); color: bar.ulColor }
+        spacing: download > 0 && upload > 0 ? Math.min(1, bar.width * Math.min(download, upload) / 2) : 0
+        Rectangle { height: parent.height; width: parent.total > 0 ? parent.availableWidth * parent.download / parent.total : 0; color: bar.dlColor }
+        Rectangle { height: parent.height; width: parent.total > 0 ? parent.availableWidth * parent.upload / parent.total : 0; color: bar.ulColor }
     }
 }
