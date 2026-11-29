@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - run: python3 collector/bundle-sources.py --check
       - run: python3 -m unittest discover -s plasmoid/tests -v
 
   collector:
@@ -68,7 +69,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Build with a disposable signing key
         run: |
-          pacman -Syu --noconfirm --needed rust clang libbpf systemd polkit
+          pacman -Syu --noconfirm --needed rust clang libbpf systemd polkit python
           useradd -m builder
           cp -r collector /home/builder/
           chown -R builder:builder /home/builder/collector
@@ -78,6 +79,8 @@ jobs:
             makepkg --sign
             repo-add --sign netwatch-ci.db.tar.gz ./*.pkg.tar.zst
           '
+      - name: Build and install from the widget without a collector repository
+        run: collector/tests/widget-build.sh pacman
       - name: Exercise package removal with two enabled accounts
         run: |
           repo=/home/builder/collector/arch
@@ -137,6 +140,10 @@ jobs:
       - name: Install Fedora packaging tools
         if: matrix.distro == 'fedora'
         run: dnf5 -y install rpm-build systemd-rpm-macros systemd polkit gnupg2 rpm-sign createrepo_c python3
+      - name: Build and install from the widget without a collector repository
+        env:
+          MANAGER: ${{ matrix.distro == 'ubuntu' && 'apt' || 'dnf' }}
+        run: collector/tests/widget-build.sh "$MANAGER"
       - name: Exercise installation, replacement and removal
         env:
           FORMAT: ${{ matrix.format }}

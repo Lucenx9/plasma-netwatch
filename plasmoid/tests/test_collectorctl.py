@@ -2,6 +2,7 @@
 from pathlib import Path
 from subprocess import CompletedProcess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -80,6 +81,59 @@ class CollectorSettingsTest(unittest.TestCase):
             self.assertEqual(ctl.action("remove")["result"], "ok")
             command.assert_called_once_with(ctl.PKEXEC, "--disable-internal-agent", ctl.PACMAN,
                                             "-R", "--noconfirm", "--", ctl.PACKAGE, timeout=None)
+
+    def test_build_then_enable_only_after_installation(self):
+        before = {"localBuild": True, "manager": "pacman", "installed": False, "legacy": False}
+        after = {"manageable": True}
+        with patch.object(ctl, "status", side_effect=[before, before, after]), \
+             patch.object(ctl, "desktop_admin", return_value=True), patch.object(ctl.os, "geteuid", return_value=1000), \
+             patch.object(ctl, "missing_tools", return_value=[]), \
+             patch.object(ctl, "build_package", side_effect=lambda manager, work, pid: work / "pkg"), \
+             patch.object(ctl, "authorize", return_value={"result": "ok"}) as auth:
+            self.assertEqual(ctl.action("build"), {"result": "ok"})
+            self.assertEqual(auth.call_count, 2)
+            self.assertEqual(auth.call_args.args, (ctl.MANAGE, "enable"))
+
+    def test_cancelling_build_tools_skips_compilation(self):
+        with patch.object(ctl, "desktop_admin", return_value=True), patch.object(ctl.os, "geteuid", return_value=1000), \
+             patch.object(ctl, "status", return_value={"localBuild": True, "manager": "apt"}), \
+             patch.object(ctl, "missing_tools", return_value=["clang"]), \
+             patch.object(ctl, "authorize", return_value={"result": "cancelled"}) as auth, \
+             patch.object(ctl, "build_package") as build:
+            self.assertEqual(ctl.action("build"), {"result": "cancelled"})
+            auth.assert_called_once_with(ctl.APT, "-y", "--no-remove", "install", "clang")
+            build.assert_not_called()
+
+    def test_cancelling_local_install_cleans_build_and_skips_activation(self):
+        before = {"localBuild": True, "manager": "pacman", "installed": False, "legacy": False}
+        with patch.object(ctl, "status", return_value=before), patch.object(ctl, "desktop_admin", return_value=True), \
+             patch.object(ctl.os, "geteuid", return_value=1000), \
+             patch.object(ctl, "missing_tools", return_value=[]), \
+             patch.object(ctl, "build_package", side_effect=lambda manager, work, pid: work / "local.pkg.tar.zst") as build, \
+             patch.object(ctl, "authorize", return_value={"result": "cancelled"}) as auth:
+            self.assertEqual(ctl.action("build"), {"result": "cancelled"})
+            directory = build.call_args.args[1]
+            self.assertFalse(directory.exists())
+            auth.assert_called_once_with(ctl.PACMAN, "-U", "--needed", "--noconfirm", "--",
+                                         str(directory / "local.pkg.tar.zst"))
+
+    def test_standard_account_cannot_start_local_package_install(self):
+        with patch.object(ctl, "desktop_admin", return_value=False), patch.object(ctl, "authorize") as auth:
+            self.assertEqual(ctl.action("build"), {"result": "unavailable"})
+            auth.assert_not_called()
+
+    def test_cancel_is_scoped_to_the_requested_build(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(ctl, "build_cache", return_value=Path(directory)):
+            first = Path(directory, "build-ab12-session")
+            second = Path(directory, "build-1234-session")
+            first.mkdir()
+            second.mkdir()
+            ctl.cancel_build("ab12")
+            with self.assertRaises(ctl.BuildCancelled):
+                ctl.check_cancelled(first, None)
+            ctl.check_cancelled(second, None)
+            with self.assertRaises(ctl.BuildCancelled):
+                ctl.check_cancelled(second, -1)
 
     def test_local_unit_override_goes_to_manual_guide(self):
         socket = {"LoadState": "loaded", "ActiveState": "active", "UnitFileState": "enabled",

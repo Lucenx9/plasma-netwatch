@@ -1,11 +1,17 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Unprivileged frontend for the optional, system-packaged collector."""
+import grp
 import json
 import os
 import platform
 import re
+import signal
 import subprocess
 import sys
+import tarfile
+import tempfile
+import time
+import uuid
 from pathlib import Path
 
 PACKAGE = "netwatch-collector"
@@ -18,6 +24,7 @@ RPM = "/usr/bin/rpm"
 APT = "/usr/bin/apt-get"
 DPKG = "/usr/bin/dpkg"
 MANAGE = "/usr/lib/netwatch-collector/manage"
+SOURCE_BUNDLE = Path(__file__).resolve().parents[1] / "data/collector-source.tar.gz"
 
 
 def run(*args, timeout=15):
@@ -140,6 +147,193 @@ def install_command(manager, provider):
     raise ValueError("Unsupported package manager")
 
 
+class BuildCancelled(Exception):
+    pass
+
+
+def desktop_admin():
+    groups = {os.getgid(), *os.getgroups()}
+    for group in ("wheel", "sudo"):
+        try:
+            if grp.getgrnam(group).gr_gid in groups:
+                return True
+        except KeyError:
+            continue
+    return False
+
+
+def build_cache():
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "netwatch"
+
+
+def cancel_build(job):
+    if not re.fullmatch(r"[0-9a-f-]{1,64}", job):
+        return
+    # The cancel command can start before the worker has created its directory.
+    for _ in range(20):
+        for work in build_cache().glob(f"build-{job}-*"):
+            try:
+                (work / "cancel").touch()
+            except FileNotFoundError:
+                pass
+            return
+        time.sleep(0.1)
+
+
+def check_cancelled(work, client_pid):
+    if (work / "cancel").exists() or (client_pid is not None and client_pid != os.getppid()):
+        raise BuildCancelled()
+
+
+def apt_cargo():
+    installed = [int(m[1]) for path in Path("/usr/bin").glob("cargo-1.*")
+                 if (m := re.fullmatch(r"cargo-1\.(\d+)", path.name))
+                 and path.with_name("rustc-1." + m[1]).is_file()]
+    if installed and max(installed) >= 87:
+        return f"cargo-1.{max(installed)}"
+    policy = run("/usr/bin/apt-cache", "policy", "rustc").stdout
+    candidate = re.search(r"Candidate: (?:\d+:)?(\d+)\.(\d+)", policy)
+    if candidate and tuple(map(int, candidate.groups())) >= (1, 87):
+        return "cargo"
+    names = run("/usr/bin/apt-cache", "pkgnames", "cargo-").stdout.splitlines()
+    versions = [int(match[1]) for name in names if (match := re.fullmatch(r"cargo-1\.(\d+)", name))]
+    if not versions or max(versions) < 87:
+        raise RuntimeError("Rust 1.87 or later is required. Refresh the APT package index and retry.")
+    return f"cargo-1.{max(versions)}"
+
+
+def build_packages(manager):
+    if manager == "pacman":
+        return ["base-devel", "cargo", "clang", "libbpf"]
+    if manager == "dnf":
+        return ["cargo", "gcc", "clang", "libbpf-devel", "kernel-headers", "rpm-build", "systemd-rpm-macros"]
+    return [apt_cargo(), "build-essential", "clang", "libbpf-dev", "linux-libc-dev", "dpkg-dev"]
+
+
+def missing_tools(manager):
+    packages = build_packages(manager)
+    if manager == "pacman":
+        result = run(PACMAN, "-T", "--", *packages)
+        if result.returncode not in (0, 127):
+            raise RuntimeError(result.stderr)
+        return [p for p in packages if p in result.stdout.splitlines()]
+    if manager == "dnf":
+        return [p for p in packages if run(RPM, "-q", "--quiet", p).returncode]
+    return [p for p in packages if run("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", p).stdout != "installed"]
+
+
+def build_package(manager, work, client_pid=None):
+    if os.geteuid() == 0:
+        raise RuntimeError("Build the collector as your desktop user.")
+    with tarfile.open(SOURCE_BUNDLE) as archive:
+        archive.extractall(work, filter="data")
+    source = work / "collector"
+    env = {**os.environ, "LC_ALL": "C", "CARGO_TARGET_DIR": str(work / "target"),
+           "BPF_CLANG": "/usr/bin/clang", "PKGDEST": str(work), "BUILDDIR": str(work / "build")}
+    env.pop("CARGO_BUILD_TARGET", None)
+    env.pop("RUSTFLAGS", None)
+    if manager == "pacman":
+        commands = [(["/usr/bin/makepkg"], source / "arch")]
+        pattern = "netwatch-collector-*.pkg.tar*"
+    else:
+        cargo = "/usr/bin/cargo"
+        if manager == "apt":
+            name = apt_cargo()
+            cargo = "/usr/bin/" + name
+            env["RUSTC"] = cargo.replace("/cargo", "/rustc")
+        fmt = "rpm" if manager == "dnf" else "deb"
+        commands = [([cargo, "build", "--locked", "--release"], source),
+                    (["/bin/sh", str(source / "native/build"), fmt, str(work / "target/release" / PACKAGE),
+                      str(work)], source)]
+        pattern = f"netwatch-collector*.{fmt}"
+    for args, cwd in commands:
+        with (work / "build.log").open("w+b") as log:
+            child = subprocess.Popen(args, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                     start_new_session=True)
+            try:
+                while child.poll() is None:
+                    check_cancelled(work, client_pid)
+                    try:
+                        child.wait(timeout=0.3)
+                    except subprocess.TimeoutExpired:
+                        pass
+            finally:
+                if child.poll() is None:
+                    try:
+                        os.killpg(child.pid, signal.SIGTERM)
+                        child.wait(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    child.wait()
+            if child.returncode:
+                log.seek(max(0, log.tell() - 2400))
+                raise RuntimeError(log.read().decode(errors="replace").strip())
+    artifacts = [p for p in work.glob(pattern) if p.is_file() and not p.name.endswith(".sig")]
+    if len(artifacts) != 1:
+        raise RuntimeError("The build did not produce a unique collector package.")
+    return artifacts[0]
+
+
+def tool_install_command(manager, packages):
+    commands = {"pacman": (PACMAN, "-S", "--needed", "--noconfirm", "--"),
+                "dnf": (DNF, "-y", "install"),
+                "apt": (APT, "-y", "--no-remove", "install")}
+    return (*commands[manager], *packages)
+
+
+def local_install_command(manager, package):
+    if manager == "pacman":
+        return (PACMAN, "-U", "--needed", "--noconfirm", "--", str(package))
+    return tool_install_command(manager, [str(package)])
+
+
+def install_from_source(job=None, client_pid=None):
+    if os.geteuid() == 0 or not desktop_admin():
+        return {"result": "unavailable"}
+    job = job or uuid.uuid4().hex
+    if not re.fullmatch(r"[0-9a-f-]{1,64}", job):
+        return {"result": "unavailable"}
+    cache = build_cache()
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"build-{job}-", dir=cache) as directory:
+        work = Path(directory)
+        # Defer cancellation during package transactions, so the manager can finish safely.
+        def stop(signum, frame):
+            (work / "cancel").touch()
+
+        previous = signal.signal(signal.SIGTERM, stop)
+        try:
+            state = status()
+            if not state["localBuild"]:
+                return {"result": "unavailable"}
+            manager = state["manager"]
+            missing = missing_tools(manager)
+            check_cancelled(work, client_pid)
+            if missing:
+                reply = authorize(*tool_install_command(manager, missing))
+                if reply["result"] != "ok":
+                    return reply
+            check_cancelled(work, client_pid)
+            package = build_package(manager, work, client_pid)
+            state = status()
+            check_cancelled(work, client_pid)
+            if state["legacy"]:
+                return {"result": "unavailable"}
+            if not state["installed"]:
+                reply = authorize(*local_install_command(manager, package))
+                if reply["result"] != "ok":
+                    return reply
+                state = status()
+            check_cancelled(work, client_pid)
+            return authorize(MANAGE, "enable") if state["manageable"] else {"result": "unavailable"}
+        except BuildCancelled:
+            return {"result": "cancelled"}
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+
 def remove_command(manager):
     # The low-level managers refuse removal if another package depends on this one.
     return {"apt": (DPKG, "--purge", PACKAGE), "dnf": (RPM, "-e", PACKAGE),
@@ -167,9 +361,19 @@ def status():
         (not installed or os.path.realpath(unit.get("FragmentPath", "")) != f"/usr/lib/systemd/system/{PACKAGE}@.{kind}")
         for kind, unit in (("socket", socket), ("service", service))
     )
-    provider = provider_for(manager) if manager and not installed and not legacy else ""
+    can_install = bool(manager and not installed and not legacy)
+    try:
+        provider = provider_for(manager) if can_install else ""
+    except (OSError, RuntimeError, SystemError, subprocess.TimeoutExpired):
+        provider = ""
+    local_build = can_install and platform.machine() in ("x86_64", "aarch64") and SOURCE_BUNDLE.is_file() and desktop_admin()
+    try:
+        tools = missing_tools(manager) if local_build and not provider else []
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        tools = []  # The build action retries the tool check and can report its error.
     return {
-        "manager": manager, "installed": installed, "legacy": legacy, "provider": provider,
+        "buildTools": tools,
+        "localBuild": local_build, "manager": manager, "installed": installed, "legacy": legacy, "provider": provider,
         "manageable": installed and not legacy and os.access(MANAGE, os.X_OK),
         "enabled": socket.get("UnitFileState") == "enabled",
         "active": socket.get("ActiveState") == "active",
@@ -186,7 +390,12 @@ def authorize(*args):
     return {"result": "ok"}
 
 
-def action(verb):
+def action(verb, job=None):
+    if verb == "cancel-build":
+        cancel_build(job or "")
+        return {"result": "ok"}
+    if verb == "build":
+        return install_from_source(job)
     state = status()
     if verb == "status":
         return {"result": "ok", "state": state}
@@ -211,9 +420,19 @@ def action(verb):
 
 if __name__ == "__main__":
     try:
-        reply = action(sys.argv[1])
+        verb = sys.argv[1]
+        job = sys.argv[2] if len(sys.argv) > 2 else None
+        if verb == "build":
+            # Plasma may kill its executable data source when Settings closes. The
+            # worker observes that client PID and can always reap the compiler.
+            worker = [sys.executable, "-I", __file__, "build-worker", job or uuid.uuid4().hex, str(os.getpid())]
+            sys.exit(subprocess.run(worker, start_new_session=True).returncode)
+        if verb == "build-worker":
+            reply = install_from_source(job, int(sys.argv[3]))
+        else:
+            reply = action(verb, job)
     except subprocess.TimeoutExpired:
         reply = {"result": "timeout"}
-    except (IndexError, OSError, RuntimeError) as err:
+    except (IndexError, OSError, RuntimeError, tarfile.TarError) as err:
         reply = {"result": "error", "detail": str(err)}
     print(json.dumps(reply))
