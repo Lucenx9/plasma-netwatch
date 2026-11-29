@@ -43,6 +43,7 @@ ColumnLayout {
         }
         PlasmaComponents3.ComboBox {
             id: sortBox
+            implicitWidth: implicitContentWidth + leftPadding + rightPadding
             model: [i18nc("@item:inlistbox sort by", "Sort: Download"), i18nc("@item:inlistbox sort by", "Sort: Upload"),
                     i18nc("@item:inlistbox sort by", "Sort: Name")]
             currentIndex: ["download", "upload", "name"].indexOf(page.sortKey)
