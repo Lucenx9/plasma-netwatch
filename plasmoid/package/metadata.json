@@ -8,7 +8,7 @@
         ],
         "Category": "System Information",
         "Description": "Real-time network traffic per application, active connections and traffic history",
-        "EnabledByDefault": true,
+        "EnabledByDefault": false,
         "Icon": "network-workgroup",
         "Id": "org.kde.plasma.netwatch",
         "License": "GPL-2.0-or-later",

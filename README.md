@@ -10,13 +10,15 @@ NetWatch requires Linux, KDE Plasma 6, and Python 3. From the repository root, r
 kpackagetool6 -t Plasma/Applet -i plasmoid/package
 ```
 
-In Plasma, open **Add Widgets…**. Search for **NetWatch**. Add the widget to your panel. You can also enable NetWatch in **System Tray Settings**.
+To show live rates on your panel, open **Add Widgets…**, search for **NetWatch**, and drag it onto the panel. If you prefer the system tray, enable **NetWatch** under **System Tray Settings → Entries**. The tray entry is off by default on a fresh installation.
 
 To update an existing installation, run this command from the repository root.
 
 ```sh
 kpackagetool6 -t Plasma/Applet -u plasmoid/package
 ```
+
+Updates preserve your tray settings. If an earlier version enabled NetWatch there, you can disable it under **Entries**.
 
 ## Measure UDP traffic and short connections
 
