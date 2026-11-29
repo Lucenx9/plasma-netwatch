@@ -18,6 +18,8 @@ from unittest.mock import patch
 SCRIPT = Path(__file__).resolve().parents[1] / "package" / "contents" / "code" / "netwatchd.py"
 sys.path.insert(0, os.path.dirname(SCRIPT))
 spec = importlib.util.spec_from_file_location("netwatchd_sampling", SCRIPT)
+import attribution
+
 nw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nw)
 
@@ -53,7 +55,7 @@ class SamplingTest(unittest.TestCase):
                 ino: self.owner[ino] for ino in wanted if ino in self.owner
             },
         ))
-        self.netlink = self.enterContext(patch.object(nw, "netlink_sockets", side_effect=lambda: self.sockets))
+        self.netlink = self.enterContext(patch.object(attribution, "netlink_sockets", side_effect=lambda: self.sockets))
         self.cfg = dict(nw.DEFAULT_CONFIG, resolveNames=False)
 
     def use_timezone(self, name):
@@ -68,9 +70,10 @@ class SamplingTest(unittest.TestCase):
 
     def daemon(self, **changes):
         self.write_config(**changes)
-        daemon = nw.Daemon()
-        daemon.collector.endpoint = str(self.root / "collector.sock")
-        self.addCleanup(daemon.collector.close)
+        self.collector = nw.ScopeCollector()
+        daemon = nw.Daemon(self.collector)
+        self.collector.endpoint = str(self.root / "collector.sock")
+        self.addCleanup(self.collector.close)
         self.addCleanup(daemon.hist.db.close)
         return daemon
 
@@ -83,7 +86,7 @@ class SamplingTest(unittest.TestCase):
         daemon.stop.clear()
 
     def sock(self, rx, ip="8.8.8.8", inode=42):
-        return nw.Sock("tcp", nw.socket.AF_INET, 1, "192.168.2.1", 1234 + inode,
+        return attribution.Sock("tcp", nw.socket.AF_INET, 1, "192.168.2.1", 1234 + inode,
                        ip, 443, os.getuid(), inode, rx, 0 if rx is not None else None)
 
     def live(self):
@@ -92,15 +95,15 @@ class SamplingTest(unittest.TestCase):
     def history(self):
         return json.loads(Path(nw.HISTORY).read_text())
 
-    def scope_fixture(self, daemon, samples):
+    def scope_fixture(self, samples):
         # A real Unix peer sends disjoint kernel accounting windows on request.
         root = self.root / "cgroups"
         app = root / "app-flatpak-org.example.Player-123.scope"
         app.mkdir(parents=True)
         cg = app.stat().st_ino
-        daemon.collector.root = str(root)
+        self.collector.root = str(root)
         server = socket.socket(socket.AF_UNIX)
-        server.bind(daemon.collector.endpoint)
+        server.bind(self.collector.endpoint)
         server.listen()
         self.addCleanup(server.close)
 
@@ -127,7 +130,7 @@ class SamplingTest(unittest.TestCase):
 
     def test_scope_bytes_without_open_socket_and_history_privacy(self):
         daemon = self.daemon()
-        self.scope_fixture(daemon, [
+        self.scope_fixture([
             [("8.8.8.8", 1000, 500)],
             [("8.8.8.8", 300, 100), ("::1", 900, 900)],
         ])
@@ -148,7 +151,7 @@ class SamplingTest(unittest.TestCase):
 
     def test_scope_filters_overflow_and_idle_intervals(self):
         daemon = self.daemon(includeLan=False, includeLoopback=True, perAppHistory=False)
-        self.scope_fixture(daemon, [
+        self.scope_fixture([
             [], [("10.0.0.3", 1000, 0), ("127.0.0.1", 200, 30)], [],
             "overflow", [("::1", 999, 999)], [("::1", 32, 64)],
         ])
@@ -176,7 +179,7 @@ class SamplingTest(unittest.TestCase):
 
     def test_scope_accounting_and_tcp_fallback_do_not_replay_bytes(self):
         daemon = self.daemon(storeDomains=True)
-        cg = self.scope_fixture(daemon, [[], [("8.8.8.8", 300, 60)], None])
+        cg = self.scope_fixture([[], [("8.8.8.8", 300, 60)], None])
         self.enterContext(patch.object(nw, "identify", return_value=("app:org.example.Player", {
             "name": "Player", "desktopId": "org.example.Player", "flatpak": True,
             "icon": "org.example.Player", "unknown": False})))
@@ -194,6 +197,47 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(tick(370)["todayRx"], 420)
         daemon.flush()
         self.assertEqual(daemon.hist.hosts_today(daemon.day)["app:org.example.Player"]["8.8.8.8"], 480)
+
+    def test_overflow_discards_ip_bytes_through_the_fallback_tcp_snapshot(self):
+        daemon = self.daemon()
+        cg = 123
+        self.collector.paths = {cg: "/app-flatpak-org.example.Player-123.scope"}
+        # Represent equal IP and TCP bytes so any duplicate credit is visible.
+        tcp_total = 0
+        ip_pending = 0
+        overflow = False
+
+        def read_tcp():
+            nonlocal tcp_total, ip_pending
+            tcp_total += 20
+            ip_pending += 20
+            return [self.sock(tcp_total)._replace(cgroup=cg)]
+
+        def read_ip(*, timeout):
+            nonlocal ip_pending, overflow
+            count, ip_pending = ip_pending, 0
+            if overflow:
+                overflow = False
+                return None
+            return [(cg, "8.8.8.8", count, 0)]
+
+        self.netlink.side_effect = read_tcp
+        self.enterContext(patch.object(self.collector, "read_window", side_effect=read_ip))
+        self.enterContext(patch.object(nw, "identify", return_value=("app:org.example.Player", {
+            "name": "Player", "icon": "player", "unknown": False, "flatpak": True})))
+
+        def sample():
+            daemon.tick()
+            self.now += 1
+            live = self.live()
+            return live["appCollector"], live["apps"][0]["todayRx"]
+
+        self.assertEqual(sample(), ("socket", 0))
+        self.assertEqual(sample(), ("cgroup", 0))
+        overflow = True
+        self.assertEqual(sample(), ("socket", 20))
+        self.assertEqual(sample(), ("cgroup", 20))
+        self.assertEqual(sample(), ("cgroup", 40))
 
     def test_rate_history_uses_measured_intervals_and_no_startup_padding(self):
         daemon = self.daemon()
@@ -489,7 +533,7 @@ class SamplingTest(unittest.TestCase):
         self.netlink.side_effect = [
             [self.sock(100)], [self.sock(120)], OSError("transient"), [self.sock(500)], [self.sock(510)],
         ]
-        with patch.object(nw, "proc_sockets", return_value=[self.sock(None)]):
+        with patch.object(attribution, "proc_sockets", return_value=[self.sock(None)]):
             daemon.tick()
             started = self.now
             self.now += 1

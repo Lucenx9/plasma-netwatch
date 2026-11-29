@@ -2,7 +2,7 @@
 
 A KDE Plasma 6 widget for network monitoring: live download/upload rates, per-application usage, active and recently closed connections, and traffic history with an optional monthly data limit.
 
-It implements the design in `project/Plasma NetWatch v2.dc.html`:
+The widget follows the [NetWatch v2 design](../docs/design/Plasma%20NetWatch%20v2.dc.html).
 
 | Design | Implementation |
 |---|---|

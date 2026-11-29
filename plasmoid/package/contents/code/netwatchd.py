@@ -41,6 +41,7 @@ import sys
 import threading
 import time
 
+from attribution import AttributionSampler
 from scope_collector import ScopeCollector
 
 VERSION = 1
@@ -230,96 +231,6 @@ class NetName:
 
 TCP_STATES = {1: "Established", 2: "Connecting", 3: "Connecting", 4: "Closing", 5: "Closing",
               6: "Time wait", 7: "Closed", 8: "Close wait", 9: "Closing", 10: "Listen", 11: "Closing"}
-
-Sock = collections.namedtuple("Sock", "proto family state lip lport rip rport uid inode rx tx cgroup", defaults=[None])
-
-
-def _addr(family, raw):
-    if family == socket.AF_INET:
-        return socket.inet_ntop(socket.AF_INET, raw[:4])
-    a = ipaddress.IPv6Address(raw)
-    if a.ipv4_mapped:
-        return str(a.ipv4_mapped)
-    return str(a)
-
-
-def netlink_sockets():
-    """Dump TCP and UDP sockets through NETLINK_SOCK_DIAG."""
-    out = []
-    nl = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4)
-    nl.settimeout(2)
-    try:
-        seq = 0
-        for proto in (socket.IPPROTO_TCP, socket.IPPROTO_UDP):
-            for family in (socket.AF_INET, socket.AF_INET6):
-                seq += 1
-                ext = 1 << (2 - 1) if proto == socket.IPPROTO_TCP else 0  # INET_DIAG_INFO
-                sockid = struct.pack(">HH16s16s", 0, 0, b"\0" * 16, b"\0" * 16) + struct.pack("=III", 0, 0, 0)
-                req = struct.pack("=BBBBI", family, proto, ext, 0, 0xFFFFFFFF) + sockid
-                nl.send(struct.pack("=IHHII", 16 + len(req), 20, 0x301, seq, 0) + req)
-                done = False
-                while not done:
-                    data = nl.recv(1 << 17)
-                    off = 0
-                    while off + 16 <= len(data):
-                        ln, typ, _fl, _sq, _pid = struct.unpack_from("=IHHII", data, off)
-                        if ln < 16:
-                            done = True
-                            break
-                        if typ == 3:  # NLMSG_DONE
-                            done = True
-                            break
-                        if typ == 2:  # NLMSG_ERROR
-                            raise OSError("sock_diag error")
-                        body = off + 16
-                        fam, state = data[body], data[body + 1]
-                        sport, dport = struct.unpack_from(">HH", data, body + 4)
-                        src = data[body + 8:body + 24]
-                        dst = data[body + 24:body + 40]
-                        uid, inode = struct.unpack_from("=II", data, body + 64)
-                        rx = tx = cgroup = None
-                        a = body + 72
-                        end = off + ln
-                        while a + 4 <= end:
-                            alen, atyp = struct.unpack_from("=HH", data, a)
-                            if alen < 4 or a + alen > end:
-                                break
-                            if atyp == 2 and alen - 4 >= 136:
-                                tx, rx = struct.unpack_from("=QQ", data, a + 4 + 120)
-                            elif atyp == 21 and alen == 12:  # INET_DIAG_CGROUP_ID
-                                cgroup, = struct.unpack_from("=Q", data, a + 4)
-                            a += (alen + 3) & ~3
-                        out.append(Sock("tcp" if proto == socket.IPPROTO_TCP else "udp", fam, state,
-                                        _addr(fam, src), sport, _addr(fam, dst), dport, uid, inode, rx, tx, cgroup))
-                        off += (ln + 3) & ~3
-    finally:
-        nl.close()
-    return out
-
-
-def proc_sockets():
-    """Fallback without byte counters: /proc/net/{tcp,udp}{,6}."""
-    out = []
-    for proto in ("tcp", "udp"):
-        for fam, suffix in ((socket.AF_INET, ""), (socket.AF_INET6, "6")):
-            try:
-                with open("/proc/net/%s%s" % (proto, suffix)) as f:
-                    lines = f.readlines()[1:]
-            except OSError:
-                continue
-            for line in lines:
-                c = line.split()
-                (la, lp), (ra, rp) = c[1].split(":"), c[2].split(":")
-
-                def dec(h):
-                    b = bytes.fromhex(h)
-                    # stored as host-order 32-bit words
-                    b = b"".join(b[i:i + 4][::-1] for i in range(0, len(b), 4))
-                    return _addr(fam, b if fam == socket.AF_INET6 else b[:4])
-                out.append(Sock(proto, fam, int(c[3], 16), dec(la), int(lp, 16), dec(ra), int(rp, 16),
-                                int(c[7]), int(c[9]), None, None))
-    return out
-
 
 def is_loopback(ip):
     try:
@@ -781,7 +692,7 @@ def cycle_bounds(now, day):
 # Daemon
 
 class Daemon:
-    def __init__(self):
+    def __init__(self, collector=None):
         self.cfg = load_config()
         self.cfg_mtime = self._mtime(CONFIG)
         self.hist = History(DB)
@@ -792,12 +703,10 @@ class Daemon:
         self.netname = NetName()
         self.desk = DesktopIndex()
         self.procs = ProcInfo()
-        self.collector = ScopeCollector()
+        self.sources = AttributionSampler(collector if collector is not None else ScopeCollector(), log)
         self.covered_scopes = {}
         self.indexed_paths = None
         self.indexed_desktops = None
-        self.collector_active = False
-        self.source_transition = False
         self.started = time.time()
         self.prev_if = None
         self.prev_t = None
@@ -820,8 +729,6 @@ class Daemon:
         self.pend_app = {}
         self.pend_host = collections.defaultdict(lambda: [0, 0])
         self.minute = None
-        self.netlink_ok = True
-        self.netlink_retry = 0
         self.last_history = 0
         self.last_rollup = 0
         self.stop = threading.Event()
@@ -892,12 +799,9 @@ class Daemon:
         if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses", "includeLan", "includeLoopback",
                                            "countVirtual", "excludedInterfaces")):
             self.cover.clear()
-            if cfg["attribution"] == "totals":
-                self.collector.close()
-            self.collector.primed = False
+            self.sources.reset(disconnect=cfg["attribution"] == "totals")
             self.indexed_paths = None
             self.covered_scopes = {}
-            self.collector_active = False
 
     # ---- one sample -------------------------------------------------------
     def tick(self):
@@ -990,25 +894,25 @@ class Daemon:
             coverage = None
             reasons.append("interfaces")
         elif coverage < 0.8:
-            if not self.collector_active and any(c["proto"] != "TCP" and c["app"] for c in conns if not c.get("closedAt")):
+            if not self.sources.cgroup_active and any(c["proto"] != "TCP" and c["app"] for c in conns if not c.get("closedAt")):
                 reasons.append("udp")
             if any(not c["app"] for c in conns):
                 reasons.append("foreign")
-            if not self.netlink_ok:
+            if self.sources.diagnostics_unavailable:
                 reasons.append("nocounters")
             if not reasons:
                 reasons.append("overhead")
-        if cfg["attribution"] == "app" and self.source_transition:
+        if cfg["attribution"] == "app" and self.sources.source_changed:
             coverage = None
             reasons.append("handoff")
-        if not self.netlink_ok and not self.collector_active:
+        if self.sources.diagnostics_unavailable and not self.sources.cgroup_active:
             coverage = None
             reasons = sorted(set(reasons + ["nocounters"]))
 
         live = {
             "version": VERSION, "ts": now, "interval": cfg["interval"], "monitoringSince": self.started,
             "attribution": cfg["attribution"],
-            "appCollector": ("cgroup" if self.collector_active else "socket") if cfg["attribution"] == "app" else "off",
+            "appCollector": ("cgroup" if self.sources.cgroup_active else "socket") if cfg["attribution"] == "app" else "off",
             "network": {"iface": primary, "kind": pk, "name": self.netname.get(primary) if primary else None,
                         "ip": iface_ipv4(primary) if primary else None},
             "dl": tot_rx / dt, "ul": tot_tx / dt, "todayRx": today_rx, "todayTx": today_tx,
@@ -1040,17 +944,17 @@ class Daemon:
                 "sampleStart": history[0][0], "sampleEnd": end,
                 "sampleOffsets": [int(sample[1] * 1000) - end_ms for sample in history]}
 
-    def scope_metadata(self):
+    def scope_metadata(self, paths):
         """Use the same desktop identity for kernel cgroups and socket owners."""
-        if self.indexed_paths is self.collector.paths and self.indexed_desktops == self.desk.loaded:
+        if self.indexed_paths is paths and self.indexed_desktops == self.desk.loaded:
             return self.covered_scopes
         scopes = {}
-        for cg, path in self.collector.paths.items():
+        for cg, path in paths.items():
             entry, flatpak = desktop_for_scope(path, self.desk)
             if entry:
                 scopes[cg] = ("app:" + entry["id"], {"name": entry["name"], "icon": entry["icon"],
                               "desktopId": entry["id"], "flatpak": flatpak, "unknown": False})
-        self.indexed_paths = self.collector.paths
+        self.indexed_paths = paths
         self.indexed_desktops = self.desk.loaded
         return scopes
 
@@ -1074,38 +978,12 @@ class Daemon:
 
     def sample_sockets(self, start, now, dt):
         cfg = self.cfg
-        # An accepted IP window ends before the warm TCP snapshot. A window
-        # used for fallback must instead START the next IP window after TCP.
-        # The two sources have different clocks and byte semantics.
-        scope_deltas = self.collector.sample() if self.collector.primed else None
-        was_active = self.collector_active
-        self.collector_active = scope_deltas is not None
-        self.source_transition = was_active != self.collector_active
-        if not self.collector_active:
-            self.indexed_paths = None
-        clock = time.monotonic()
-        baseline = self.socket_cfg is None or not self.netlink_ok
-        if self.netlink_ok or clock >= self.netlink_retry:
-            try:
-                socks = netlink_sockets()
-            except OSError as e:
-                if self.netlink_ok:
-                    log("sock_diag unavailable, falling back to /proc/net: %s" % e)
-                self.netlink_ok = False
-                self.netlink_retry = clock + 30
-            else:
-                if not self.netlink_ok:
-                    log("sock_diag available again")
-                self.netlink_ok = True
-        if not self.netlink_ok:
-            socks = proc_sockets()
-        if not self.collector.primed:
-            # Discard IP bytes accumulated up to this TCP sample, including
-            # after an overflow or reconnect. The next accepted window is disjoint.
-            self.collector.sample()
-        sample_start = start if self.netlink_ok and not baseline else None
+        window = self.sources.sample()
+        baseline = self.socket_cfg is None or not window.continuous_tcp
+        sample_start = start if self.sources.cgroup_active or not baseline else None
 
         # Retry missed owners and inaccessible processes periodically.
+        clock = time.monotonic()
         if clock >= self.unreadable_reset:
             self.unreadable.clear()
             self.owner_cache = {ino: pid for ino, pid in self.owner_cache.items() if pid is not None}
@@ -1117,7 +995,7 @@ class Daemon:
                 if pid is not None and not os.path.exists("/proc/%d" % pid)}
         if gone:
             self.owner_cache = {ino: pid for ino, pid in self.owner_cache.items() if pid not in gone}
-        inodes = {s.inode for s in socks if s.inode}
+        inodes = {s.inode for s in window.sockets if s.inode}
         missing = inodes - set(self.owner_cache)
         if missing:
             self.owner_cache.update(scan_socket_owners(missing, self.unreadable))
@@ -1128,16 +1006,14 @@ class Daemon:
                 del self.owner_cache[ino]
 
         self.desk.refresh()
-        self.covered_scopes = self.scope_metadata() if self.collector_active else {}
-        if self.collector_active:
-            sample_start = start
+        self.covered_scopes = self.scope_metadata(window.scope_paths)
         my_uid = os.getuid()
         alive_pids = set()
         groups = {}   # key -> dict
         attributed = [0, 0]
         current = {}
         time_wait = {}
-        for s in socks:
+        for s in window.sockets:
             if s.proto == "tcp" and s.state == 10:
                 continue  # listening
             if s.rport == 0:
@@ -1199,7 +1075,7 @@ class Daemon:
                         attributed[0] += drx
                         attributed[1] += dtx
 
-        for cg, peer, rx, tx in scope_deltas or ():
+        for cg, peer, rx, tx in window.scope_rows:
             identity = self.covered_scopes.get(cg)
             if not identity:
                 continue
@@ -1440,7 +1316,7 @@ class Daemon:
             dt = self.cfg["interval"] - (time.monotonic() - t0)
             if dt > 0:
                 self.stop.wait(dt)
-        self.collector.close()
+        self.sources.reset(disconnect=True)
         self.flush()
         log("netwatchd stopped")
 
