@@ -27,6 +27,37 @@ KCM.SimpleKCM {
 
     readonly property string script: decodeURIComponent(Qt.resolvedUrl("../code/netwatchd.py").toString().replace(/^file:\/\//, ""))
     readonly property string runDir: '"${XDG_RUNTIME_DIR:-/tmp/netwatch-$(id -u)}/netwatch"'
+    readonly property real hintWidth: Math.min(Kirigami.Units.gridUnit * 20,
+                                               Math.max(0, (flickable ? flickable.width : width) - leftPadding - rightPadding))
+
+    component LimitSpinBox: QQC2.SpinBox {
+        id: control
+        editable: true
+
+        // Inserting group separators during a correction moves the caret to the end.
+        textFromValue: (value, locale) => value.toLocaleString(locale, "f", 0).split(locale.groupSeparator).join("")
+        valueFromText: (text, locale) => {
+            const digits = text.split(locale.groupSeparator).join("").trim();
+            try {
+                return digits ? Number.fromLocaleString(locale, digits) : control.value;
+            } catch (error) {
+                return control.value;
+            }
+        }
+        // Publish valid edits to Plasma without running the live validator's formatting pass.
+        Connections {
+            target: control.contentItem
+            function onTextEdited() {
+                if (target.acceptableInput)
+                    control.value = control.valueFromText(target.text, control.locale);
+            }
+        }
+        // Desktop styles can leave an empty editor when committing preserves the same value.
+        onDisplayTextChanged: {
+            if (displayText.length && contentItem && !contentItem.text.length)
+                contentItem.insert(0, displayText);
+        }
+    }
 
     function setExcluded(name, excluded) {
         const list = (cfg_excludedInterfaces || []).filter(n => n !== name);
@@ -71,6 +102,7 @@ KCM.SimpleKCM {
             Kirigami.FormData.buddyFor: retention
             QQC2.ComboBox {
                 id: retention
+                Accessible.name: parent.Kirigami.FormData.label
                 readonly property var keys: [30, 90, 365, 730, 0]
                 model: [i18n("30 days"), i18n("90 days"), i18n("1 year"), i18n("2 years"), i18n("Forever")]
                 currentIndex: Math.max(0, keys.indexOf(page.cfg_historyRetentionDays))
@@ -83,6 +115,7 @@ KCM.SimpleKCM {
             Kirigami.FormData.buddyFor: resolution
             QQC2.ComboBox {
                 id: resolution
+                Accessible.name: parent.Kirigami.FormData.label
                 readonly property var keys: [24, 48, 168]
                 model: [i18n("Per minute for 24 hours"), i18n("Per minute for 48 hours"), i18n("Per minute for 7 days")]
                 currentIndex: Math.max(0, keys.indexOf(page.cfg_minuteResolutionHours))
@@ -90,6 +123,8 @@ KCM.SimpleKCM {
             }
             QQC2.Label {
                 text: i18n("Older data is kept as hourly, then daily totals.")
+                Layout.maximumWidth: page.hintWidth
+                wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7
             }
@@ -117,16 +152,16 @@ KCM.SimpleKCM {
             }
             QQC2.CheckBox {
                 id: countVirtual
+                objectName: "countVirtual"
                 readonly property var virt: page.interfaces.filter(i => i.kind === "virtual" || i.kind === "vpn").map(i => i.name)
-                text: virt.length ? i18n("Virtual and VPN interfaces") : i18n("Virtual and VPN interfaces (bridges, containers, tunnels)")
+                text: i18n("Virtual and VPN interfaces")
                 Accessible.description: interfaceNames.text
             }
             QQC2.Label {
                 id: interfaceNames
                 objectName: "virtualInterfaceNames"
-                visible: countVirtual.virt.length > 0
-                Layout.maximumWidth: Math.min(page.availableWidth, Kirigami.Units.gridUnit * 20)
-                text: countVirtual.virt.join(", ")
+                Layout.maximumWidth: page.hintWidth
+                text: countVirtual.virt.length ? countVirtual.virt.join(", ") : i18n("Includes bridges, containers and tunnels.")
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
@@ -135,6 +170,8 @@ KCM.SimpleKCM {
             QQC2.Label {
                 visible: page.interfaces.length === 0
                 text: i18n("Interfaces appear here once NetWatch is running.")
+                Layout.maximumWidth: page.hintWidth
+                wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7
             }
@@ -147,29 +184,20 @@ KCM.SimpleKCM {
 
         QQC2.CheckBox { id: limitEnabled; text: i18n("Track a monthly data limit") }
 
-        QQC2.SpinBox {
+        LimitSpinBox {
             id: limitGB
             objectName: "monthlyLimit"
             Kirigami.FormData.label: i18n("Limit (GB):")
+            Accessible.name: Kirigami.FormData.label
             enabled: limitEnabled.checked
             from: 1
             to: 100000
             stepSize: 10
-            editable: true
-            live: true
-            // Some desktop styles insert group separators before typing is complete.
-            valueFromText: (text, locale) => {
-                const digits = text.split(locale.groupSeparator).join("").trim();
-                try {
-                    return digits ? Number.fromLocaleString(locale, digits) : limitGB.value;
-                } catch (error) {
-                    return limitGB.value;
-                }
-            }
         }
         QQC2.SpinBox {
             id: cycleDay
             Kirigami.FormData.label: i18n("Cycle starts on day:")
+            Accessible.name: Kirigami.FormData.label
             enabled: limitEnabled.checked
             from: 1
             to: 28
@@ -179,12 +207,10 @@ KCM.SimpleKCM {
             Kirigami.FormData.buddyFor: notify
             enabled: limitEnabled.checked
             QQC2.CheckBox { id: notify; text: i18n("When usage reaches") }
-            QQC2.SpinBox {
+            LimitSpinBox {
                 id: warnPct
                 objectName: "warningThreshold"
                 enabled: notify.checked
-                editable: true
-                live: true
                 Accessible.name: i18n("Warning threshold (percent)")
                 from: 50
                 to: 100
@@ -192,6 +218,7 @@ KCM.SimpleKCM {
             }
             QQC2.Label {
                 text: warnPct.locale.percent
+                Accessible.ignored: true
                 enabled: notify.checked
             }
         }
