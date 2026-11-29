@@ -13,6 +13,7 @@ ColumnLayout {
     id: page
     required property var backend
     signal openApp(string id)
+    signal configure()
 
     readonly property string sortKey: Plasmoid.configuration.appSort
     readonly property var apps: {
@@ -49,6 +50,15 @@ ColumnLayout {
             currentIndex: ["download", "upload", "name"].indexOf(page.sortKey)
             onActivated: index => Plasmoid.configuration.appSort = ["download", "upload", "name"][index]
         }
+    }
+
+    ApplicationCoverage {
+        Layout.fillWidth: true
+        Layout.leftMargin: Kirigami.Units.smallSpacing * 3
+        Layout.rightMargin: Kirigami.Units.smallSpacing * 3
+        visible: page.backend.perApp && page.backend.limited
+        live: page.backend.live
+        onConfigure: page.configure()
     }
 
     PlasmaComponents3.ScrollView {

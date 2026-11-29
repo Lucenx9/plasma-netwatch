@@ -195,10 +195,6 @@ MouseArea {
                     Layout.minimumWidth: Math.ceil(shortTwoMetrics.advanceWidth)
                 }
             }
-            LimitedBadge {
-                visible: compact.backend.limited && !compact.dim
-                Layout.alignment: Qt.AlignTop
-            }
         }
 
         // ---- C · single line -----------------------------------------------
@@ -233,7 +229,6 @@ MouseArea {
                 dim: compact.dim
                 valueWidth: Math.ceil(shortLineMetrics.advanceWidth)
             }
-            LimitedBadge { visible: compact.backend.limited && !compact.dim }
         }
 
         // ---- D · icon only -------------------------------------------------
@@ -285,13 +280,6 @@ MouseArea {
                     ctx.stroke();
                 }
             }
-            LimitedBadge {
-                visible: compact.backend.limited && !compact.dim
-                anchors.left: parent.left
-                anchors.top: parent.top
-                width: Math.min(implicitWidth, parent.width / 2)
-                height: width
-            }
         }
 
         // ---- E · vertical panel --------------------------------------------
@@ -332,10 +320,6 @@ MouseArea {
                 source: compact.statusIcon
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
-            }
-            LimitedBadge {
-                visible: compact.backend.limited && !compact.dim
-                Layout.alignment: Qt.AlignHCenter
             }
             VerticalRate { arrow: "↓"; arrowColor: compact.backend.dlColor; rate: compact.dlShort; visible: compact.showDl }
             VerticalRate { arrow: "↑"; arrowColor: compact.backend.ulColor; rate: compact.ulShort; visible: compact.showUl }
@@ -384,10 +368,6 @@ MouseArea {
             Layout.preferredHeight: Kirigami.Units.iconSizes.small
             opacity: 0.7
         }
-        LimitedBadge {
-            visible: compact.backend.limited && !compact.dim
-            Layout.alignment: Qt.AlignVCenter
-        }
         ColumnLayout {
             spacing: 0
             RateLabel {
@@ -434,13 +414,5 @@ MouseArea {
             font.pixelSize: parent.pixelSize
             font.features: { "tnum": 1 }
         }
-    }
-
-    component LimitedBadge: Kirigami.Icon {
-        source: "dialog-warning"
-        implicitWidth: Kirigami.Units.iconSizes.small * 0.75
-        implicitHeight: implicitWidth
-        width: implicitWidth
-        height: implicitWidth
     }
 }

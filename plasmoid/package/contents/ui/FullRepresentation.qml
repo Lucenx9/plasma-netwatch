@@ -252,55 +252,39 @@ PlasmaExtras.Representation {
             onConfigure: full.configure()
         }
 
-        ColumnLayout {
+        StackLayout {
             anchors.fill: parent
             visible: !full.advanced && full.backend.available
-            spacing: 0
+            currentIndex: ["overview", "apps", "app", "conns", "history"].indexOf(full.view)
 
-            LimitedBanner {
-                Layout.fillWidth: true
-                Layout.margins: Kirigami.Units.smallSpacing * 3
-                Layout.bottomMargin: 0
+            OverviewPage {
                 backend: full.backend
-                visible: full.backend.limited && (full.view === "apps" || full.view === "conns")
+                onOpenApp: id => full.openApp(id)
+                onShowApps: full.view = "apps"
+            }
+            AppsPage {
+                backend: full.backend
+                onOpenApp: id => full.openApp(id)
                 onConfigure: full.configure()
             }
-
-            StackLayout {
-                Layout.minimumHeight: 0
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                currentIndex: ["overview", "apps", "app", "conns", "history"].indexOf(full.view)
-
-                OverviewPage {
-                    backend: full.backend
-                    onOpenApp: id => full.openApp(id)
-                    onShowApps: full.view = "apps"
-                    onConfigure: full.configure()
-                }
-                AppsPage {
-                    backend: full.backend
-                    onOpenApp: id => full.openApp(id)
-                }
-                AppDetailPage {
-                    backend: full.backend
-                    appId: full.appId
-                    onBack: full.view = "apps"
-                    onShowConnections: filter => full.showConnections(filter)
-                }
-                ConnectionsPage {
-                    objectName: "connectionsPage"
-                    updating: full.plasmoidItem.expanded && visible
-                    backend: full.backend
-                    filter: full.connFilter
-                    onFilterEdited: text => full.connFilter = text
-                    onOpenApp: id => full.openApp(id)
-                }
-                HistoryPage {
-                    backend: full.backend
-                    active: full.view === "history" && full.plasmoidItem.expanded
-                    onConfigure: full.configure()
-                }
+            AppDetailPage {
+                backend: full.backend
+                appId: full.appId
+                onBack: full.view = "apps"
+                onShowConnections: filter => full.showConnections(filter)
+            }
+            ConnectionsPage {
+                objectName: "connectionsPage"
+                updating: full.plasmoidItem.expanded && visible
+                backend: full.backend
+                filter: full.connFilter
+                onFilterEdited: text => full.connFilter = text
+                onOpenApp: id => full.openApp(id)
+            }
+            HistoryPage {
+                backend: full.backend
+                active: full.view === "history" && full.plasmoidItem.expanded
+                onConfigure: full.configure()
             }
         }
     }
@@ -319,16 +303,12 @@ PlasmaExtras.Representation {
                 font: Kirigami.Theme.smallFont
                 opacity: 0.75
                 elide: Text.ElideRight
-                readonly property bool showCoverage: full.backend.limited && (full.view === "app" || full.view === "history")
                 readonly property string shortStatus: {
                     const b = full.backend;
                     if (b.unavailable || !b.live)
                         return detail;
                     if (b.paused)
                         return i18n("Updates paused");
-                    if (showCoverage)
-                        return b.live.coverage == null ? i18n("Limited coverage")
-                             : i18n("%1% coverage", Math.round(b.live.coverage * 100));
                     return i18np("%1 active connection", "%1 active connections", b.activeConnectionCount);
                 }
                 FontMetrics { id: footerMetrics; font: statusLabel.font }
@@ -358,10 +338,6 @@ PlasmaExtras.Representation {
                         return i18n("Starting…");
                     if (b.paused)
                         return i18np("Updates paused · %1 active connection", "Updates paused · %1 active connections", b.activeConnectionCount);
-                    if (showCoverage && b.live.coverage == null)
-                        return i18n("Limited monitoring coverage");
-                    if (showCoverage)
-                        return i18n("Partial coverage · %1% of traffic attributed", Math.round(b.live.coverage * 100));
                     return i18np("%1 active connection · since %2", "%1 active connections · since %2", b.activeConnectionCount,
                                 (new Date(b.live.monitoringSince * 1000)).toLocaleTimeString(Qt.locale(), Locale.ShortFormat));
                 }
