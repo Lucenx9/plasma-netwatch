@@ -216,10 +216,13 @@ PlasmaExtras.Representation {
                 position: PlasmaComponents3.TabBar.Header
                 currentIndex: ["overview", "apps", "conns", "history"].indexOf(full.view === "app" ? "apps" : full.view)
 
-                PlasmaComponents3.TabButton { text: i18n("Overview"); onClicked: full.view = "overview" }
-                PlasmaComponents3.TabButton { text: i18n("Applications"); onClicked: full.view = "apps" }
-                PlasmaComponents3.TabButton { text: i18n("Connections"); onClicked: full.showConnections("") }
-                PlasmaComponents3.TabButton { text: i18n("History"); onClicked: full.view = "history" }
+                // Distribute spare width after each translated label has its space.
+                readonly property real sparePerTab: Math.max(0, (availableWidth - overviewTab.implicitWidth
+                    - appsTab.implicitWidth - connsTab.implicitWidth - historyTab.implicitWidth) / 4)
+                PageTab { id: overviewTab; text: i18n("Overview"); onClicked: full.view = "overview" }
+                PageTab { id: appsTab; text: i18n("Applications"); onClicked: full.view = "apps" }
+                PageTab { id: connsTab; text: i18n("Connections"); onClicked: full.showConnections("") }
+                PageTab { id: historyTab; text: i18n("History"); onClicked: full.view = "history" }
             }
         }
     }
@@ -357,6 +360,10 @@ PlasmaExtras.Representation {
                 onClicked: full.backend.launch("plasma-systemmonitor")
             }
         }
+    }
+
+    component PageTab: PlasmaComponents3.TabButton {
+        width: implicitWidth + tabs.sparePerTab
     }
 
     component ArrowRate: RowLayout {

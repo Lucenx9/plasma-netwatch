@@ -87,7 +87,10 @@ ColumnLayout {
         if (!Number.isSafeInteger(offset))
             return i18n("Time unavailable");
         const endMs = Math.trunc(sampleEnd * 1000);
-        return Qt.formatTime(new Date(endMs + offset), "HH:mm:ss.zzz");
+        const second = Math.floor((endMs + offset) / 1000);
+        const sharesSecond = [index - 1, index + 1].some(i =>
+            Number.isSafeInteger(sampleOffsets?.[i]) && Math.floor((endMs + sampleOffsets[i]) / 1000) === second);
+        return Qt.formatTime(new Date(endMs + offset), sharesSecond ? "HH:mm:ss.zzz" : "HH:mm:ss");
     }
 
     spacing: Kirigami.Units.smallSpacing
@@ -104,7 +107,8 @@ ColumnLayout {
     ViewBox {
         id: frame
         Layout.fillWidth: true
-        Layout.preferredHeight: chart.plotHeight
+        clip: false
+        Layout.preferredHeight: Math.round(chart.plotHeight)
         Layout.minimumHeight: 2 * (maximum.implicitHeight + Kirigami.Units.smallSpacing)
         border.color: graph.activeFocus && chart.sampleCount > 0
             ? Kirigami.Theme.focusColor : Qt.alpha(Kirigami.Theme.textColor, 0.12)
@@ -114,7 +118,7 @@ ColumnLayout {
         LayoutMirroring.childrenInherit: true
 
         readonly property real inset: Kirigami.Units.smallSpacing * 2
-        readonly property real verticalInset: Math.ceil(maximum.implicitHeight / 2) + Kirigami.Units.smallSpacing
+        readonly property real verticalInset: Math.ceil(maximum.implicitHeight / 2) + 1
         readonly property real labelWidth: Math.max(maximum.implicitWidth, midpoint.implicitWidth, baseline.implicitWidth)
         readonly property color axisColor: Qt.alpha(Kirigami.Theme.textColor, 0.18)
         readonly property int axisUnit: chart.displayUnit(graph.maxValue)

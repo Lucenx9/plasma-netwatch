@@ -328,7 +328,7 @@ RowLayout {
             Layout.rightMargin: adv.contentInset
             Layout.bottomMargin: Kirigami.Units.largeSpacing
             showLegend: false
-            plotHeight: Math.round(Kirigami.Units.gridUnit * 4.2)
+            plotHeight: Math.min(Kirigami.Units.gridUnit * 8, Math.max(Kirigami.Units.gridUnit * 5, adv.height * 0.22))
             dl: adv.chartDl
             ul: adv.chartUl
             sampleStart: adv.chartHist && adv.chartHist.sampleStart ? adv.chartHist.sampleStart : 0
@@ -375,7 +375,7 @@ RowLayout {
                 model: adv.rows
                 clip: true
                 reuseItems: true
-                bottomMargin: Kirigami.Units.smallSpacing
+                snapMode: ListView.SnapToItem
                 delegate: PlasmaComponents3.ItemDelegate {
                     id: trow
                     Accessible.name: [modelData.appName, modelData.host || modelData.ip, modelData.proto].filter(Boolean).join(", ")
@@ -383,8 +383,12 @@ RowLayout {
                     readonly property bool cellTipActive: processCell.elidedHovered || hostCell.elidedHovered
                         || addrCell.elidedHovered || protoCell.elidedHovered
                         || stateCell.elidedHovered || downCell.elidedHovered || upCell.elidedHovered
-                    width: ListView.view.width
-                    opacity: modelData.closedAt ? 0.6 : 1
+                    width: table.width
+                    // Share the viewport among whole rows at rest. Keep native row
+                    // height when the list fits or the viewport is shorter than a row.
+                    readonly property int visibleRows: Math.floor(table.height / Math.max(1, implicitHeight))
+                    height: visibleRows > 0 && table.count > visibleRows ? table.height / visibleRows : implicitHeight
+                    opacity: modelData.closedAt ? 0.8 : 1
                     topPadding: 3
                     bottomPadding: 3
                     leftPadding: adv.contentInset
@@ -427,7 +431,7 @@ RowLayout {
                             column: 2
                             text: Fmt.ipPort(trow.modelData.ip, trow.modelData.port)
                             font.family: "monospace"
-                            opacity: 0.75
+                            opacity: 0.85
                             small: true
                         }
                         FixedCell {
@@ -435,14 +439,14 @@ RowLayout {
                             column: 3
                             visible: adv.showProto
                             text: trow.modelData.proto
-                            opacity: 0.75
+                            opacity: 0.85
                             small: true
                         }
                         FixedCell {
                             id: stateCell
                             column: 4
                             text: trow.modelData.closedAt ? trow.modelData.state + " · " + Fmt.ago(adv.backend.now - trow.modelData.closedAt) : trow.modelData.state
-                            opacity: 0.75
+                            opacity: 0.85
                             small: true
                         }
                         FixedCell {

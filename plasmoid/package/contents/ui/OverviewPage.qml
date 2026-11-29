@@ -25,7 +25,7 @@ PlasmaComponents3.ScrollView {
 
     ColumnLayout {
         width: page.availableWidth
-        spacing: Kirigami.Units.largeSpacing
+        spacing: page.height < Kirigami.Units.gridUnit * 20 ? Kirigami.Units.smallSpacing : Kirigami.Units.largeSpacing
 
         LimitedBanner {
             id: coverageBanner
@@ -106,8 +106,8 @@ PlasmaComponents3.ScrollView {
             sampleStart: page.backend.live?.hist?.sampleStart ?? 0
             sampleEnd: page.backend.live?.hist?.sampleEnd ?? 0
             sampleOffsets: page.backend.live?.hist?.sampleOffsets ?? []
-            plotHeight: Math.min(Kirigami.Units.gridUnit * 6.5,
-                                 (page.height - (coverageBanner.visible ? coverageBanner.height : 0)) * 0.24)
+            plotHeight: Math.max(Kirigami.Units.gridUnit * 4.4, Math.min(Kirigami.Units.gridUnit * 6.5,
+                                 (page.height - (coverageBanner.visible ? coverageBanner.height : 0)) * 0.24))
             dl: page.backend.dlHist
             ul: page.backend.ulHist
             dlColor: page.backend.dlColor
