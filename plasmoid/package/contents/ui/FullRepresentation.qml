@@ -331,10 +331,20 @@ PlasmaExtras.Representation {
                 }
                 FontMetrics { id: footerMetrics; font: statusLabel.font }
                 text: footerMetrics.advanceWidth(detail) <= width ? detail : shortStatus
-                Accessible.description: detail
+                readonly property string statusDescription: {
+                    if (full.backend.unavailable)
+                        return detail;
+                    const source = full.backend.live?.appCollector;
+                    if (source === "cgroup")
+                        return detail + "\n" + i18n("Application usage includes IP counters from the Linux collector.");
+                    if (source === "socket")
+                        return detail + "\n" + i18n("Application usage comes from TCP socket counters.");
+                    return detail;
+                }
+                Accessible.description: statusDescription
                 HoverHandler { id: statusHover }
-                PlasmaComponents3.ToolTip.text: detail
-                PlasmaComponents3.ToolTip.visible: statusHover.hovered && text !== detail
+                PlasmaComponents3.ToolTip.text: statusDescription
+                PlasmaComponents3.ToolTip.visible: statusHover.hovered && text !== statusDescription
                 PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                 readonly property string detail: {
                     const b = full.backend;

@@ -79,9 +79,11 @@ ColumnLayout {
                 readonly property string sub: {
                     const a = modelData;
                     if (a.unattributed)
-                        return i18n("UDP, other users and system services");
+                        return i18n("Traffic without an identified application");
                     if (a.idle)
                         return i18n("Recently closed connections only");
+                    if (!a.procs && !a.conns)
+                        return i18n("Traffic recorded between connection samples");
                     if (a.unknown && !a.group)
                         return i18n("Unknown application · PID %1", String(a.pid));
                     return i18np("%1 connection", "%1 connections", a.conns) + " · "

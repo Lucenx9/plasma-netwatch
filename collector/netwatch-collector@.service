@@ -1,0 +1,15 @@
+[Unit]
+Description=NetWatch cgroup IP collector for user %i
+
+[Service]
+ExecStart=/usr/local/libexec/netwatch-collector %i
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes

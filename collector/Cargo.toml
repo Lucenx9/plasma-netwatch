@@ -1,0 +1,11 @@
+[package]
+name = "netwatch-collector"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "GPL-2.0-or-later"
+publish = false
+
+[dependencies]
+aya = "0.14"
+libc = "0.2"

@@ -27,11 +27,12 @@ Kirigami.InlineMessage {
 
     readonly property string reasonText: {
         const map = {
+            handoff: i18n("The accounting source changed during this sample."),
             interfaces: i18n("Socket counters also cover excluded interfaces."),
             udp: i18n("UDP and QUIC lack per-socket byte counts."),
             foreign: i18n("Some processes belong to other users or system services."),
             nocounters: i18n("The kernel does not report per-socket byte counts."),
-            overhead: i18n("Protocol overhead and short connections can escape attribution.")
+            overhead: i18n("Some traffic could not be matched to a monitored application.")
         };
         return reasons.map(r => map[r]).filter(Boolean).join("\n");
     }

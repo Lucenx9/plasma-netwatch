@@ -21,9 +21,8 @@ KCM.SimpleKCM {
     header: Kirigami.InlineMessage {
         visible: page.cfg_attribution === "app"
         position: Kirigami.InlineMessage.Position.Header
-        type: Kirigami.MessageType.Warning
-        text: "<b>" + i18n("Limited monitoring coverage") + "</b><br/>"
-              + i18n("NetWatch runs without special privileges, so it only sees processes in your session and byte counts of TCP connections. UDP and QUIC traffic, other users and system services are counted as unattributed traffic.")
+        type: Kirigami.MessageType.Information
+        text: i18n("NetWatch uses TCP socket counters by default. An administrator can enable the optional IP collector to count UDP and short connections for desktop applications.")
     }
 
     Kirigami.FormLayout {

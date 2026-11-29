@@ -19,9 +19,9 @@ Data sources (no root required):
   * /proc/<pid>/fd                 socket inode -> process (own processes only)
   * /proc/<pid>/cgroup             systemd app scope -> desktop entry
 
-What cannot be attributed without privileges - UDP payload (no per-socket
-counters), sockets of other users and system services, protocol overhead - is
-reported as "unattributed", and the widget shows its limited-coverage state.
+An optional system-installed cgroup collector reports per-app IP bytes,
+including UDP and connections between polls. Other traffic falls back to
+socket diagnostics or is reported as unattributed.
 """
 
 import argparse
@@ -40,6 +40,8 @@ import subprocess
 import sys
 import threading
 import time
+
+from scope_collector import ScopeCollector
 
 VERSION = 1
 
@@ -229,7 +231,7 @@ class NetName:
 TCP_STATES = {1: "Established", 2: "Connecting", 3: "Connecting", 4: "Closing", 5: "Closing",
               6: "Time wait", 7: "Closed", 8: "Close wait", 9: "Closing", 10: "Listen", 11: "Closing"}
 
-Sock = collections.namedtuple("Sock", "proto family state lip lport rip rport uid inode rx tx")
+Sock = collections.namedtuple("Sock", "proto family state lip lport rip rport uid inode rx tx cgroup", defaults=[None])
 
 
 def _addr(family, raw):
@@ -275,18 +277,20 @@ def netlink_sockets():
                         src = data[body + 8:body + 24]
                         dst = data[body + 24:body + 40]
                         uid, inode = struct.unpack_from("=II", data, body + 64)
-                        rx = tx = None
+                        rx = tx = cgroup = None
                         a = body + 72
                         end = off + ln
                         while a + 4 <= end:
                             alen, atyp = struct.unpack_from("=HH", data, a)
-                            if alen < 4:
+                            if alen < 4 or a + alen > end:
                                 break
                             if atyp == 2 and alen - 4 >= 136:
                                 tx, rx = struct.unpack_from("=QQ", data, a + 4 + 120)
+                            elif atyp == 21 and alen == 12:  # INET_DIAG_CGROUP_ID
+                                cgroup, = struct.unpack_from("=Q", data, a + 4)
                             a += (alen + 3) & ~3
                         out.append(Sock("tcp" if proto == socket.IPPROTO_TCP else "udp", fam, state,
-                                        _addr(fam, src), sport, _addr(fam, dst), dport, uid, inode, rx, tx))
+                                        _addr(fam, src), sport, _addr(fam, dst), dport, uid, inode, rx, tx, cgroup))
                         off += (ln + 3) & ~3
     finally:
         nl.close()
@@ -519,7 +523,7 @@ def scope_app_id(cgroup_text):
         for part in reversed(path.split("/")):
             if not part.startswith("app-"):
                 continue
-            name = unescape_unit(part)
+            name = part
             if name.endswith(".scope"):
                 name = name[:-6]
                 name = re.sub(r"-[0-9a-zA-Z]+$", "", name) if "-" in name[4:] else name
@@ -529,10 +533,11 @@ def scope_app_id(cgroup_text):
             else:
                 continue
             name = name[4:]
-            if name.startswith("flatpak-"):
-                flatpak = True
-                name = name[8:]
-            return name, flatpak
+            launcher, sep, app_id = name.partition("-")
+            if sep and launcher.lower() in ("flatpak", "kde", "gnome"):
+                name = app_id
+                flatpak = launcher.lower() == "flatpak"
+            return unescape_unit(name), flatpak
     return None, flatpak
 
 
@@ -595,12 +600,17 @@ class ProcInfo:
 INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "bash", "sh", "java", "lua"}
 
 
-def identify(info, desk, unknown_mode):
-    """Return (key, meta) for a process."""
-    app_id, flatpak = scope_app_id(info["cgroup"])
+def desktop_for_scope(path, desk):
+    app_id, flatpak = scope_app_id(path)
     entry = desk.lookup_id(app_id) if app_id else None
     if entry is None and app_id and flatpak:
         entry = {"id": app_id, "name": app_id.split(".")[-1], "icon": app_id}
+    return entry, flatpak
+
+
+def identify(info, desk, unknown_mode):
+    """Return (key, meta) for a process."""
+    entry, flatpak = desktop_for_scope(info["cgroup"], desk)
     exe = info.get("exe") or ""
     base = os.path.basename(exe.split(" (deleted)")[0]) if exe else info["comm"]
     interp = base in INTERPRETERS or re.match(r"(python|perl|ruby|node)[\d.]*$", base or "")
@@ -782,6 +792,12 @@ class Daemon:
         self.netname = NetName()
         self.desk = DesktopIndex()
         self.procs = ProcInfo()
+        self.collector = ScopeCollector()
+        self.covered_scopes = {}
+        self.indexed_paths = None
+        self.indexed_desktops = None
+        self.collector_active = False
+        self.source_transition = False
         self.started = time.time()
         self.prev_if = None
         self.prev_t = None
@@ -874,6 +890,12 @@ class Daemon:
         if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses", "includeLan", "includeLoopback",
                                            "countVirtual", "excludedInterfaces")):
             self.cover.clear()
+            if cfg["attribution"] == "totals":
+                self.collector.close()
+            self.collector.primed = False
+            self.indexed_paths = None
+            self.covered_scopes = {}
+            self.collector_active = False
 
     # ---- one sample -------------------------------------------------------
     def tick(self):
@@ -966,7 +988,7 @@ class Daemon:
             coverage = None
             reasons.append("interfaces")
         elif coverage < 0.8:
-            if any(c["proto"] != "TCP" and c["app"] for c in conns if not c.get("closedAt")):
+            if not self.collector_active and any(c["proto"] != "TCP" and c["app"] for c in conns if not c.get("closedAt")):
                 reasons.append("udp")
             if any(not c["app"] for c in conns):
                 reasons.append("foreign")
@@ -974,13 +996,17 @@ class Daemon:
                 reasons.append("nocounters")
             if not reasons:
                 reasons.append("overhead")
-        if not self.netlink_ok:
+        if cfg["attribution"] == "app" and self.source_transition:
+            coverage = None
+            reasons.append("handoff")
+        if not self.netlink_ok and not self.collector_active:
             coverage = None
             reasons = sorted(set(reasons + ["nocounters"]))
 
         live = {
             "version": VERSION, "ts": now, "interval": cfg["interval"], "monitoringSince": self.started,
             "attribution": cfg["attribution"],
+            "appCollector": ("cgroup" if self.collector_active else "socket") if cfg["attribution"] == "app" else "off",
             "network": {"iface": primary, "kind": pk, "name": self.netname.get(primary) if primary else None,
                         "ip": iface_ipv4(primary) if primary else None},
             "dl": tot_rx / dt, "ul": tot_tx / dt, "todayRx": today_rx, "todayTx": today_tx,
@@ -1012,8 +1038,49 @@ class Daemon:
                 "sampleStart": history[0][0], "sampleEnd": end,
                 "sampleOffsets": [int(sample[1] * 1000) - end_ms for sample in history]}
 
+    def scope_metadata(self):
+        """Use the same desktop identity for kernel cgroups and socket owners."""
+        if self.indexed_paths is self.collector.paths and self.indexed_desktops == self.desk.loaded:
+            return self.covered_scopes
+        scopes = {}
+        for cg, path in self.collector.paths.items():
+            entry, flatpak = desktop_for_scope(path, self.desk)
+            if entry:
+                scopes[cg] = ("app:" + entry["id"], {"name": entry["name"], "icon": entry["icon"],
+                              "desktopId": entry["id"], "flatpak": flatpak, "unknown": False})
+        self.indexed_paths = self.collector.paths
+        self.indexed_desktops = self.desk.loaded
+        return scopes
+
+    @staticmethod
+    def app_group(groups, key, meta):
+        if key not in groups:
+            groups[key] = {"id": key, "dl": 0, "ul": 0, "conns": 0, "pids": set(),
+                           "infos": [], "meta": meta}
+        return groups[key]
+
+    def credit(self, group, peer, rx, tx):
+        group["dl"] += rx
+        group["ul"] += tx
+        if rx or tx:
+            key = group["id"]
+            self.host_today[key][peer] += rx + tx
+            if self.cfg["storeDomains"] and self.cfg["perAppHistory"]:
+                pending = self.pend_host[(key, peer)]
+                pending[0] += rx
+                pending[1] += tx
+
     def sample_sockets(self, start, now, dt):
         cfg = self.cfg
+        # An accepted IP window ends before the warm TCP snapshot. A window
+        # used for fallback must instead START the next IP window after TCP.
+        # The two sources have different clocks and byte semantics.
+        scope_deltas = self.collector.sample() if self.collector.primed else None
+        was_active = self.collector_active
+        self.collector_active = scope_deltas is not None
+        self.source_transition = was_active != self.collector_active
+        if not self.collector_active:
+            self.indexed_paths = None
         clock = time.monotonic()
         baseline = self.socket_cfg is None or not self.netlink_ok
         if self.netlink_ok or clock >= self.netlink_retry:
@@ -1030,6 +1097,10 @@ class Daemon:
                 self.netlink_ok = True
         if not self.netlink_ok:
             socks = proc_sockets()
+        if not self.collector.primed:
+            # Discard IP bytes accumulated up to this TCP sample, including
+            # after an overflow or reconnect. The next accepted window is disjoint.
+            self.collector.sample()
         sample_start = start if self.netlink_ok and not baseline else None
 
         # Retry missed owners and inaccessible processes periodically.
@@ -1048,6 +1119,9 @@ class Daemon:
                 del self.owner_cache[ino]
 
         self.desk.refresh()
+        self.covered_scopes = self.scope_metadata() if self.collector_active else {}
+        if self.collector_active:
+            sample_start = start
         my_uid = os.getuid()
         alive_pids = set()
         groups = {}   # key -> dict
@@ -1102,27 +1176,33 @@ class Daemon:
                 "tuple": tup,
             }
             current[key] = conn
-            if akey and not loop:
-                attributed[0] += drx
-                attributed[1] += dtx
             if akey:
-                g = groups.get(akey)
-                if g is None:
-                    g = groups[akey] = {"id": akey, "dl": 0, "ul": 0, "conns": 0, "pids": set(), "infos": [],
-                                        "meta": meta, "rx": 0, "tx": 0}
-                g["dl"] += drx
-                g["ul"] += dtx
+                g = self.app_group(groups, akey, meta)
                 g["conns"] += 1
                 if pid not in g["pids"]:
                     g["pids"].add(pid)
                     g["infos"].append(info)
-                hk = host or s.rip
-                if drx or dtx:
-                    self.host_today[akey][hk] += drx + dtx
-                    if cfg["storeDomains"] and cfg["perAppHistory"]:
-                        ph = self.pend_host[(akey, hk)]
-                        ph[0] += drx
-                        ph[1] += dtx
+                # Socket rates remain visible on the individual connection.
+                covered = s.uid == my_uid and s.cgroup in self.covered_scopes
+                if not covered:
+                    self.credit(g, host or s.rip, drx, dtx)
+                    if not loop:
+                        attributed[0] += drx
+                        attributed[1] += dtx
+
+        for cg, peer, rx, tx in scope_deltas or ():
+            identity = self.covered_scopes.get(cg)
+            if not identity:
+                continue
+            loop = is_loopback(peer)
+            if not self.socket_included(cfg, loop, not loop and is_lan(peer)):
+                continue
+            akey, meta = identity
+            host = self.res.get(peer) if cfg["resolveNames"] else None
+            self.credit(self.app_group(groups, akey, meta), host or peer, rx, tx)
+            if not loop:
+                attributed[0] += rx
+                attributed[1] += tx
 
         # Connections that went away since the last sample.
         keep = cfg["keepClosed"]
@@ -1144,6 +1224,8 @@ class Daemon:
         apps = []
         for akey, g in groups.items():
             meta = g["meta"]
+            if akey in self.app_meta and "last" in self.app_meta[akey] and "last" not in meta:
+                meta["last"] = self.app_meta[akey]["last"]
             self.app_meta[akey] = meta
             self.app_seen[akey] = now
             self._record_rate(self.app_hist[akey], sample_start, now, g["dl"] / dt, g["ul"] / dt)
@@ -1156,24 +1238,28 @@ class Daemon:
                 pa[1] += g["dl"]
                 pa[2] += g["ul"]
             infos = sorted(g["infos"], key=lambda i: i["started"])
-            main = infos[0]
+            main = infos[0] if infos else None
             # remembered for when the app only has closed connections left
-            meta["last"] = {"pid": main["pid"], "exe": main.get("exe"), "cmd": main.get("cmd"),
-                            "comm": main["comm"], "user": self.procs.user(main["uid"]), "started": main["started"]}
+            if main:
+                meta["last"] = {"pid": main["pid"], "exe": main.get("exe"), "cmd": main.get("cmd"),
+                                "comm": main["comm"], "user": self.procs.user(main["uid"]), "started": main["started"]}
             doms = sorted(self.host_today[akey].items(), key=lambda kv: -kv[1])[:5]
             apps.append({
                 "id": akey, "name": meta["name"], "icon": meta["icon"], "unknown": meta["unknown"],
                 "flatpak": meta["flatpak"], "group": meta.get("group", False),
                 "dl": g["dl"] / dt, "ul": g["ul"] / dt, "todayRx": t[0], "todayTx": t[1],
-                "conns": g["conns"], "procs": len(g["pids"]), "pid": main["pid"],
-                "exe": main.get("exe"), "cmd": main.get("cmd"), "comm": main["comm"],
-                "user": self.procs.user(main["uid"]), "started": main["started"],
+                "conns": g["conns"], "procs": len(g["pids"]), **(meta["last"] if main else {}),
                 "hist": self._rate_history(self.app_hist[akey]), "domains": [[d, b] for d, b in doms],
             })
         # Apps that only have closed connections stay listed, idle.
+        active_scope_apps = {identity[0] for identity in self.covered_scopes.values()}
         closed_apps = {c["app"] for c in self.closed.values() if c["app"]}
         for akey in list(self.app_hist):
             if akey in groups or akey == "unattributed":
+                continue
+            recently_sampled = akey in active_scope_apps and now - self.app_seen.get(akey, 0) <= 60
+            if recently_sampled and akey not in closed_apps:
+                self._record_rate(self.app_hist[akey], sample_start, now, 0, 0)
                 continue
             if akey in closed_apps and akey in self.app_meta:
                 self._record_rate(self.app_hist[akey], sample_start, now, 0, 0)
@@ -1189,6 +1275,7 @@ class Daemon:
             elif now - self.app_seen.get(akey, 0) > max(keep, 60):
                 del self.app_hist[akey]
                 self.app_meta.pop(akey, None)
+                self.app_seen.pop(akey, None)
         apps.sort(key=lambda a: -(a["dl"] + a["ul"] * 0.001))
         self.procs.prune(alive_pids)
 
@@ -1344,6 +1431,7 @@ class Daemon:
             dt = self.cfg["interval"] - (time.monotonic() - t0)
             if dt > 0:
                 self.stop.wait(dt)
+        self.collector.close()
         self.flush()
         log("netwatchd stopped")
 

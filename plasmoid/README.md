@@ -19,7 +19,7 @@ Everything uses Plasma, Kirigami and Breeze theme components and icon names, so 
 
 ## Install
 
-Requires Plasma 6 and `python3` (standard library only).
+Requires Plasma 6 and `python3` (standard library only). For UDP and short-lived connections, see the [optional Linux IP collector](../collector/README.md).
 
 ```sh
 kpackagetool6 -t Plasma/Applet -i plasmoid/package     # first install
@@ -52,7 +52,7 @@ plasmoidviewer -a plasmoid/package
 
 ### Coverage and its limits
 
-NetWatch runs entirely without privileges, so some traffic can't be credited to an application:
+With the default, unprivileged socket backend, some traffic cannot be credited to an application:
 
 * **UDP and QUIC** sockets have no per-socket byte counters. Their connections are listed, but their bytes count as unattributed.
 * **Other users' and system services'** sockets are listed without a process.
@@ -60,7 +60,7 @@ NetWatch runs entirely without privileges, so some traffic can't be credited to 
 
 If excluded interfaces carry traffic at the same time as monitored applications, NetWatch cannot calculate a reliable coverage percentage. It shows a warning and omits the percentage.
 
-Whatever can't be attributed appears as **Unattributed traffic**. If less than 80 % of traffic is attributed over the last 30 samples, the widget shows the *Limited monitoring coverage* state (warning badge in the panel, banner in the popup). The design's privileged helper for exact per-app accounting (eBPF or a polkit-enabled D-Bus helper) is **not** included. The banner and settings link to Monitoring settings instead of an "Enable helper" button.
+Whatever can't be attributed appears as **Unattributed traffic**. If less than 80 % of traffic is attributed over the last 30 samples, the widget shows the *Limited monitoring coverage* state (warning badge in the panel, banner in the popup). When enabled, the optional collector supplies IP byte counts for recognized application scopes, including UDP/QUIC and sockets that close between samples. Individual connection rows still use socket diagnostics.
 
 ### States
 

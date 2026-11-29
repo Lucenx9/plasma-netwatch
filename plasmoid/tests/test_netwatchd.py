@@ -2,6 +2,7 @@
 """Unit tests for netwatchd's pure helpers. Run: python3 -m unittest discover plasmoid/tests"""
 import importlib.util
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -12,6 +13,7 @@ SCRIPT = os.path.join(HERE, "..", "package", "contents", "code", "netwatchd.py")
 _tmp = tempfile.mkdtemp()
 os.environ["XDG_RUNTIME_DIR"] = _tmp
 os.environ["XDG_DATA_HOME"] = _tmp
+sys.path.insert(0, os.path.dirname(SCRIPT))
 spec = importlib.util.spec_from_file_location("netwatchd", SCRIPT)
 nw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nw)
@@ -26,6 +28,12 @@ class ScopeTest(unittest.TestCase):
 
     def test_scope(self):
         self.assertEqual(nw.scope_app_id(self.cg("app-org.kde.kmail2-12345.scope")), ("org.kde.kmail2", False))
+
+    def test_desktop_launcher_and_escaped_hyphen(self):
+        self.assertEqual(nw.scope_app_id(self.cg(r"app-KDE-org.kde.discover\x2dnotifier@1.service")),
+                         ("org.kde.discover-notifier", False))
+        self.assertEqual(nw.scope_app_id(self.cg("app-gnome-org.example.Player-123.scope")),
+                         ("org.example.Player", False))
 
     def test_flatpak(self):
         self.assertEqual(nw.scope_app_id(self.cg("app-flatpak-com.spotify.Client-4711.scope")), ("com.spotify.Client", True))

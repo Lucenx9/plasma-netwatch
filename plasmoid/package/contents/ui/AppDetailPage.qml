@@ -101,6 +101,8 @@ ColumnLayout {
                             const a = page.a;
                             if (page.gone || a.idle)
                                 return i18n("No open connections");
+                            if (!a.procs && !a.conns)
+                                return i18n("Traffic recorded between connection samples");
                             if (a.unknown && !a.group)
                                 return (a.exe || a.comm) + " · " + i18n("PID %1", String(a.pid));
                             const exe = a.exe ? a.exe.split("/").pop() : a.comm;

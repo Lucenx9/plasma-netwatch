@@ -3,8 +3,12 @@ import importlib.util
 from contextlib import closing
 import json
 import os
+import sys
 from pathlib import Path
 import sqlite3
+import socket
+import struct
+import threading
 import tempfile
 import time
 import unittest
@@ -12,6 +16,7 @@ from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "package" / "contents" / "code" / "netwatchd.py"
+sys.path.insert(0, os.path.dirname(SCRIPT))
 spec = importlib.util.spec_from_file_location("netwatchd_sampling", SCRIPT)
 nw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nw)
@@ -64,6 +69,8 @@ class SamplingTest(unittest.TestCase):
     def daemon(self, **changes):
         self.write_config(**changes)
         daemon = nw.Daemon()
+        daemon.collector.endpoint = str(self.root / "collector.sock")
+        self.addCleanup(daemon.collector.close)
         self.addCleanup(daemon.hist.db.close)
         return daemon
 
@@ -84,6 +91,109 @@ class SamplingTest(unittest.TestCase):
 
     def history(self):
         return json.loads(Path(nw.HISTORY).read_text())
+
+    def scope_fixture(self, daemon, samples):
+        # A real Unix peer sends disjoint kernel accounting windows on request.
+        root = self.root / "cgroups"
+        app = root / "app-flatpak-org.example.Player-123.scope"
+        app.mkdir(parents=True)
+        cg = app.stat().st_ino
+        daemon.collector.root = str(root)
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(daemon.collector.endpoint)
+        server.listen()
+        self.addCleanup(server.close)
+
+        def serve():
+            with server.accept()[0] as client:
+                for rows in samples:
+                    if client.recv(1) != b"S":
+                        return
+                    if rows is None:
+                        return
+                    if rows == "overflow":
+                        client.sendall(struct.pack("<4sI", b"NWL1", 0))
+                        continue
+                    wire = bytearray(struct.pack("<4sI", b"NWD1", len(rows)))
+                    for peer, rx, tx in rows:
+                        family = 6 if ":" in peer else 4
+                        addr = socket.inet_pton(socket.AF_INET6 if family == 6 else socket.AF_INET, peer)
+                        wire.extend(struct.pack("<QI16sQQ", cg, family, addr, rx, tx))
+                    client.sendall(wire)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        return cg
+
+    def test_scope_bytes_without_open_socket_and_history_privacy(self):
+        daemon = self.daemon()
+        self.scope_fixture(daemon, [
+            [("8.8.8.8", 1000, 500)],
+            [("8.8.8.8", 300, 100), ("::1", 900, 900)],
+        ])
+        self.ifaces = {"eth0": (0, 0)}
+        daemon.tick()
+        self.assertEqual(self.live()["apps"], [])
+        self.now += 1
+        self.ifaces = {"eth0": (300, 100)}
+        daemon.tick()
+        live = self.live()
+        app = next(a for a in live["apps"] if a["id"] == "app:org.example.Player")
+        self.assertEqual((live["appCollector"], live["connections"]), ("cgroup", []))
+        self.assertEqual((app["dl"], app["ul"], app["conns"], app["procs"]), (300, 100, 0, 0))
+        self.assertEqual(app["domains"], [["8.8.8.8", 400]])
+        daemon.flush()
+        self.assertEqual(daemon.hist.app_today(daemon.day)[app["id"]], (300, 100))
+        self.assertFalse(daemon.hist.hosts_today(daemon.day))
+
+    def test_scope_filters_overflow_and_idle_intervals(self):
+        daemon = self.daemon(includeLan=False, includeLoopback=True, perAppHistory=False)
+        self.scope_fixture(daemon, [
+            [], [("10.0.0.3", 1000, 0), ("127.0.0.1", 200, 30)], [],
+            "overflow", [("::1", 999, 999)], [("::1", 32, 64)],
+        ])
+        daemon.tick()
+        self.now += 1
+        daemon.tick()
+        first = self.live()["apps"][0]
+        self.assertEqual((first["todayRx"], first["todayTx"]), (200, 30))
+        self.assertEqual(first["domains"], [["127.0.0.1", 230]])
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["apps"], [])
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["appCollector"], "socket")
+        self.assertIn("handoff", self.live()["limitedReasons"])
+        self.now += 1
+        daemon.tick()
+        live = self.live()
+        self.assertEqual(live["appCollector"], "cgroup")
+        self.assertEqual(live["apps"][0]["hist"]["dl"], [200, 0, 32])
+        self.assertEqual((live["apps"][0]["todayRx"], live["apps"][0]["todayTx"]), (232, 94))
+        daemon.flush()
+        self.assertEqual(daemon.hist.app_today(daemon.day), {})
+
+    def test_scope_accounting_and_tcp_fallback_do_not_replay_bytes(self):
+        daemon = self.daemon(storeDomains=True)
+        cg = self.scope_fixture(daemon, [[], [("8.8.8.8", 300, 60)], None])
+        self.enterContext(patch.object(nw, "identify", return_value=("app:org.example.Player", {
+            "name": "Player", "desktopId": "org.example.Player", "flatpak": True,
+            "icon": "org.example.Player", "unknown": False})))
+        def tick(rx):
+            self.sockets = [self.sock(rx)._replace(cgroup=cg)]
+            daemon.tick()
+            self.now += 1
+            return self.live()["apps"][0]
+        tick(0)
+        packet_sample = tick(250)
+        self.assertEqual((packet_sample["dl"], packet_sample["todayRx"]), (300, 300))
+        self.assertEqual(self.live()["connections"][0]["dl"], 250)
+        self.assertEqual(tick(350)["todayRx"], 400)
+        self.assertEqual(self.live()["appCollector"], "socket")
+        self.assertEqual(tick(370)["todayRx"], 420)
+        daemon.flush()
+        self.assertEqual(daemon.hist.hosts_today(daemon.day)["app:org.example.Player"]["8.8.8.8"], 480)
 
     def test_rate_history_uses_measured_intervals_and_no_startup_padding(self):
         daemon = self.daemon()
