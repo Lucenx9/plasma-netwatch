@@ -125,7 +125,7 @@ PlasmaComponents3.ScrollView {
 
             SectionHeader {
                 title: i18n("Top applications")
-                link: page.backend.apps.length ? i18n("All %1", page.backend.apps.length) : ""
+                link: page.backend.apps.length ? i18n("View all %1", page.backend.apps.length) : ""
                 onLinkActivated: page.showApps()
                 Layout.bottomMargin: Kirigami.Units.smallSpacing
             }

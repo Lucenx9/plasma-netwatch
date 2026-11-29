@@ -207,8 +207,8 @@ ColumnLayout {
             SampleMarker {
                 rate: chart.downloadRates[graph.selectedIndex]
                 color: chart.dlColor
-                border.color: frame.color
-                width: 6
+                border.color: Kirigami.Theme.textColor
+                width: 8
                 radius: width / 2
             }
         }

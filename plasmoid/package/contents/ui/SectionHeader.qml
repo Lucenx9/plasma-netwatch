@@ -23,7 +23,7 @@ RowLayout {
     PlasmaComponents3.ToolButton {
         visible: sh.link !== ""
         text: sh.link
-        icon.name: "view-list-details"
+        icon.name: mirrored ? "go-previous-symbolic" : "go-next-symbolic"
         icon.width: Kirigami.Units.iconSizes.small
         icon.height: Kirigami.Units.iconSizes.small
         flat: true

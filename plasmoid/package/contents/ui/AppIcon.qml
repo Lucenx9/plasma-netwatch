@@ -6,24 +6,21 @@ Item {
     id: appIcon
     required property string iconName
 
-    Kirigami.Icon {
-        id: symbolic
+    // A small palette-backed tile separates fine icon details from dense rows.
+    Rectangle {
         anchors.fill: parent
-        // Use the icon theme's small, foreground-aware variant when available.
-        source: appIcon.width > 0 && appIcon.width <= Kirigami.Units.iconSizes.small
-                && appIcon.iconName && !appIcon.iconName.includes("/") && appIcon.iconName !== "application-x-executable"
-              ? (appIcon.iconName.endsWith("-symbolic") ? appIcon.iconName : appIcon.iconName + "-symbolic") : ""
-        fallback: ""
-        readonly property bool ready: status === Kirigami.Icon.Ready
-        visible: ready
-        isMask: true
+        anchors.margins: -1
+        visible: appIcon.width > 0 && appIcon.width <= Kirigami.Units.iconSizes.small
+        radius: Kirigami.Units.cornerRadius / 2
+        readonly property bool dark: Kirigami.Theme.backgroundColor.hslLightness < Kirigami.Theme.textColor.hslLightness
+        color: Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(Kirigami.Theme.textColor, dark ? 0.33 : 0.06))
+        border.color: Qt.alpha(Kirigami.Theme.textColor, 0.18)
     }
 
     Kirigami.Icon {
         anchors.fill: parent
-        visible: !symbolic.ready
         fallback: /(?:firefox|chromium|google-chrome|brave-browser|vivaldi|microsoft-edge)/i.test(appIcon.iconName)
                   ? "internet-web-browser" : "applications-other"
-        source: symbolic.ready ? "" : (appIcon.iconName && appIcon.iconName !== "application-x-executable" ? appIcon.iconName : fallback)
+        source: appIcon.iconName && appIcon.iconName !== "application-x-executable" ? appIcon.iconName : fallback
     }
 }
