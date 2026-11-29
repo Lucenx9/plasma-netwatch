@@ -99,7 +99,7 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: i18n("Count interfaces:")
             Kirigami.FormData.buddyFor: countVirtual
             Repeater {
-                model: page.interfaces.filter(i => i.kind !== "virtual")
+                model: page.interfaces.filter(i => i.kind !== "virtual" && i.kind !== "vpn")
                 QQC2.CheckBox {
                     required property var modelData
                     text: modelData.name + "  —  " + page.ifaceKind(modelData.kind)
@@ -110,8 +110,8 @@ KCM.SimpleKCM {
             }
             QQC2.CheckBox {
                 id: countVirtual
-                readonly property var virt: page.interfaces.filter(i => i.kind === "virtual").map(i => i.name)
-                text: virt.length ? i18n("Virtual interfaces (%1)", virt.join(", ")) : i18n("Virtual interfaces (bridges, containers)")
+                readonly property var virt: page.interfaces.filter(i => i.kind === "virtual" || i.kind === "vpn").map(i => i.name)
+                text: virt.length ? i18n("Virtual and VPN interfaces (%1)", virt.join(", ")) : i18n("Virtual and VPN interfaces (bridges, containers, tunnels)")
             }
             QQC2.Label {
                 visible: page.interfaces.length === 0

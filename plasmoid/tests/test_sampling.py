@@ -451,6 +451,39 @@ class SamplingTest(unittest.TestCase):
         daemon.tick()
         self.assertIsNotNone(self.live()["connections"][0]["app"])
 
+    def test_vpn_tunnel_is_not_counted_on_top_of_its_uplink(self):
+        kinds = {"eth0": "ethernet", "tun0": "vpn"}
+        self.enterContext(patch.object(nw, "iface_kind", side_effect=lambda name: kinds.get(name, "virtual")))
+        daemon = self.daemon()
+        self.ifaces = {"eth0": (0, 0), "tun0": (0, 0)}
+        daemon.tick()
+        # one download through a full-tunnel VPN shows up on both devices
+        self.ifaces = {"eth0": (1000, 0), "tun0": (1000, 0)}
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["dl"], 1000)
+
+        self.reload(daemon, countVirtual=True)
+        self.ifaces = {"eth0": (2000, 0), "tun0": (2000, 0)}
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["dl"], 2000)
+
+    def test_socket_owner_is_looked_up_again_after_it_exits(self):
+        daemon = self.daemon()
+        self.sockets = [self.sock(100)]
+        daemon.tick()
+        self.assertEqual(self.live()["connections"][0]["pid"], 7)
+
+        # pid 7 handed the socket to pid 8 and exited
+        self.owner[42] = 8
+        real_exists = os.path.exists
+        self.enterContext(patch.object(nw.os.path, "exists",
+                                       side_effect=lambda p: False if p == "/proc/7" else real_exists(p)))
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["connections"][0]["pid"], 8)
+
     def test_netlink_recovery_baselines_counters_before_resuming(self):
         daemon = self.daemon()
         self.netlink.side_effect = [

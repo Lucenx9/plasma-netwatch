@@ -857,7 +857,9 @@ class Daemon:
             return False
         if name in self.cfg["excludedInterfaces"]:
             return False
-        if kind == "virtual" and not self.cfg["countVirtual"]:
+        # VPN tunnels carry traffic that is also counted on the physical
+        # interface underneath; adding both would double the totals.
+        if kind in ("virtual", "vpn") and not self.cfg["countVirtual"]:
             return False
         return True
 
@@ -1108,6 +1110,13 @@ class Daemon:
             self.unreadable.clear()
             self.owner_cache = {ino: pid for ino, pid in self.owner_cache.items() if pid is not None}
             self.unreadable_reset = clock + 30
+        # A socket outlives its owner when it was inherited or passed on
+        # (fork, socket activation): forget owners that have exited so the
+        # inode is looked up again.
+        gone = {pid for pid in set(self.owner_cache.values())
+                if pid is not None and not os.path.exists("/proc/%d" % pid)}
+        if gone:
+            self.owner_cache = {ino: pid for ino, pid in self.owner_cache.items() if pid not in gone}
         inodes = {s.inode for s in socks if s.inode}
         missing = inodes - set(self.owner_cache)
         if missing:
