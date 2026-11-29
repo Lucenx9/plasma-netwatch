@@ -66,12 +66,16 @@ KCM.SimpleKCM {
     }
 
     Kirigami.FormLayout {
-        QQC2.ComboBox {
+        RowLayout {
             Kirigami.FormData.label: i18n("Keep history for:")
-            readonly property var keys: [30, 90, 365, 730, 0]
-            model: [i18n("30 days"), i18n("90 days"), i18n("1 year"), i18n("2 years"), i18n("Forever")]
-            currentIndex: Math.max(0, keys.indexOf(page.cfg_historyRetentionDays))
-            onActivated: index => page.cfg_historyRetentionDays = keys[index]
+            Kirigami.FormData.buddyFor: retention
+            QQC2.ComboBox {
+                id: retention
+                readonly property var keys: [30, 90, 365, 730, 0]
+                model: [i18n("30 days"), i18n("90 days"), i18n("1 year"), i18n("2 years"), i18n("Forever")]
+                currentIndex: Math.max(0, keys.indexOf(page.cfg_historyRetentionDays))
+                onActivated: index => page.cfg_historyRetentionDays = keys[index]
+            }
         }
 
         ColumnLayout {
@@ -130,14 +134,13 @@ KCM.SimpleKCM {
 
         QQC2.SpinBox {
             id: limitGB
-            Kirigami.FormData.label: i18n("Limit:")
+            objectName: "monthlyLimit"
+            Kirigami.FormData.label: i18n("Limit (GB):")
             enabled: limitEnabled.checked
             from: 1
             to: 100000
             stepSize: 10
             editable: true
-            textFromValue: v => i18nc("gigabytes", "%1 GB", v)
-            valueFromText: t => parseInt(t)
         }
         QQC2.SpinBox {
             id: cycleDay
