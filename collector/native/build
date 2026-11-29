@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Package the existing release binary on a host matching its architecture.
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+format=$1
+binary=$2
+out=$(mkdir -p "$3" && cd "$3" && pwd)
+version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$here/../Cargo.toml")
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+payload="$stage/root"
+"$here/stage" "$binary" "$payload"
+case "$format" in
+    deb)
+        arch=$(dpkg --print-architecture)
+        install -Dm644 "$here/../../LICENSE" "$payload/usr/share/doc/netwatch-collector/copyright"
+        install -Dm755 "$here/prerm" -t "$payload/DEBIAN"
+        for script in postinst postrm; do install -m755 "$here/reload" "$payload/DEBIAN/$script"; done
+        cat > "$payload/DEBIAN/control" <<EOF
+Package: netwatch-collector
+Version: $version-1
+Section: net
+Priority: optional
+Architecture: $arch
+Maintainer: Plasma NetWatch contributors <noreply@github.com>
+Depends: systemd, polkitd, pkexec
+Description: Per-user IP traffic accounting for Plasma NetWatch
+ Optional socket-activated service for measuring TCP, UDP and QUIC traffic.
+EOF
+        dpkg-deb --root-owner-group --build "$payload" "$out/netwatch-collector_${version}-1_${arch}.deb"
+        ;;
+    rpm)
+        install -Dm644 "$here/../../LICENSE" "$payload/usr/share/licenses/netwatch-collector/LICENSE"
+        mkdir -p "$stage/SOURCES"
+        tar --owner=0 --group=0 -czf "$stage/SOURCES/payload.tar.gz" -C "$payload" .
+        rpmbuild -bb --define "_topdir $stage" --define "collector_version $version" "$here/collector.spec"
+        cp "$stage"/RPMS/*/netwatch-collector-*.rpm "$out/"
+        ;;
+    *) exit 2 ;;
+esac

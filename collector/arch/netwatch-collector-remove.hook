@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Remove
+Type = Package
+Target = netwatch-collector
+
+[Action]
+Description = Disabling NetWatch collector sockets and stopping active collectors...
+When = PreTransaction
+Exec = /usr/lib/netwatch-collector/pre-remove
+AbortOnFail

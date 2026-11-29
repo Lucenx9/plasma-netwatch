@@ -60,17 +60,109 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  arch-package:
+    name: Install and remove the signed Arch package
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Build with a disposable signing key
+        run: |
+          pacman -Syu --noconfirm --needed rust clang libbpf systemd polkit
+          useradd -m builder
+          cp -r collector /home/builder/
+          chown -R builder:builder /home/builder/collector
+          runuser -u builder -- bash -ec '
+            cd ~/collector/arch
+            gpg --batch --passphrase "" --quick-generate-key "NetWatch CI" rsa2048 sign 1d
+            makepkg --sign
+            repo-add --sign netwatch-ci.db.tar.gz ./*.pkg.tar.zst
+          '
+      - name: Exercise package removal with two enabled accounts
+        run: |
+          repo=/home/builder/collector/arch
+          cat > /tmp/netwatch-pacman.conf <<EOF
+          [options]
+          Architecture = auto
+          SigLevel = Required TrustedOnly
+          GPGDir = /home/builder/.gnupg
+          [netwatch-ci]
+          Server = file://$repo
+          EOF
+          pacman --config /tmp/netwatch-pacman.conf -Sy --noconfirm netwatch-ci/netwatch-collector
+          for uid in 1000 1001; do systemctl --root=/ enable "netwatch-collector@$uid.socket"; done
+          pacman --config /tmp/netwatch-pacman.conf -R --noconfirm netwatch-collector
+          for uid in 1000 1001; do test ! -L "/etc/systemd/system/sockets.target.wants/netwatch-collector@$uid.socket"; done
+          test ! -e /usr/lib/netwatch-collector/manage
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: netwatch-collector-arch-x86_64
+          path: /home/builder/collector/arch/*.pkg.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+
+  native-package:
+    name: Test the ${{ matrix.distro }} package (${{ matrix.arch }})
+    needs: collector
+    strategy:
+      matrix:
+        distro: [ubuntu, fedora]
+        arch: [x86_64, aarch64]
+        include:
+          - distro: ubuntu
+            image: ubuntu:24.04
+            format: deb
+          - distro: fedora
+            image: fedora:44
+            format: rpm
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: netwatch-collector-linux-${{ matrix.arch }}
+          path: /tmp/collector-release
+      - name: Install Ubuntu packaging tools
+        if: matrix.distro == 'ubuntu'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends apt-utils dpkg-dev gnupg systemd polkitd pkexec python3-apt
+      - name: Install Fedora packaging tools
+        if: matrix.distro == 'fedora'
+        run: dnf5 -y install rpm-build systemd-rpm-macros systemd polkit gnupg2 rpm-sign createrepo_c python3
+      - name: Exercise installation, replacement and removal
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          name="netwatch-collector-linux-$(uname -m)"
+          (cd /tmp/collector-release && sha256sum -c "$name.tar.gz.sha256" && tar -xzf "$name.tar.gz")
+          collector/native/build "$FORMAT" "/tmp/collector-release/$name/netwatch-collector" /tmp/native
+          NETWATCH_CODE="$PWD/plasmoid/package/contents/code" collector/tests/native-package.sh /tmp/native/*."$FORMAT"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: netwatch-collector-${{ matrix.distro }}-${{ matrix.arch }}
+          path: /tmp/native/*
+          if-no-files-found: error
+          compression-level: 0
+
   release:
     name: Attach packages to a draft release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [daemon, collector]
+    needs: [daemon, collector, arch-package, native-package]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: netwatch-collector-linux-*
+          pattern: netwatch-collector-*
           merge-multiple: true
           path: packages
       - name: Prepare release assets
