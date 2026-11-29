@@ -112,16 +112,20 @@ PlasmaComponents3.ScrollView {
 
             SectionHeader {
                 title: i18n("Top applications")
-                link: page.backend.apps.length ? i18n("View all %1", page.backend.apps.length) : ""
+                link: page.backend.apps.length ? i18n("View all") : ""
                 onLinkActivated: page.showApps()
                 Layout.bottomMargin: Kirigami.Units.smallSpacing
             }
 
             Repeater {
-                model: page.topApps
+                model: SnapshotListModel {
+                    rows: page.visible ? page.topApps : null
+                    payloadFields: ["id", "name", "icon", "dl", "ul", "unattributed"]
+                }
                 PlasmaComponents3.ItemDelegate {
                     id: row
-                    required property var modelData
+                    required property string payload
+                    readonly property var modelData: JSON.parse(payload)
                     Layout.fillWidth: true
                     activeFocusOnTab: !modelData.unattributed
                     hoverEnabled: !modelData.unattributed
@@ -151,7 +155,9 @@ PlasmaComponents3.ScrollView {
                                     textFormat: Text.StyledText
                                     text: Fmt.directionPair(Fmt.rate(row.modelData.dl, page.units), Fmt.rate(row.modelData.ul, page.units),
                                                             page.backend.dlColor, page.backend.ulColor)
-                                    font: Kirigami.Theme.smallFont
+                                    font.family: Kirigami.Theme.smallFont.family
+                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                    font.features: { "tnum": 1 }
                                     opacity: 0.75
                                     color: Kirigami.Theme.textColor
                                 }

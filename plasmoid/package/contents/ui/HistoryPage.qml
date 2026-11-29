@@ -154,15 +154,30 @@ PlasmaComponents3.ScrollView {
             }
         }
 
-        RowLayout {
+        GridLayout {
             visible: !!page.cur
             Layout.fillWidth: true
             Layout.leftMargin: page.gutter
             Layout.rightMargin: page.gutter
-            spacing: Kirigami.Units.largeSpacing
-            PlasmaComponents3.Label { Layout.fillWidth: true; text: page.period; font: Kirigami.Theme.smallFont; opacity: 0.75; elide: Text.ElideRight }
-            HistoryKey { swatchColor: page.backend.dlColor; text: i18n("Received %1", Fmt.bytes(page.sumRx, page.units)) }
-            HistoryKey { swatchColor: page.backend.ulColor; text: i18n("Sent %1", Fmt.bytes(page.sumTx, page.units)) }
+            columns: width < periodLabel.implicitWidth + legend.implicitWidth + columnSpacing ? 1 : 2
+            columnSpacing: Kirigami.Units.largeSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+            PlasmaComponents3.Label {
+                id: periodLabel
+                objectName: "historyPeriod"
+                Layout.fillWidth: true
+                text: page.period
+                font: Kirigami.Theme.smallFont
+                opacity: 0.75
+                elide: Text.ElideRight
+            }
+            RowLayout {
+                id: legend
+                objectName: "historyLegend"
+                spacing: Kirigami.Units.largeSpacing
+                HistoryKey { swatchColor: page.backend.dlColor; text: i18n("Received %1", Fmt.bytes(page.sumRx, page.units)) }
+                HistoryKey { swatchColor: page.backend.ulColor; text: i18n("Sent %1", Fmt.bytes(page.sumTx, page.units)) }
+            }
         }
 
         BarChart {
@@ -213,6 +228,7 @@ PlasmaComponents3.ScrollView {
                     Layout.fillWidth: true
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true
+                        objectName: "limitUsage"
                         text: i18n("%1 of %2 used", Fmt.bytes(limCol.lim.used), Fmt.bytes(limCol.lim.limit))
                         font: Kirigami.Theme.smallFont
                         color: limCol.lim.warn ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor

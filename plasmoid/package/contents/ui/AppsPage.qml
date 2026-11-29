@@ -37,7 +37,7 @@ ColumnLayout {
         Layout.bottomMargin: 0
         PlasmaComponents3.Label {
             Layout.fillWidth: true
-            text: i18np("%1 application using the network", "%1 applications using the network",
+            text: i18np("%1 application", "%1 applications",
                         page.apps.filter(a => !a.unattributed).length)
             font: Kirigami.Theme.smallFont
             opacity: 0.75
@@ -87,7 +87,11 @@ ColumnLayout {
 
         ListView {
             id: list
-            model: page.apps
+            model: SnapshotListModel {
+                rows: page.visible ? page.apps : null
+                payloadFields: ["id", "name", "icon", "dl", "ul", "unattributed", "idle",
+                                "procs", "conns", "unknown", "group", "pid"]
+            }
             clip: true
             topMargin: Kirigami.Units.smallSpacing
             bottomMargin: Kirigami.Units.smallSpacing
@@ -97,7 +101,9 @@ ColumnLayout {
 
             delegate: PlasmaComponents3.ItemDelegate {
                 id: row
-                required property var modelData
+                required property string payload
+                readonly property var modelData: JSON.parse(payload)
+                objectName: "app-" + modelData.id
                 width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
                 activeFocusOnTab: !modelData.unattributed
                 hoverEnabled: !modelData.unattributed

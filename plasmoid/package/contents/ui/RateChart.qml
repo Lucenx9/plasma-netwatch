@@ -21,13 +21,24 @@ ColumnLayout {
     property real sampleEnd: 0
     property var sampleOffsets: []
     property bool showLegend: true
-    property real fixedMaximum: Plasmoid.configuration.autoScale ? 0 : Plasmoid.configuration.fixedMaximumMB * 1e6
+    property real fixedMaximum: Plasmoid.configuration?.autoScale === false ? Plasmoid.configuration.fixedMaximumMB * 1e6 : 0
     property real plotHeight: Kirigami.Units.gridUnit * 4
 
     readonly property bool hasWindow: sampleStart > 0 && sampleEnd > sampleStart
     readonly property var downloadRates: dl ?? []
     readonly property var uploadRates: ul ?? []
     readonly property int sampleCount: Math.max(downloadRates.length, uploadRates.length)
+    readonly property var samplePositions: {
+        const startMs = Math.trunc(sampleStart * 1000);
+        const endMs = Math.trunc(sampleEnd * 1000);
+        const duration = endMs - startMs;
+        if (hasWindow && duration > 0 && sampleOffsets?.length === sampleCount
+                && sampleOffsets[sampleCount - 1] === 0
+                && sampleOffsets.every((offset, i) => Number.isSafeInteger(offset)
+                    && offset >= -duration && (i === 0 || offset >= sampleOffsets[i - 1])))
+            return sampleOffsets.map(offset => (duration + offset) / duration);
+        return Array.from({ length: sampleCount }, (_, i) => sampleCount === 1 ? 1 : i / (sampleCount - 1));
+    }
     readonly property var scale: Fmt._scale(units)
     readonly property real roundedMaximum: {
         const peak = Math.max(Fmt.maxOf(downloadRates), Fmt.maxOf(uploadRates));
@@ -68,9 +79,12 @@ ColumnLayout {
         return Qt.formatTime(new Date(timestamp * 1000), format);
     }
 
-    function plotRates(rates) {
-        // One measured interval has a single average rate across the window.
-        return rates.length === 1 ? [rates[0], rates[0]] : rates;
+    function nearestSample(fraction) {
+        for (let i = 0; i < samplePositions.length - 1; i++) {
+            if (fraction < (samplePositions[i] + samplePositions[i + 1]) / 2)
+                return i;
+        }
+        return samplePositions.length - 1;
     }
 
     function sampleRateLabel(rates, index) {
@@ -137,8 +151,9 @@ ColumnLayout {
                 topMargin: frame.verticalInset
                 bottomMargin: frame.verticalInset + frame.captionSpace
             }
-            dl: chart.plotRates(chart.downloadRates)
-            ul: chart.plotRates(chart.uploadRates)
+            dl: chart.downloadRates
+            ul: chart.uploadRates
+            samplePositions: chart.samplePositions
             dlColor: chart.dlColor
             ulColor: chart.ulColor
             fixedMax: chart.fixedMaximum > 0 ? chart.fixedMaximum : chart.roundedMaximum
@@ -163,8 +178,9 @@ ColumnLayout {
             readonly property int lastIndex: chart.sampleCount - 1
             readonly property real hoverFraction: Math.max(0, Math.min(1, hover.point.position.x / Math.max(1, width)))
             readonly property int selectedIndex: activeFocus && keyboardIndex >= 0 ? Math.min(keyboardIndex, lastIndex)
-                : hover.hovered ? Math.round(hoverFraction * lastIndex) : lastIndex
+                : hover.hovered ? chart.nearestSample(hoverFraction) : lastIndex
             readonly property bool inspecting: chart.sampleCount > 0 && (hover.hovered || activeFocus)
+            readonly property real sampleX: width * (chart.samplePositions[selectedIndex] ?? 0)
 
             function selectSample(index) {
                 keyboardIndex = Math.max(0, Math.min(index, lastIndex));
@@ -188,8 +204,7 @@ ColumnLayout {
             Rectangle {
                 id: crosshair
                 visible: graph.inspecting
-                readonly property real fraction: graph.lastIndex > 0 ? graph.selectedIndex / graph.lastIndex : 1
-                x: Math.min(graph.width - width, Math.round(fraction * graph.width))
+                x: Math.max(0, Math.min(graph.width - width, Math.floor(graph.sampleX)))
                 width: 1
                 height: graph.height
                 color: Qt.alpha(Kirigami.Theme.textColor, 0.45)
@@ -326,10 +341,8 @@ ColumnLayout {
         required property var rate
 
         visible: graph.inspecting && Number.isFinite(rate)
-        anchors.horizontalCenter: crosshair.horizontalCenter
-        // Match TrafficGraph's vertical scale and line inset.
-        y: visible ? graph.height - Math.min(1, rate / graph.maxValue) * (graph.height - graph.lineWidth)
-            - (graph.lineWidth + height) / 2 : 0
+        x: graph.sampleX - width / 2
+        y: visible ? graph.rateY(rate) - height / 2 : 0
         height: width
         border.width: 1
         border.color: Kirigami.Theme.textColor

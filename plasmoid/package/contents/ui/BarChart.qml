@@ -18,15 +18,18 @@ ColumnLayout {
     property string units: "bytes"
     property real barSpacing: bars.length > 14 ? 2 : 6
     property bool paired: true
+    readonly property real slotSpacing: Math.min(barSpacing, plot.width / (2 * Math.max(1, bars.length)))
+    readonly property real slotWidth: (plot.width - slotSpacing * Math.max(0, bars.length - 1)) / Math.max(1, bars.length)
 
-    // Axis: 2-4 evenly spaced "nice" ticks (1/2/2.5/5 x 10^n in the display
-    // unit) whose top sits as close above the data as possible.
+    // Prefer 2–4 evenly spaced ticks and use whole bytes below the first unit prefix.
     readonly property var scale: {
         let m = 0;
         for (let i = 0; i < bars.length; i++)
             m = Math.max(m, bars[i].rx, paired ? bars[i].tx : 0);
         if (!(m > 0))
             return { max: 1, ticks: [] };
+        if (m <= 1)
+            return { max: 1, ticks: [1] };
         const base = units === "binary" ? 1024 : 1000;
         const u = Math.pow(base, Math.max(0, Math.floor(Math.log(m) / Math.log(base) + 1e-9)));
         const x = m / u;
@@ -34,6 +37,8 @@ ColumnLayout {
         let best = null;
         for (const s of [50, 25, 20, 10, 5, 2.5, 2, 1]) { // large steps first: fewer ticks win ties
             const step = s * p / 10;
+            if (u === 1 && !Number.isInteger(step))
+                continue;
             const n = Math.ceil(x / step - 1e-9);
             if (n >= 2 && n <= 4 && (!best || n * step < best.n * best.step - 1e-9))
                 best = { n: n, step: step };
@@ -98,6 +103,7 @@ ColumnLayout {
                     onPaint: {
                         const c = getContext("2d");
                         c.reset();
+                        c.clearRect(0, 0, width, height);
                         c.strokeStyle = lineColor;
                         c.globalAlpha = 0.12;
                         c.setLineDash([3, 3]);
@@ -112,25 +118,27 @@ ColumnLayout {
             Row {
                 id: row
                 anchors.fill: parent
-                spacing: chart.barSpacing
+                spacing: chart.slotSpacing
 
                 Repeater {
                     model: chart.bars
                     Item {
                         id: slot
                         required property var modelData
-                        width: (row.width - row.spacing * (chart.bars.length - 1)) / Math.max(1, chart.bars.length)
+                        width: chart.slotWidth
                         height: row.height
                         opacity: modelData.future ? 0.35 : 1
+                        readonly property real pairSpacing: chart.paired ? Math.min(1, width / 3) : 0
+                        readonly property real barWidth: chart.paired ? (width - pairSpacing) / 2 : width
 
                         Row {
                             anchors.bottom: parent.bottom
                             width: parent.width
                             height: parent.height
-                            spacing: chart.paired ? 1 : 0
+                            spacing: slot.pairSpacing
                             Rectangle {
                                 anchors.bottom: parent.bottom
-                                width: chart.paired ? (parent.width - 1) / 2 : parent.width
+                                width: slot.barWidth
                                 height: Math.max(slot.modelData.rx > 0 ? 1 : 0, parent.height * slot.modelData.rx / chart.maxValue)
                                 color: chart.dlColor
                                 radius: 2
@@ -144,7 +152,7 @@ ColumnLayout {
                             Rectangle {
                                 visible: chart.paired
                                 anchors.bottom: parent.bottom
-                                width: (parent.width - 1) / 2
+                                width: slot.barWidth
                                 height: Math.max(slot.modelData.tx > 0 ? 1 : 0, parent.height * slot.modelData.tx / chart.maxValue)
                                 color: chart.ulColor
                                 radius: 2
@@ -186,13 +194,12 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: axis.width + Kirigami.Units.smallSpacing // align with the plot
         implicitHeight: fm.height
-        readonly property real slot: (width - chart.barSpacing * (chart.bars.length - 1)) / Math.max(1, chart.bars.length)
         Repeater {
             model: chart.bars
             PlasmaComponents3.Label {
                 required property var modelData
                 required property int index
-                readonly property real center: index * (labels.slot + chart.barSpacing) + labels.slot / 2
+                readonly property real center: index * (chart.slotWidth + chart.slotSpacing) + chart.slotWidth / 2
                 // centred under its bar, but kept inside the chart
                 x: Math.max(0, Math.min(labels.width - implicitWidth, center - implicitWidth / 2))
                 text: modelData.label

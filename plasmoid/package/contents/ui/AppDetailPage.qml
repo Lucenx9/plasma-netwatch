@@ -215,10 +215,14 @@ ColumnLayout {
                     Layout.bottomMargin: Kirigami.Units.smallSpacing
                 }
                 Repeater {
-                    model: page.activeConns.slice(0, 5)
+                    model: SnapshotListModel {
+                        rows: page.visible ? page.activeConns.slice(0, 5) : null
+                    }
                     PlasmaComponents3.ItemDelegate {
                         id: crow
-                        required property var modelData
+                        required property string payload
+                        readonly property var modelData: JSON.parse(payload)
+                        activeFocusOnTab: true
                         Layout.fillWidth: true
                         onClicked: page.showConnections(modelData.host || modelData.ip)
                         readonly property string rateText: modelData.rx === null ? "—" : page.liveRate(modelData.dl + modelData.ul)
@@ -293,7 +297,7 @@ ColumnLayout {
                         }
                         StackedBar {
                             visible: hostList.todayTotal > 0
-                            Layout.preferredWidth: Math.min(hostRow.width / 5, Kirigami.Units.gridUnit * 4)
+                            Layout.preferredWidth: Math.min(scroll.availableWidth / 5, Kirigami.Units.gridUnit * 4)
                             implicitHeight: Kirigami.Units.smallSpacing
                             dlFraction: Math.min(1, hostRow.fraction)
                             dlColor: Kirigami.Theme.textColor

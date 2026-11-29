@@ -15,7 +15,10 @@ Item {
         property var live
         readonly property var cfg: ({ appSort: "download" })
         readonly property bool limited: available && live?.limited === true
-        readonly property var apps: []
+        property var apps: []
+        readonly property string units: "bytes"
+        readonly property color dlColor: "blue"
+        readonly property color ulColor: "green"
     }
 
     NetWatch.AppsPage {
@@ -24,6 +27,7 @@ Item {
         backend: monitor
     }
 
+    SignalSpy { id: opened; target: page; signalName: "openApp" }
     SignalSpy { id: settingsRequest; target: page; signalName: "configure" }
 
     TestCase {
@@ -41,7 +45,23 @@ Item {
             monitor.paused = false;
             monitor.live = { appCollector: "socket", coverage: 1 };
             toggle.checked = false;
+            monitor.apps = [];
             settingsRequest.clear();
+        }
+
+        function test_clickSurvivesRateUpdate() {
+            const app = { id: "browser", name: "Browser", dl: 100, ul: 0, procs: 1, conns: 1 };
+            monitor.apps = [app];
+            tryVerify(() => findChild(page, "app-browser") !== null);
+            const row = findChild(page, "app-browser");
+            verify(waitForPolish(page.Window.window));
+            const point = row.mapToItem(page, row.width / 2, row.height / 2);
+            mousePress(page, point.x, point.y);
+            monitor.apps = [Object.assign({}, app, { dl: 120 })];
+            verify(waitForPolish(page.Window.window));
+            mouseRelease(page, point.x, point.y);
+            compare(opened.count, 1);
+            compare(opened.signalArguments[0][0], app.id);
         }
 
         function test_settingsRequireExplicitAction() {

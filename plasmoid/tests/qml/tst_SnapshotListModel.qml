@@ -11,7 +11,7 @@ Item {
     property bool updating: true
     property var snapshot: []
 
-    NetWatch.ConnectionListModel {
+    NetWatch.SnapshotListModel {
         id: connections
         rows: fixture.updating ? fixture.snapshot : null
     }
@@ -29,7 +29,7 @@ Item {
     }
 
     TestCase {
-        name: "ConnectionListModel"
+        name: "SnapshotListModel"
         when: windowShown
 
         function cleanup() {
