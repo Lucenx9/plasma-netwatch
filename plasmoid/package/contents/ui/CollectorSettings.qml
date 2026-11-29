@@ -83,6 +83,8 @@ ColumnLayout {
                 return root.pending ? i18n("Checking collector…") : i18n("Collector status unavailable.")
             if (root.collectorState.legacy)
                 return i18n("System units for this collector are managed outside the package.")
+            if (root.collectorState.incomplete)
+                return i18n("The collector installation did not finish. Uninstall the collector and try again.")
             if (root.receiving)
                 return i18n("Supplying IP traffic counts for this account.")
             if (root.ready)
@@ -116,7 +118,7 @@ ColumnLayout {
         onClicked: root.request("disable")
     }
     QQC2.Button {
-        visible: !!root.collectorState?.installed && !root.collectorState?.legacy
+        visible: !!root.collectorState?.removable
         enabled: !root.pending
         text: i18n("Uninstall collector…")
         onClicked: removeDialog.open()

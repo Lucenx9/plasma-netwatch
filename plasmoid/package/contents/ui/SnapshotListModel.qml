@@ -8,6 +8,14 @@ ListModel {
     property var rows: null
     onRowsChanged: if (rows !== null) reconcile()
 
+    function adjacentItemIndex(index, step) {
+        for (let next = index + step; next >= 0 && next < count; next += step) {
+            if (!JSON.parse(get(next).payload).isHeader)
+                return next;
+        }
+        return index;
+    }
+
     function reconcile() {
         const nextKeys = new Set(rows.map(row => row.id));
         const keys = [];

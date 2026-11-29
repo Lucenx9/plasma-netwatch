@@ -48,6 +48,11 @@ Item {
 
     SignalSpy { id: openApp; target: advanced; signalName: "openApp" }
 
+    Component {
+        id: appDetail
+        NetWatch.AppDetailPage { backend: monitor; appId: "browser" }
+    }
+
     TestCase {
         name: "PopupLayouts"
         when: windowShown
@@ -65,6 +70,65 @@ Item {
             verify(usage.includes("100 GB") && usage.includes("250 GB"), usage);
             historyPage.width = 760;
             tryVerify(() => Math.abs(legend.y - period.y) < period.height / 2);
+        }
+
+        function test_missingHistoryInterfaceShowsOverallLimit() {
+            const previous = monitor.history;
+            historyPage.visible = true;
+            advanced.visible = false;
+            monitor.history = Object.assign({}, previous, { interfaces: [{ name: "wg0" }] });
+            historyPage.iface = "wg0";
+            try {
+                const usage = findChild(historyPage, "limitUsage");
+                verify(!usage.visible);
+                monitor.history = previous;
+                tryCompare(usage, "visible", true);
+            } finally {
+                historyPage.iface = "all";
+                monitor.history = previous;
+            }
+        }
+
+        function test_disabledMonitoringClearsCachedApplicationDetails() {
+            const previous = monitor.apps;
+            const detail = createTemporaryObject(appDetail, historyPage.parent);
+            verify(detail.app !== null);
+            try {
+                monitor.apps = [];
+                verify(detail.app !== null);
+                monitor.perApp = false;
+                compare(detail.app, null);
+                monitor.perApp = true;
+                compare(detail.app, null);
+            } finally {
+                monitor.perApp = true;
+                monitor.apps = previous;
+            }
+        }
+
+        function test_advancedSearchIncludesProtocol() {
+            const previous = monitor.connections;
+            monitor.connections = [
+                { id: "tcp", proto: "TCP", dl: 0, ul: 0 },
+                { id: "quic", proto: "QUIC", dl: 0, ul: 0 }
+            ];
+            try {
+                advanced.search = " QUIC ";
+                compare(advanced.connectionRows().map(c => c.id), ["quic"]);
+            } finally {
+                monitor.connections = previous;
+                advanced.search = "";
+            }
+        }
+
+        function test_advancedSidebarArrowSkipsApplicationsHeading() {
+            historyPage.visible = false;
+            advanced.visible = true;
+            const all = findChild(advanced, "sidebar-all");
+            verify(all !== null);
+            all.forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            tryCompare(findChild(advanced, "sidebar-browser"), "activeFocus", true);
         }
 
         function test_hourlyTimelineInMirroredPopup() {
@@ -94,6 +158,7 @@ Item {
             advanced.visible = true;
             tryVerify(() => findChild(advanced, "sidebar-browser") !== null);
             const browser = findChild(advanced, "sidebar-browser");
+            openApp.clear();
             verify(browser.activeFocusOnTab);
             browser.forceActiveFocus();
             monitor.apps = [{ id: "browser", name: "Browser", dl: 5000, ul: 9000 }];

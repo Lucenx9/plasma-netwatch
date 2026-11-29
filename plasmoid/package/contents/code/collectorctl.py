@@ -62,13 +62,19 @@ def package_manager():
     return manager if all(os.access(path, os.X_OK) for path in (*commands, PKEXEC)) else ""
 
 
-def installed_package(manager):
+def package_state(manager):
     if manager == "apt":
         query = run("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", PACKAGE)
-        return query.returncode == 0 and query.stdout == "installed"
-    if manager == "dnf":
-        return run(RPM, "-q", "--quiet", PACKAGE).returncode == 0
-    return manager == "pacman" and run(PACMAN, "-Qq", "--", PACKAGE).returncode == 0
+        return query.stdout if query.returncode == 0 else "not-installed"
+    if manager == "dnf" and run(RPM, "-q", "--quiet", PACKAGE).returncode == 0:
+        return "installed"
+    if manager == "pacman" and run(PACMAN, "-Qq", "--", PACKAGE).returncode == 0:
+        return "installed"
+    return "not-installed"
+
+
+def installed_package(manager):
+    return package_state(manager) == "installed"
 
 
 def apt_checks_signatures(source_entry, apt_pkg):
@@ -185,6 +191,11 @@ def check_cancelled(work, client_pid):
         raise BuildCancelled()
 
 
+def supported_rust_version(version):
+    match = re.match(r"(?:\d+:)?(\d+)\.(\d+)", version)
+    return bool(match and tuple(map(int, match.groups())) >= (1, 87))
+
+
 def apt_cargo():
     installed = [int(m[1]) for path in Path("/usr/bin").glob("cargo-1.*")
                  if (m := re.fullmatch(r"cargo-1\.(\d+)", path.name))
@@ -192,8 +203,8 @@ def apt_cargo():
     if installed and max(installed) >= 87:
         return f"cargo-1.{max(installed)}"
     policy = run("/usr/bin/apt-cache", "policy", "rustc").stdout
-    candidate = re.search(r"Candidate: (?:\d+:)?(\d+)\.(\d+)", policy)
-    if candidate and tuple(map(int, candidate.groups())) >= (1, 87):
+    candidate = re.search(r"Candidate: (\S+)", policy)
+    if candidate and supported_rust_version(candidate[1]):
         return "cargo"
     names = run("/usr/bin/apt-cache", "pkgnames", "cargo-").stdout.splitlines()
     versions = [int(match[1]) for name in names if (match := re.fullmatch(r"cargo-1\.(\d+)", name))]
@@ -207,7 +218,17 @@ def build_packages(manager):
         return ["base-devel", "cargo", "clang", "libbpf"]
     if manager == "dnf":
         return ["cargo", "gcc", "clang", "libbpf-devel", "kernel-headers", "rpm-build", "systemd-rpm-macros"]
-    return [apt_cargo(), "build-essential", "clang", "libbpf-dev", "linux-libc-dev", "dpkg-dev"]
+    cargo = apt_cargo()
+    packages = [cargo, "build-essential", "clang", "libbpf-dev", "linux-libc-dev", "dpkg-dev"]
+    if cargo == "cargo":
+        packages.append("rustc")
+    return packages
+
+
+def apt_tool_ready(package):
+    query = run("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", package)
+    state, _, version = query.stdout.partition(" ")
+    return query.returncode == 0 and state == "installed" and (package != "rustc" or supported_rust_version(version))
 
 
 def missing_tools(manager):
@@ -219,7 +240,7 @@ def missing_tools(manager):
         return [p for p in packages if p in result.stdout.splitlines()]
     if manager == "dnf":
         return [p for p in packages if run(RPM, "-q", "--quiet", p).returncode]
-    return [p for p in packages if run("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", p).stdout != "installed"]
+    return [p for p in packages if not apt_tool_ready(p)]
 
 
 def build_package(manager, work, client_pid=None):
@@ -350,18 +371,25 @@ def unit_properties(kind):
     return props
 
 
+def uses_legacy_unit(kind, unit, package_present):
+    if unit["LoadState"] == "not-found":
+        return False
+    vendor_path = f"/usr/lib/systemd/system/{PACKAGE}@.{kind}"
+    return not package_present or os.path.realpath(unit.get("FragmentPath", "")) != vendor_path
+
+
 def status():
     manager = package_manager()
-    installed = installed_package(manager)
+    install_state = package_state(manager)
+    installed = install_state == "installed"
+    incomplete = install_state in ("half-installed", "unpacked", "half-configured", "triggers-awaited", "triggers-pending")
+    package_present = installed or incomplete
     socket = unit_properties("socket")
     service = unit_properties("service")
     # Local administrator units override vendor units, including after migration.
-    legacy = any(
-        unit["LoadState"] != "not-found" and
-        (not installed or os.path.realpath(unit.get("FragmentPath", "")) != f"/usr/lib/systemd/system/{PACKAGE}@.{kind}")
-        for kind, unit in (("socket", socket), ("service", service))
-    )
-    can_install = bool(manager and not installed and not legacy)
+    legacy = uses_legacy_unit("socket", socket, package_present) or uses_legacy_unit("service", service, package_present)
+    removable = package_present and not legacy
+    can_install = bool(manager and not (package_present or legacy))
     try:
         provider = provider_for(manager) if can_install else ""
     except (OSError, RuntimeError, SystemError, subprocess.TimeoutExpired):
@@ -374,7 +402,9 @@ def status():
     return {
         "buildTools": tools,
         "localBuild": local_build, "manager": manager, "installed": installed, "legacy": legacy, "provider": provider,
-        "manageable": installed and not legacy and os.access(MANAGE, os.X_OK),
+        "incomplete": incomplete,
+        "removable": removable,
+        "manageable": installed and removable and os.access(MANAGE, os.X_OK),
         "enabled": socket.get("UnitFileState") == "enabled",
         "active": socket.get("ActiveState") == "active",
         "running": service.get("ActiveState") in ("active", "activating", "deactivating"),
@@ -404,7 +434,7 @@ def action(verb, job=None):
         if result.returncode:
             return {"result": "error", "detail": result.stderr.strip()[-1200:]}
         return {"result": "ok"}
-    if verb == "remove" and state["installed"] and not state["legacy"]:
+    if verb == "remove" and state["removable"]:
         return authorize(*remove_command(state["manager"]))
     if verb == "install" and state["provider"]:
         result = authorize(*install_command(state["manager"], state["provider"]))

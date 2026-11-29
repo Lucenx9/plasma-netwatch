@@ -22,7 +22,9 @@ ColumnLayout {
     // Keep the last known data so the page doesn't go blank when an app's
     // last connection closes while it's open.
     property var lastApp: null
-    readonly property var liveApp: backend.apps.find(a => a.id === appId) || null
+    readonly property bool perApp: backend.perApp
+    readonly property var liveApp: perApp ? (backend.apps.find(a => a.id === appId) || null) : null
+    onPerAppChanged: if (!perApp) lastApp = null
     onLiveAppChanged: if (liveApp) lastApp = liveApp
     onAppIdChanged: lastApp = liveApp
     readonly property var app: liveApp || (lastApp && lastApp.id === appId ? lastApp : null)
@@ -51,7 +53,7 @@ ColumnLayout {
             icon.name: "go-previous"
             onTriggered: page.back()
         }
-        text: i18n("This application is no longer using the network")
+        text: page.perApp ? i18n("This application is no longer using the network") : i18n("Per-application monitoring is off")
     }
 
     PlasmaComponents3.ScrollView {

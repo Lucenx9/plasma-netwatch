@@ -22,7 +22,9 @@ PlasmaComponents3.ScrollView {
 
     readonly property string units: backend.units
     readonly property var hist: backend.history
-    readonly property var rangeData: hist && hist.data ? (hist.data[iface] || hist.data.all) : null
+    readonly property var interfaces: hist?.interfaces ?? []
+    readonly property int interfaceIndex: iface === "all" ? -1 : interfaces.findIndex(i => i.name === iface)
+    readonly property var rangeData: hist?.data?.[interfaceIndex < 0 ? "all" : iface] ?? hist?.data?.all ?? null
     readonly property var cur: rangeData ? rangeData[range] : null
 
     function d(t) {
@@ -147,10 +149,9 @@ PlasmaComponents3.ScrollView {
                 Layout.fillWidth: controlsGrid.narrow
                 Layout.maximumWidth: controlsGrid.width
                 Layout.alignment: controlsGrid.narrow ? Qt.AlignLeft : Qt.AlignRight
-                readonly property var ifaces: page.hist ? page.hist.interfaces : []
-                model: [i18n("All interfaces")].concat(ifaces.map(i => i.name))
-                currentIndex: page.iface === "all" ? 0 : 1 + ifaces.findIndex(i => i.name === page.iface)
-                onActivated: index => page.iface = index === 0 ? "all" : ifaces[index - 1].name
+                model: [i18n("All interfaces")].concat(page.interfaces.map(i => i.name))
+                currentIndex: page.interfaceIndex + 1
+                onActivated: index => page.iface = index === 0 ? "all" : page.interfaces[index - 1].name
             }
         }
 
@@ -196,7 +197,7 @@ PlasmaComponents3.ScrollView {
         // Monthly data limit
         ViewBox {
             readonly property var lim: page.hist ? page.hist.limit : null
-            visible: !!lim && lim.enabled && page.iface === "all"
+            visible: !!lim && lim.enabled && page.interfaceIndex < 0
             Layout.fillWidth: true
             Layout.leftMargin: page.gutter
             Layout.rightMargin: page.gutter

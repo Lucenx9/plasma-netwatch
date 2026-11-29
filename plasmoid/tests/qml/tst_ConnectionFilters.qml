@@ -14,6 +14,7 @@ Item {
         backend: QtObject {
             property real now: 1234
             property string units: "bytes"
+            property bool perApp: true
             property var connections: [
                 { id: "one", app: "mail-1", appName: "Mail", host: "example.org", proto: "TCP", port: 443, state: "Established", rx: null, since: 1200 },
                 { id: "two", app: "mail-2", appName: "Mail", host: "mail.example.org", proto: "TCP", port: 443, state: "Established", rx: null, since: 1200 }
@@ -68,6 +69,29 @@ Item {
             search.clear();
             compare(page.filter, "");
             compare(connections(), ["one", "two"]);
+        }
+
+        function test_whitespaceDoesNotCountAsFilter() {
+            page.setFilter("", "");
+            const unfiltered = page.connectionRows()[0].note;
+            page.setFilter("   ", "");
+            compare(page.connectionRows()[0].note, unfiltered);
+        }
+
+        function test_arrowKeysSkipConnectionHeadings() {
+            const initial = page.backend.connections;
+            page.setFilter("", "");
+            page.backend.connections = [initial[0], Object.assign({}, initial[1], { closedAt: 1220 })];
+            try {
+                const first = findChild(page, "connection-one");
+                first.forceActiveFocus();
+                keyClick(Qt.Key_Up);
+                compare(page.Window.window.activeFocusItem, first);
+                keyClick(Qt.Key_Down);
+                compare(page.Window.window.activeFocusItem.objectName, "connection-two");
+            } finally {
+                page.backend.connections = initial;
+            }
         }
     }
 }

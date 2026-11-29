@@ -14,6 +14,8 @@ ColumnLayout {
     required property var backend
     required property bool updating
     readonly property alias filter: search.text
+    readonly property string queryText: filter.trim()
+    readonly property bool filtered: queryText !== "" || applicationId !== ""
     property string applicationId: ""
     property string expandedId: ""
     signal openApp(string id)
@@ -27,7 +29,7 @@ ColumnLayout {
     }
 
     function connectionRows() {
-        const f = filter.trim().toLowerCase();
+        const f = queryText.toLowerCase();
         const matches = c => {
             if (applicationId)
                 return c.app === applicationId;
@@ -41,7 +43,7 @@ ColumnLayout {
         if (!active.length && !closed.length)
             return [];
         const r = [{ id: "active-header", isHeader: true, title: i18n("Active"),
-                     note: filter ? i18n("%1 of %2", active.length, allActive.length)
+                     note: filtered ? i18n("%1 of %2", active.length, allActive.length)
                                   : i18np("%1 connection", "%1 connections", active.length) }];
         for (const c of active) r.push(c);
         if (closed.length) {
@@ -105,8 +107,12 @@ ColumnLayout {
                 anchors.centerIn: parent
                 width: parent.width - Kirigami.Units.gridUnit * 4
                 visible: list.count === 0
-                iconName: page.filter ? "edit-none" : "network-disconnect"
-                text: page.filter ? i18n("No connections match “%1”", page.filter) : i18n("No open connections")
+                iconName: page.filtered ? "edit-none" : "network-disconnect"
+                text: {
+                    if (!page.backend.perApp)
+                        return i18n("Per-application monitoring is off");
+                    return page.queryText ? i18n("No connections match “%1”", page.queryText) : i18n("No open connections");
+                }
             }
         }
     }
@@ -163,6 +169,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
+                    Keys.onUpPressed: list.currentIndex = rowModel.adjacentItemIndex(index, -1)
+                    Keys.onDownPressed: list.currentIndex = rowModel.adjacentItemIndex(index, 1)
                     onClicked: page.expandedId = card.expanded ? "" : card.c.id
                     text: card.c.host || Fmt.ipPort(card.c.ip, card.c.port)
                     Accessible.description: (card.c.appName ? card.c.appName + " · " : "") + card.c.proto
