@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Bold section title with an optional link on the right ("All 10 →").
+// Section title and optional navigation action.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -21,29 +21,17 @@ RowLayout {
         elide: Text.ElideRight
     }
     PlasmaComponents3.ToolButton {
-        id: linkBtn
         visible: sh.link !== ""
+        text: sh.link
+        icon.name: "view-list-details"
+        icon.width: Kirigami.Units.iconSizes.small
+        icon.height: Kirigami.Units.iconSizes.small
         flat: true
-        topPadding: 2
-        bottomPadding: 2
-        leftPadding: Kirigami.Units.smallSpacing
-        rightPadding: Kirigami.Units.smallSpacing
-        implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
-        text: sh.link + " →"
         font: Kirigami.Theme.smallFont
-        Accessible.role: Accessible.Link
+        topPadding: 0
+        bottomPadding: 0
+        implicitHeight: implicitContentHeight + Kirigami.Units.smallSpacing
+        Accessible.name: sh.title + " · " + text
         onClicked: sh.linkActivated()
-
-        HoverHandler {
-            cursorShape: Qt.PointingHandCursor
-        }
-
-        contentItem: PlasmaComponents3.Label {
-            text: linkBtn.text
-            font: linkBtn.font
-            color: Kirigami.Theme.linkColor
-            horizontalAlignment: Text.AlignRight
-            verticalAlignment: Text.AlignVCenter
-        }
     }
 }

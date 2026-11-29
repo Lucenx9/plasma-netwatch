@@ -167,32 +167,19 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: page.gutter
                 Layout.rightMargin: page.gutter
-                columns: 3
+                columns: 2
                 columnSpacing: page.gutter
-                Stat { swatchColor: page.backend.dlColor; label: i18n("Download"); value: page.liveRate(page.a.dl) }
-                Stat { swatchColor: page.backend.ulColor; label: i18n("Upload"); value: page.liveRate(page.a.ul) }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    Layout.alignment: Qt.AlignTop
-                    spacing: 0
-                    StatLabel { text: i18n("Today") }
-                    PlasmaComponents3.Label {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        textFormat: Text.StyledText
-                        text: "<font color='" + page.backend.dlColor + "'>↓</font> " + Fmt.bytes(page.a.todayRx, page.units)
-                        font.features: { "tnum": 1 }
-                        Accessible.name: i18n("Downloaded today: %1", Fmt.bytes(page.a.todayRx, page.units))
-                    }
-                    PlasmaComponents3.Label {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        textFormat: Text.StyledText
-                        text: "<font color='" + page.backend.ulColor + "'>↑</font> " + Fmt.bytes(page.a.todayTx, page.units)
-                        font.features: { "tnum": 1 }
-                        Accessible.name: i18n("Uploaded today: %1", Fmt.bytes(page.a.todayTx, page.units))
-                    }
+                Stat {
+                    swatchColor: page.backend.dlColor
+                    label: i18n("Download")
+                    value: page.liveRate(page.a.dl)
+                    today: Fmt.bytes(page.a.todayRx, page.units)
+                }
+                Stat {
+                    swatchColor: page.backend.ulColor
+                    label: i18n("Upload")
+                    value: page.liveRate(page.a.ul)
+                    today: Fmt.bytes(page.a.todayTx, page.units)
                 }
             }
 
@@ -284,39 +271,38 @@ ColumnLayout {
                 SectionHeader { title: i18n("Top remote hosts today") }
                 Repeater {
                     model: hostList.domains
-                    ColumnLayout {
+                    RowLayout {
                         id: hostRow
                         required property var modelData
-                        readonly property real fraction: hostList.todayTotal > 0
-                            ? Math.max(0, Math.min(1, modelData[1] / hostList.todayTotal)) : 0
+                        readonly property real fraction: hostList.todayTotal > 0 ? modelData[1] / hostList.todayTotal : 0
                         readonly property string amount: Fmt.bytes(modelData[1], page.units)
                         readonly property string share: i18nc("Percentage of the application's traffic today", "%1%", Math.round(fraction * 100))
                         Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
-                        RowLayout {
+                        spacing: Kirigami.Units.largeSpacing
+                        PlasmaComponents3.Label {
                             Layout.fillWidth: true
-                            PlasmaComponents3.Label {
-                                Layout.fillWidth: true
-                                text: hostRow.modelData[0]
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.1
-                                elide: Text.ElideRight
-                                textFormat: Text.PlainText
-                            }
-                            PlasmaComponents3.Label {
-                                text: hostList.todayTotal > 0 ? i18n("%1 · %2", hostRow.amount, hostRow.share) : hostRow.amount
-                                Accessible.name: hostList.todayTotal > 0
-                                    ? i18n("%1, %2 of this application's traffic today", hostRow.amount, hostRow.share) : hostRow.amount
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                font.features: { "tnum": 1 }
-                                opacity: 0.85
-                            }
+                            text: hostRow.modelData[0]
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            HoverHandler { id: hostHover }
+                            PlasmaComponents3.ToolTip.text: text
+                            PlasmaComponents3.ToolTip.visible: truncated && hostHover.hovered
+                            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                         }
                         StackedBar {
                             visible: hostList.todayTotal > 0
-                            Layout.fillWidth: true
+                            Layout.preferredWidth: Math.min(hostRow.width / 5, Kirigami.Units.gridUnit * 4)
                             implicitHeight: Kirigami.Units.smallSpacing
-                            dlFraction: hostRow.fraction
-                            dlColor: Kirigami.Theme.highlightColor
+                            dlFraction: Math.min(1, hostRow.fraction)
+                            dlColor: Kirigami.Theme.textColor
+                            opacity: 0.55
+                        }
+                        PlasmaComponents3.Label {
+                            text: hostList.todayTotal > 0 ? i18n("%1 · %2", hostRow.amount, hostRow.share) : hostRow.amount
+                            Accessible.name: hostList.todayTotal > 0
+                                ? i18n("%1, %2 of this application's traffic today", hostRow.amount, hostRow.share) : hostRow.amount
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.1
+                            font.features: { "tnum": 1 }
                         }
                     }
                 }
@@ -345,6 +331,7 @@ ColumnLayout {
     component Stat: ColumnLayout {
         id: stat
         required property color swatchColor
+        required property string today
         property alias label: l.text
         property alias value: v.text
         Layout.fillWidth: true
@@ -360,11 +347,18 @@ ColumnLayout {
         PlasmaComponents3.Label {
             id: v
             Layout.fillWidth: true
-            // shrink rather than overflow when the three columns get narrow
+            // Keep both directions legible in compact layouts.
             fontSizeMode: Text.HorizontalFit
             minimumPointSize: Kirigami.Theme.smallFont.pointSize
-            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
+            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.55
             font.features: { "tnum": 1 }
+        }
+        PlasmaComponents3.Label {
+            Layout.fillWidth: true
+            text: i18n("Today %1", stat.today)
+            font: Kirigami.Theme.smallFont
+            opacity: 0.75
+            elide: Text.ElideRight
         }
     }
 }

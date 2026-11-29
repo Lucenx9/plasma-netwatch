@@ -108,8 +108,8 @@ ColumnLayout {
         id: frame
         Layout.fillWidth: true
         clip: false
-        Layout.preferredHeight: Math.round(chart.plotHeight)
-        Layout.minimumHeight: 2 * (maximum.implicitHeight + Kirigami.Units.smallSpacing)
+        Layout.preferredHeight: Math.round(chart.plotHeight) + captionSpace
+        Layout.minimumHeight: 2 * (maximum.implicitHeight + Kirigami.Units.smallSpacing) + captionSpace
         border.color: graph.activeFocus && chart.sampleCount > 0
             ? Kirigami.Theme.focusColor : Qt.alpha(Kirigami.Theme.textColor, 0.12)
 
@@ -118,7 +118,8 @@ ColumnLayout {
         LayoutMirroring.childrenInherit: true
 
         readonly property real inset: Kirigami.Units.smallSpacing * 2
-        readonly property real verticalInset: Math.ceil(maximum.implicitHeight / 2) + 1
+        readonly property real captionSpace: caption.visible ? caption.implicitHeight + Kirigami.Units.smallSpacing : 0
+        readonly property real verticalInset: Math.ceil(maximum.implicitHeight / 2) + Kirigami.Units.smallSpacing
         readonly property real labelWidth: Math.max(maximum.implicitWidth, midpoint.implicitWidth, baseline.implicitWidth)
         readonly property color axisColor: Qt.alpha(Kirigami.Theme.textColor, 0.18)
         readonly property int axisUnit: chart.displayUnit(graph.maxValue)
@@ -134,7 +135,7 @@ ColumnLayout {
                 leftMargin: frame.labelWidth + frame.inset * 2
                 rightMargin: frame.inset
                 topMargin: frame.verticalInset
-                bottomMargin: frame.verticalInset
+                bottomMargin: frame.verticalInset + frame.captionSpace
             }
             dl: chart.plotRates(chart.downloadRates)
             ul: chart.plotRates(chart.uploadRates)
@@ -196,14 +197,18 @@ ColumnLayout {
 
             SampleMarker {
                 rate: chart.uploadRates[graph.selectedIndex]
-                color: chart.ulColor
-                width: 9
+                color: "transparent"
+                border.color: chart.ulColor
+                border.width: 2
+                width: 10
+                radius: width / 2
             }
 
             SampleMarker {
                 rate: chart.downloadRates[graph.selectedIndex]
                 color: chart.dlColor
-                width: 7
+                border.color: frame.color
+                width: 6
                 radius: width / 2
             }
         }
@@ -239,60 +244,64 @@ ColumnLayout {
             anchors.verticalCenter: graph.bottom
             text: i18nc("Zero on the network rate chart", "0")
         }
-    }
 
-    Item {
-        Layout.fillWidth: true
-        implicitHeight: oldest.implicitHeight
-        visible: chart.sampleCount > 0
-        LayoutMirroring.enabled: false
-        LayoutMirroring.childrenInherit: true
-
-        RowLayout {
+        Item {
+            id: caption
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: frame.labelWidth + frame.inset * 2
-            anchors.rightMargin: frame.inset
-            layoutDirection: Qt.LeftToRight
-            visible: !graph.inspecting
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Kirigami.Units.smallSpacing
+            implicitHeight: oldest.implicitHeight
+            visible: chart.sampleCount > 0
+            LayoutMirroring.enabled: false
+            LayoutMirroring.childrenInherit: true
+
+            RowLayout {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: frame.labelWidth + frame.inset * 2
+                anchors.rightMargin: frame.inset
+                layoutDirection: Qt.LeftToRight
+                visible: !graph.inspecting
+
+                ChartLabel {
+                    id: oldest
+                    text: chart.hasWindow ? chart.clockLabel(chart.sampleStart)
+                        : i18nc("Oldest sample on the network rate chart", "Oldest")
+                    font.features: { "tnum": 1 }
+                }
+                Item { Layout.fillWidth: true }
+                ChartLabel {
+                    text: chart.hasWindow ? chart.clockLabel(chart.sampleEnd)
+                        : i18nc("Latest sample on the network rate chart", "Latest")
+                    font.features: { "tnum": 1 }
+                }
+            }
 
             ChartLabel {
-                id: oldest
-                text: chart.hasWindow ? chart.clockLabel(chart.sampleStart)
-                    : i18nc("Oldest sample on the network rate chart", "Oldest")
+                id: readout
+                anchors.fill: parent
+                anchors.leftMargin: frame.inset
+                anchors.rightMargin: frame.inset
+                visible: graph.inspecting
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 font.features: { "tnum": 1 }
-            }
-            Item { Layout.fillWidth: true }
-            ChartLabel {
-                text: chart.hasWindow ? chart.clockLabel(chart.sampleEnd)
-                    : i18nc("Latest sample on the network rate chart", "Latest")
-                font.features: { "tnum": 1 }
-            }
-        }
+                Accessible.ignored: true
 
-        ChartLabel {
-            id: readout
-            anchors.fill: parent
-            anchors.leftMargin: frame.inset
-            anchors.rightMargin: frame.inset
-            visible: graph.inspecting
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            font.features: { "tnum": 1 }
-            Accessible.ignored: true
+                readonly property string time: chart.sampleTimeLabel(graph.selectedIndex)
+                readonly property string download: chart.sampleRateLabel(chart.downloadRates, graph.selectedIndex)
+                readonly property string upload: chart.sampleRateLabel(chart.uploadRates, graph.selectedIndex)
+                readonly property string fullText: i18n("%1 · Download %2 · Upload %3", time, download, upload)
+                text: fullMetrics.advanceWidth <= width ? fullText
+                    : i18nc("Chart sample time and rates, with arrows for download and upload", "%1 · ↓ %2 · ↑ %3",
+                        time, download, upload)
 
-            readonly property string time: chart.sampleTimeLabel(graph.selectedIndex)
-            readonly property string download: chart.sampleRateLabel(chart.downloadRates, graph.selectedIndex)
-            readonly property string upload: chart.sampleRateLabel(chart.uploadRates, graph.selectedIndex)
-            readonly property string fullText: i18n("%1 · Download %2 · Upload %3", time, download, upload)
-            text: fullMetrics.advanceWidth <= width ? fullText
-                : i18nc("Chart sample time and rates, with arrows for download and upload", "%1 · ↓ %2 · ↑ %3",
-                    time, download, upload)
-
-            TextMetrics {
-                id: fullMetrics
-                font: readout.font
-                text: readout.fullText
+                TextMetrics {
+                    id: fullMetrics
+                    font: readout.font
+                    text: readout.fullText
+                }
             }
         }
     }

@@ -160,8 +160,8 @@ PlasmaComponents3.ScrollView {
             Layout.rightMargin: page.gutter
             spacing: Kirigami.Units.largeSpacing
             PlasmaComponents3.Label { Layout.fillWidth: true; text: page.period; font: Kirigami.Theme.smallFont; opacity: 0.75; elide: Text.ElideRight }
-            PlasmaComponents3.Label { font.features: { "tnum": 1 }; textFormat: Text.StyledText; text: "<font color=\"" + page.backend.dlColor + "\"><b>↓</b></font> " + Fmt.bytes(page.sumRx, page.units) }
-            PlasmaComponents3.Label { font.features: { "tnum": 1 }; textFormat: Text.StyledText; text: "<font color=\"" + page.backend.ulColor + "\"><b>↑</b></font> " + Fmt.bytes(page.sumTx, page.units) }
+            HistoryKey { swatchColor: page.backend.dlColor; text: i18n("Received %1", Fmt.bytes(page.sumRx, page.units)) }
+            HistoryKey { swatchColor: page.backend.ulColor; text: i18n("Sent %1", Fmt.bytes(page.sumTx, page.units)) }
         }
 
         BarChart {
@@ -266,6 +266,19 @@ PlasmaComponents3.ScrollView {
             icon.name: "configure"
             text: i18n("Configure History…")
             onClicked: page.configure()
+        }
+    }
+
+    component HistoryKey: RowLayout {
+        id: key
+        required property color swatchColor
+        property alias text: label.text
+        spacing: Kirigami.Units.smallSpacing
+        Swatch { color: key.swatchColor }
+        PlasmaComponents3.Label {
+            id: label
+            font.pointSize: Kirigami.Theme.smallFont.pointSize
+            font.features: { "tnum": 1 }
         }
     }
 

@@ -69,11 +69,11 @@ ColumnLayout {
                 PlasmaComponents3.Label {
                     required property real modelData
                     width: axis.width
-                    y: Math.round(axis.height * (1 - modelData / chart.maxValue)) - height / 2
+                    y: Math.round(axis.height * (1 - modelData / chart.maxValue)) - (modelData === 0 ? height * 0.75 : height / 2)
                     horizontalAlignment: Text.AlignRight
                     text: modelData === 0 ? (0).toLocaleString(Qt.locale(), "f", 0) : chart.tickText(modelData)
                     font: Kirigami.Theme.smallFont
-                    opacity: 0.7
+                    opacity: 0.85
                 }
             }
         }

@@ -249,7 +249,7 @@ ColumnLayout {
                         PlasmaComponents3.Button {
                             visible: !!card.c.app
                             width: Math.min(implicitWidth, actions.width)
-                            icon.name: mirrored ? "go-previous" : "go-next"
+                            icon.name: "view-list-details"
                             text: i18n("Show %1", card.c.appName || "")
                             onClicked: page.openApp(card.c.app)
                         }
