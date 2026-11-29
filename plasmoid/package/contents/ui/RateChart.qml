@@ -262,7 +262,9 @@ ColumnLayout {
                 anchors.leftMargin: frame.labelWidth + frame.inset * 2
                 anchors.rightMargin: frame.inset
                 layoutDirection: Qt.LeftToRight
-                visible: !graph.inspecting
+                // Keep the time range in view whenever it clears the centered sample readout.
+                visible: !graph.inspecting || (readout.textLeft >= x + oldest.implicitWidth + spacing
+                    && readout.textRight <= x + width - latest.implicitWidth - spacing)
 
                 ChartLabel {
                     id: oldest
@@ -272,6 +274,7 @@ ColumnLayout {
                 }
                 Item { Layout.fillWidth: true }
                 ChartLabel {
+                    id: latest
                     text: chart.hasWindow ? chart.clockLabel(chart.sampleEnd)
                         : i18nc("Latest sample on the network rate chart", "Latest")
                     font.features: { "tnum": 1 }
@@ -289,6 +292,8 @@ ColumnLayout {
                 font.features: { "tnum": 1 }
                 Accessible.ignored: true
 
+                readonly property real textLeft: x + (width - implicitWidth) / 2
+                readonly property real textRight: textLeft + implicitWidth
                 readonly property string time: chart.sampleTimeLabel(graph.selectedIndex)
                 readonly property string download: chart.sampleRateLabel(chart.downloadRates, graph.selectedIndex)
                 readonly property string upload: chart.sampleRateLabel(chart.uploadRates, graph.selectedIndex)
