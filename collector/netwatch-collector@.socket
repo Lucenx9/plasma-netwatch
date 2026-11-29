@@ -1,0 +1,12 @@
+[Unit]
+Description=NetWatch IP accounting for user %i
+
+[Socket]
+ListenStream=/run/netwatch-collector/%i.sock
+SocketUser=%i
+SocketMode=0600
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

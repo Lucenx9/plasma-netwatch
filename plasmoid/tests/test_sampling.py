@@ -1,0 +1,519 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+import importlib.util
+from contextlib import closing
+import json
+import os
+import sys
+from pathlib import Path
+import sqlite3
+import socket
+import struct
+import threading
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "package" / "contents" / "code" / "netwatchd.py"
+sys.path.insert(0, os.path.dirname(SCRIPT))
+spec = importlib.util.spec_from_file_location("netwatchd_sampling", SCRIPT)
+nw = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(nw)
+
+
+def timestamp(year, month, day, hour=0, minute=0, second=0):
+    return int(time.mktime((year, month, day, hour, minute, second, 0, 0, -1)))
+
+
+class SamplingTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        paths = {name: str(self.root / filename) for name, filename in {
+            "DB": "history.sqlite", "LIVE": "live.json", "HISTORY": "history.json",
+            "CONFIG": "config.json", "HEARTBEAT": "heartbeat", "LOG": "daemon.log",
+        }.items()}
+        self.enterContext(patch.multiple(nw, RUN=str(self.root), **paths))
+        self.now = timestamp(2026, 11, 29, 12)
+        self.ifaces = {}
+        self.sockets = []
+        self.owner = {42: 7, 43: 7}
+        self.enterContext(patch.object(nw.time, "time", side_effect=lambda: self.now))
+        self.enterContext(patch.object(nw.time, "monotonic", side_effect=lambda: self.now))
+        self.enterContext(patch.object(nw, "read_ifaces", side_effect=lambda: self.ifaces))
+        self.enterContext(patch.object(nw, "default_route_iface", return_value=None))
+        self.enterContext(patch.object(nw, "Resolver"))
+        self.enterContext(patch.object(nw.DesktopIndex, "refresh"))
+        self.enterContext(patch.object(nw.ProcInfo, "get", side_effect=lambda pid: {
+            "pid": pid, "started": 0, "exe": "/usr/bin/test-app", "comm": "test-app",
+            "cmd": "", "cgroup": "", "uid": os.getuid(),
+        }))
+        self.scan_owners = self.enterContext(patch.object(
+            nw, "scan_socket_owners", side_effect=lambda wanted, _: {
+                ino: self.owner[ino] for ino in wanted if ino in self.owner
+            },
+        ))
+        self.netlink = self.enterContext(patch.object(nw, "netlink_sockets", side_effect=lambda: self.sockets))
+        self.cfg = dict(nw.DEFAULT_CONFIG, resolveNames=False)
+
+    def use_timezone(self, name):
+        self.addCleanup(time.tzset)
+        self.enterContext(patch.dict(os.environ, {"TZ": name}))
+        time.tzset()
+
+    def write_config(self, **changes):
+        self.cfg.update(changes)
+        Path(nw.CONFIG).write_text(json.dumps(self.cfg))
+        os.utime(nw.CONFIG, (self.now, self.now))
+
+    def daemon(self, **changes):
+        self.write_config(**changes)
+        daemon = nw.Daemon()
+        daemon.collector.endpoint = str(self.root / "collector.sock")
+        self.addCleanup(daemon.collector.close)
+        self.addCleanup(daemon.hist.db.close)
+        return daemon
+
+    def reload(self, daemon, **changes):
+        self.write_config(**changes)
+        Path(nw.HEARTBEAT).touch()
+        os.utime(nw.HEARTBEAT, (self.now, self.now))
+        with patch.object(daemon.stop, "wait", side_effect=lambda _: daemon.stop.set()):
+            daemon.run()
+        daemon.stop.clear()
+
+    def sock(self, rx, ip="8.8.8.8", inode=42):
+        return nw.Sock("tcp", nw.socket.AF_INET, 1, "192.168.2.1", 1234 + inode,
+                       ip, 443, os.getuid(), inode, rx, 0 if rx is not None else None)
+
+    def live(self):
+        return json.loads(Path(nw.LIVE).read_text())
+
+    def history(self):
+        return json.loads(Path(nw.HISTORY).read_text())
+
+    def scope_fixture(self, daemon, samples):
+        # A real Unix peer sends disjoint kernel accounting windows on request.
+        root = self.root / "cgroups"
+        app = root / "app-flatpak-org.example.Player-123.scope"
+        app.mkdir(parents=True)
+        cg = app.stat().st_ino
+        daemon.collector.root = str(root)
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(daemon.collector.endpoint)
+        server.listen()
+        self.addCleanup(server.close)
+
+        def serve():
+            with server.accept()[0] as client:
+                for rows in samples:
+                    if client.recv(1) != b"S":
+                        return
+                    if rows is None:
+                        return
+                    if rows == "overflow":
+                        client.sendall(struct.pack("<4sI", b"NWL1", 0))
+                        continue
+                    wire = bytearray(struct.pack("<4sI", b"NWD1", len(rows)))
+                    for peer, rx, tx in rows:
+                        family = 6 if ":" in peer else 4
+                        addr = socket.inet_pton(socket.AF_INET6 if family == 6 else socket.AF_INET, peer)
+                        wire.extend(struct.pack("<QI16sQQ", cg, family, addr, rx, tx))
+                    client.sendall(wire)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        return cg
+
+    def test_scope_bytes_without_open_socket_and_history_privacy(self):
+        daemon = self.daemon()
+        self.scope_fixture(daemon, [
+            [("8.8.8.8", 1000, 500)],
+            [("8.8.8.8", 300, 100), ("::1", 900, 900)],
+        ])
+        self.ifaces = {"eth0": (0, 0)}
+        daemon.tick()
+        self.assertEqual(self.live()["apps"], [])
+        self.now += 1
+        self.ifaces = {"eth0": (300, 100)}
+        daemon.tick()
+        live = self.live()
+        app = next(a for a in live["apps"] if a["id"] == "app:org.example.Player")
+        self.assertEqual((live["appCollector"], live["connections"]), ("cgroup", []))
+        self.assertEqual((app["dl"], app["ul"], app["conns"], app["procs"]), (300, 100, 0, 0))
+        self.assertEqual(app["domains"], [["8.8.8.8", 400]])
+        daemon.flush()
+        self.assertEqual(daemon.hist.app_today(daemon.day)[app["id"]], (300, 100))
+        self.assertFalse(daemon.hist.hosts_today(daemon.day))
+
+    def test_scope_filters_overflow_and_idle_intervals(self):
+        daemon = self.daemon(includeLan=False, includeLoopback=True, perAppHistory=False)
+        self.scope_fixture(daemon, [
+            [], [("10.0.0.3", 1000, 0), ("127.0.0.1", 200, 30)], [],
+            "overflow", [("::1", 999, 999)], [("::1", 32, 64)],
+        ])
+        daemon.tick()
+        self.now += 1
+        daemon.tick()
+        first = self.live()["apps"][0]
+        self.assertEqual((first["todayRx"], first["todayTx"]), (200, 30))
+        self.assertEqual(first["domains"], [["127.0.0.1", 230]])
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["apps"], [])
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["appCollector"], "socket")
+        self.assertIn("handoff", self.live()["limitedReasons"])
+        self.now += 1
+        daemon.tick()
+        live = self.live()
+        self.assertEqual(live["appCollector"], "cgroup")
+        self.assertEqual(live["apps"][0]["hist"]["dl"], [200, 0, 32])
+        self.assertEqual((live["apps"][0]["todayRx"], live["apps"][0]["todayTx"]), (232, 94))
+        daemon.flush()
+        self.assertEqual(daemon.hist.app_today(daemon.day), {})
+
+    def test_scope_accounting_and_tcp_fallback_do_not_replay_bytes(self):
+        daemon = self.daemon(storeDomains=True)
+        cg = self.scope_fixture(daemon, [[], [("8.8.8.8", 300, 60)], None])
+        self.enterContext(patch.object(nw, "identify", return_value=("app:org.example.Player", {
+            "name": "Player", "desktopId": "org.example.Player", "flatpak": True,
+            "icon": "org.example.Player", "unknown": False})))
+        def tick(rx):
+            self.sockets = [self.sock(rx)._replace(cgroup=cg)]
+            daemon.tick()
+            self.now += 1
+            return self.live()["apps"][0]
+        tick(0)
+        packet_sample = tick(250)
+        self.assertEqual((packet_sample["dl"], packet_sample["todayRx"]), (300, 300))
+        self.assertEqual(self.live()["connections"][0]["dl"], 250)
+        self.assertEqual(tick(350)["todayRx"], 400)
+        self.assertEqual(self.live()["appCollector"], "socket")
+        self.assertEqual(tick(370)["todayRx"], 420)
+        daemon.flush()
+        self.assertEqual(daemon.hist.hosts_today(daemon.day)["app:org.example.Player"]["8.8.8.8"], 480)
+
+    def test_rate_history_uses_measured_intervals_and_no_startup_padding(self):
+        daemon = self.daemon()
+        self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))
+        self.ifaces = {"eth0": (100, 200)}
+        self.sockets = [self.sock(100)]
+        started = self.now
+        daemon.tick()
+        empty = {"dl": [], "ul": [], "sampleStart": None, "sampleEnd": None}
+        self.assertEqual(self.live()["hist"], empty)
+        self.assertEqual(self.live()["apps"][0]["hist"], empty)
+
+        self.now += 1.75
+        self.ifaces = {"eth0": (380, 235)}
+        self.sockets = [self.sock(275)]
+        daemon.tick()
+        self.now += 3.125
+        self.ifaces = {"eth0": (380, 298)}
+        self.sockets = [self.sock(275)]
+        self.reload(daemon, interval=5)
+
+        live = self.live()
+        self.assertEqual(live["hist"], {
+            "dl": [160, 0], "ul": [20, 20], "sampleStart": started, "sampleEnd": self.now,
+            "sampleOffsets": [-3125, 0],
+        })
+        app = next(app for app in live["apps"] if not app.get("unattributed"))
+        self.assertEqual(app["hist"], {
+            "dl": [100, 0], "ul": [0, 0], "sampleStart": started, "sampleEnd": self.now,
+            "sampleOffsets": [-3125, 0],
+        })
+
+    def test_rate_history_start_moves_when_old_sample_expires(self):
+        daemon = self.daemon(attribution="totals")
+        started = self.now
+        daemon.tick()
+        self.now += 3
+        daemon.tick()
+        for _ in range(60):
+            self.now += 1
+            daemon.tick()
+
+        self.assertEqual(self.live()["hist"], {
+            "dl": [0] * 60, "ul": [0] * 60, "sampleStart": started + 3, "sampleEnd": self.now,
+            "sampleOffsets": list(range(-59000, 1, 1000)),
+        })
+
+    def test_coverage_is_unknown_when_excluded_interfaces_carry_traffic(self):
+        daemon = self.daemon(excludedInterfaces=["usb0"])
+        self.ifaces = {"eth0": (0, 0), "usb0": (0, 0)}
+        self.sockets = [self.sock(0)]
+        with patch.object(nw, "iface_kind", return_value="ethernet"):
+            daemon.tick()
+            self.now += 1
+            self.ifaces = {"eth0": (300000, 0), "usb0": (500000, 0)}
+            self.sockets = [self.sock(500000)]
+            daemon.tick()
+        live = self.live()
+        self.assertEqual(live["dl"], 300000)
+        self.assertIsNone(live["coverage"])
+        self.assertTrue(live["limited"])
+        self.assertIn("interfaces", live["limitedReasons"])
+
+    def test_attribution_resume_baselines_sockets_and_forgets_old_connections(self):
+        daemon = self.daemon()
+        self.sockets = [self.sock(100), self.sock(150, inode=43)]
+        daemon.tick()
+
+        self.now += 1
+        self.sockets = [self.sock(250)]
+        self.reload(daemon, attribution="totals")
+        self.assertEqual(self.live()["connections"], [])
+
+        self.now += 1
+        self.sockets = [self.sock(1000), self.sock(900, inode=99)]
+        self.reload(daemon, attribution="app")
+        conns = self.live()["connections"]
+        self.assertEqual({conn["id"] for conn in conns}, {"tcp-42", "tcp-99"})
+        self.assertTrue(all(conn["dl"] == 0 and "closedAt" not in conn for conn in conns))
+
+        self.now += 1
+        self.sockets = [self.sock(1011)]
+        daemon.tick()
+        self.assertEqual(self.live()["apps"][0]["todayRx"], 11)
+
+    def test_socket_filters_hide_without_closing_and_baseline_when_reenabled(self):
+        daemon = self.daemon()
+        lan = "192.168.2.2"
+        self.sockets = [self.sock(100), self.sock(200, lan, 43)]
+        daemon.tick()
+
+        self.now += 1
+        self.sockets = [self.sock(105), self.sock(500, lan, 43)]
+        self.reload(daemon, includeLan=False)
+        conns = self.live()["connections"]
+        self.assertEqual([(conn["id"], conn["dl"]) for conn in conns], [("tcp-42", 5)])
+
+        self.now += 1
+        self.sockets = [self.sock(110), self.sock(600, lan, 43)]
+        self.reload(daemon, includeLan=True)
+        conns = self.live()["connections"]
+        self.assertEqual([(conn["id"], conn["dl"]) for conn in conns], [("tcp-42", 5), ("tcp-43", 0)])
+        self.assertTrue(all("closedAt" not in conn for conn in conns))
+
+    def test_reappearing_socket_has_one_connection_entry(self):
+        daemon = self.daemon()
+        self.sockets = [self.sock(10)]
+        daemon.tick()
+
+        self.now += 1
+        self.sockets = []
+        daemon.tick()
+        self.assertIn("closedAt", self.live()["connections"][0])
+
+        self.now += 1
+        self.sockets = [self.sock(40)]
+        daemon.tick()
+        conns = self.live()["connections"]
+        self.assertEqual([(conn["id"], conn["dl"]) for conn in conns], [("tcp-42", 0)])
+        self.assertNotIn("closedAt", conns[0])
+
+    def test_disconnected_interface_keeps_its_kind_and_totals_after_restart(self):
+        daemon = self.daemon(attribution="totals", limitEnabled=True)
+        self.ifaces = {"test-ethernet": (100, 200), "test-virtual": (100, 200)}
+        with patch.object(nw, "iface_kind", side_effect=lambda name: name.removeprefix("test-")):
+            daemon.tick()
+            self.now += 1
+            self.ifaces = {"test-ethernet": (110, 220), "test-virtual": (150, 250)}
+            daemon.tick()
+        daemon.flush()
+        self.now += 1
+        self.ifaces = {}
+        restarted = self.daemon()
+        restarted.tick()
+
+        self.assertEqual(self.live()["todayRx"], 10)
+        self.assertEqual(self.live()["todayTx"], 20)
+        self.assertEqual(self.history()["interfaces"], [{"name": "test-ethernet", "kind": "ethernet"}])
+        self.assertEqual(self.history()["limit"]["used"], 30)
+
+    def test_legacy_unclassified_disconnected_interface_keeps_its_bytes(self):
+        with closing(sqlite3.connect(nw.DB)) as legacy, legacy:
+            legacy.execute("CREATE TABLE traffic(res INTEGER, bucket INTEGER, iface TEXT, rx INTEGER, tx INTEGER, "
+                           "PRIMARY KEY(res, bucket, iface))")
+            legacy.execute("INSERT INTO traffic VALUES(60, ?, 'test-detached', 20, 40)", (self.now,))
+        daemon = self.daemon(attribution="totals", limitEnabled=True)
+        daemon.tick()
+
+        self.assertEqual(self.history()["limit"]["used"], 60)
+        self.assertEqual(self.live()["todayRx"], 20)
+        self.now += 1
+        self.reload(daemon, excludedInterfaces=["test-detached"])
+        self.assertEqual(self.history()["limit"]["used"], 0)
+
+    def test_disabling_host_history_purges_saved_and_pending_hosts(self):
+        day = time.strftime("%Y-%m-%d", time.localtime(self.now))
+        hist = nw.History(nw.DB)
+        with closing(hist.db), hist.db:
+            hist.add_hosts(day, {("exe:/usr/bin/test-app:test-app", "saved.example"): (30, 0)})
+        daemon = self.daemon(storeDomains=True)
+        self.sockets = [self.sock(100)]
+        daemon.tick()
+        self.now += 1
+        self.sockets = [self.sock(120)]
+        daemon.tick()
+        self.assertEqual(self.live()["apps"][0]["domains"], [["saved.example", 30], ["8.8.8.8", 20]])
+
+        self.now += 1
+        self.reload(daemon, storeDomains=False)
+        self.assertEqual(list(daemon.hist.db.execute("SELECT * FROM host_day")), [])
+        self.assertEqual(self.live()["apps"][0]["domains"], [])
+        self.assertEqual(self.live()["apps"][0]["todayRx"], 20)
+
+    def test_startup_with_host_history_disabled_removes_previous_rows(self):
+        hist = nw.History(nw.DB)
+        day = time.strftime("%Y-%m-%d", time.localtime(self.now))
+        hist.add_hosts(day, {("exe:/usr/bin/test-app", "saved.example"): (30, 0)})
+        hist.commit()
+        hist.db.close()
+        daemon = self.daemon(storeDomains=False)
+        self.assertEqual(list(daemon.hist.db.execute("SELECT * FROM host_day")), [])
+
+    def test_boundary_samples_share_minute_and_day_of_measurement(self):
+        self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))
+        self.now = timestamp(2026, 11, 29, 23, 58, 58)
+        first_minute = self.now + 2
+        daemon = self.daemon(storeDomains=True)
+        self.ifaces = {"test-ethernet": (100, 0)}
+        self.sockets = [self.sock(100)]
+        daemon.tick()
+
+        self.now += 2
+        self.ifaces = {"test-ethernet": (120, 0)}
+        self.sockets = [self.sock(120)]
+        daemon.tick()
+        self.now += 59
+        daemon.tick()
+        self.now += 1
+        self.ifaces = {"test-ethernet": (150, 0)}
+        self.sockets = [self.sock(150)]
+        daemon.tick()
+        self.assertEqual(self.history()["data"]["all"]["totals"]["today"]["rx"], 30)
+        daemon.flush()
+
+        self.assertEqual(sorted(daemon.hist.rows(first_minute - 60, self.now + 60)), [
+            (first_minute, "test-ethernet", 20, 0), (self.now, "test-ethernet", 30, 0),
+        ])
+        self.assertEqual(list(daemon.hist.db.execute("SELECT day, SUM(rx) FROM app_day GROUP BY day")),
+                         [("2026-11-29", 20), ("2026-11-30", 30)])
+        self.assertEqual(list(daemon.hist.db.execute("SELECT day, SUM(rx) FROM host_day GROUP BY day")),
+                         [("2026-11-29", 20), ("2026-11-30", 30)])
+
+    def test_dst_day_chart_uses_real_elapsed_hours(self):
+        self.use_timezone("Europe/Rome")
+        for month, day, hours in ((3, 29, 23), (10, 25, 25)):
+            with self.subTest(month=month):
+                self.now = timestamp(2026, month, day, 12)
+                daemon = self.daemon(attribution="totals")
+                start = timestamp(2026, month, day)
+                end = timestamp(2026, month, day + 1)
+                for hour in range(start, end, 3600):
+                    daemon.hist.add_traffic(hour, {"test-detached": (1, 0)})
+                daemon.hist.commit()
+                daemon.write_history(self.now)
+                chart = self.history()["data"]["all"]["day"]
+                self.assertEqual((chart["start"], chart["end"]), (start, end))
+                self.assertEqual([bar["t"] for bar in chart["bars"]], list(range(start, end, 3600)))
+                self.assertEqual([bar["rx"] for bar in chart["bars"]], [1] * hours)
+
+    def test_hourly_rollup_keeps_local_midnight_boundary(self):
+        self.use_timezone("Asia/Kolkata")
+        self.now = timestamp(2026, 11, 29, 12)
+        midnight = timestamp(2026, 11, 25)
+        daemon = self.daemon(attribution="totals")
+        daemon.hist.add_traffic(midnight - 60, {"test-ethernet": (11, 0)})
+        daemon.hist.add_traffic(midnight, {"test-ethernet": (21, 0)})
+        daemon.hist.rollup(daemon.cfg)
+
+        self.assertEqual(daemon.hist.rows(midnight, midnight + 3600), [(midnight, "test-ethernet", 21, 0)])
+        self.assertEqual(daemon.hist.rows(midnight - 3600, midnight),
+                         [(midnight - 3600, "test-ethernet", 11, 0)])
+
+    def test_negative_owner_cache_expires(self):
+        daemon = self.daemon()
+        self.owner.clear()
+        self.sockets = [self.sock(100)]
+        daemon.tick()
+        self.assertIsNone(self.live()["connections"][0]["app"])
+
+        self.owner[42] = 7
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.scan_owners.call_count, 1)
+        self.now += 31
+        daemon.tick()
+        self.assertIsNotNone(self.live()["connections"][0]["app"])
+
+    def test_vpn_tunnel_is_not_counted_on_top_of_its_uplink(self):
+        kinds = {"eth0": "ethernet", "tun0": "vpn"}
+        self.enterContext(patch.object(nw, "iface_kind", side_effect=lambda name: kinds.get(name, "virtual")))
+        daemon = self.daemon()
+        self.ifaces = {"eth0": (0, 0), "tun0": (0, 0)}
+        daemon.tick()
+        # one download through a full-tunnel VPN shows up on both devices
+        self.ifaces = {"eth0": (1000, 0), "tun0": (1000, 0)}
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["dl"], 1000)
+
+        self.reload(daemon, countVirtual=True)
+        self.ifaces = {"eth0": (2000, 0), "tun0": (2000, 0)}
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["dl"], 2000)
+
+    def test_socket_owner_is_looked_up_again_after_it_exits(self):
+        daemon = self.daemon()
+        self.sockets = [self.sock(100)]
+        daemon.tick()
+        self.assertEqual(self.live()["connections"][0]["pid"], 7)
+
+        # pid 7 handed the socket to pid 8 and exited
+        self.owner[42] = 8
+        real_exists = os.path.exists
+        self.enterContext(patch.object(nw.os.path, "exists",
+                                       side_effect=lambda p: False if p == "/proc/7" else real_exists(p)))
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["connections"][0]["pid"], 8)
+
+    def test_netlink_recovery_baselines_counters_before_resuming(self):
+        daemon = self.daemon()
+        self.netlink.side_effect = [
+            [self.sock(100)], [self.sock(120)], OSError("transient"), [self.sock(500)], [self.sock(510)],
+        ]
+        with patch.object(nw, "proc_sockets", return_value=[self.sock(None)]):
+            daemon.tick()
+            started = self.now
+            self.now += 1
+            daemon.tick()
+            self.assertEqual(self.live()["apps"][0]["hist"]["sampleOffsets"], [0])
+
+            self.now += 1
+            daemon.tick()
+            self.assertIn("nocounters", self.live()["limitedReasons"])
+            self.now += 1
+            daemon.tick()
+            self.assertEqual(self.netlink.call_count, 3)
+
+            self.now += 31
+            daemon.tick()
+            self.assertNotIn("nocounters", self.live()["limitedReasons"])
+            self.assertEqual(self.live()["connections"][0]["dl"], 0)
+            self.assertEqual(self.live()["apps"][0]["hist"]["dl"], [20])
+
+            self.now += 1
+            daemon.tick()
+            self.assertEqual(self.live()["connections"][0]["dl"], 10)
+            self.assertEqual(self.live()["apps"][0]["todayRx"], 30)
+            self.assertEqual(self.live()["apps"][0]["hist"], {
+                "dl": [20, 10], "ul": [0, 0], "sampleStart": started, "sampleEnd": self.now,
+                "sampleOffsets": [-34000, 0],
+            })
