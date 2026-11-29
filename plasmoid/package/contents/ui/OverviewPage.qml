@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Overview: current rates, 60 s graph, top applications.
+// Overview: current rates, recent-traffic graph, top applications.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -19,6 +19,7 @@ PlasmaComponents3.ScrollView {
     readonly property real topMax: Fmt.maxOf(topApps.map(a => a.dl + a.ul), 1)
 
     contentWidth: availableWidth
+    PlasmaComponents3.ScrollBar.horizontal.policy: PlasmaComponents3.ScrollBar.AlwaysOff
 
     ColumnLayout {
         width: page.availableWidth
@@ -32,31 +33,35 @@ PlasmaComponents3.ScrollView {
             columnSpacing: Kirigami.Units.largeSpacing
 
             Repeater {
-                model: [
-                    { label: i18n("Download"), color: page.backend.dlColor, value: page.backend.dl,
-                      peak: Fmt.maxOf(page.backend.dlHist, 0), today: page.backend.live ? page.backend.live.todayRx : 0 },
-                    { label: i18n("Upload"), color: page.backend.ulColor, value: page.backend.ul,
-                      peak: Fmt.maxOf(page.backend.ulHist, 0), today: page.backend.live ? page.backend.live.todayTx : 0 }
-                ]
+                model: 2
                 ColumnLayout {
-                    required property var modelData
+                    id: metric
+                    required property int index
+                    readonly property bool download: index === 0
+                    readonly property real peak: Fmt.maxOf(download ? page.backend.dlHist : page.backend.ulHist, 0)
+                    readonly property real today: page.backend.live
+                        ? (download ? page.backend.live.todayRx : page.backend.live.todayTx) : 0
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     spacing: 0
                     RowLayout {
                         spacing: Kirigami.Units.smallSpacing
-                        Swatch { color: modelData.color }
-                        PlasmaComponents3.Label { text: modelData.label; font: Kirigami.Theme.smallFont; opacity: 0.75 }
+                        Swatch { color: metric.download ? page.backend.dlColor : page.backend.ulColor }
+                        PlasmaComponents3.Label { text: metric.download ? i18n("Download") : i18n("Upload"); font: Kirigami.Theme.smallFont; opacity: 0.75 }
                     }
                     PlasmaComponents3.Label {
-                        text: Fmt.rate(modelData.value, page.units)
+                        Layout.fillWidth: true
+                        text: Fmt.rate(metric.download ? page.backend.dl : page.backend.ul, page.units)
+                        // shrink rather than overflow in a narrow popup
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPointSize: Kirigami.Theme.defaultFont.pointSize
                         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.7
                         font.weight: Font.Light
                         font.features: { "tnum": 1 }
                     }
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true
-                        text: i18n("Peak %1 · Today %2", Fmt.rate(modelData.peak, page.units), Fmt.bytes(modelData.today, page.units))
+                        text: i18n("Peak %1 · Today %2", Fmt.rate(metric.peak, page.units), Fmt.bytes(metric.today, page.units))
                         font: Kirigami.Theme.smallFont
                         opacity: 0.75
                         elide: Text.ElideRight
@@ -80,7 +85,7 @@ PlasmaComponents3.ScrollView {
                 ulColor: page.backend.ulColor
             }
             GraphLabel { anchors.left: parent.left; anchors.top: parent.top; text: Fmt.rate(graph.maxValue, page.units) }
-            GraphLabel { anchors.right: parent.right; anchors.top: parent.top; text: i18n("last 60 s") }
+            GraphLabel { anchors.right: parent.right; anchors.top: parent.top; text: page.backend.graphWindowLabel }
         }
 
         ColumnLayout {
@@ -104,8 +109,11 @@ PlasmaComponents3.ScrollView {
                     id: row
                     required property var modelData
                     Layout.fillWidth: true
+                    activeFocusOnTab: !modelData.unattributed
                     hoverEnabled: !modelData.unattributed
                     onClicked: if (!modelData.unattributed) page.openApp(modelData.id)
+                    text: modelData.name
+                    Accessible.description: i18n("Download %1, upload %2", Fmt.rate(modelData.dl, page.units), Fmt.rate(modelData.ul, page.units))
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.smallSpacing * 2
                         Kirigami.Icon {

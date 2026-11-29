@@ -13,10 +13,10 @@ Kirigami.InlineMessage {
     showCloseButton: false
 
     readonly property var reasons: backend.live && backend.live.limitedReasons ? backend.live.limitedReasons : []
-    readonly property int unattributedPct: backend.live ? Math.round((1 - backend.live.coverage) * 100) : 0
 
     function reasonText() {
         const map = {
+            interfaces: i18n("socket counters include traffic on excluded interfaces"),
             udp: i18n("UDP and QUIC traffic has no per-socket counters"),
             foreign: i18n("processes of other users and system services can't be inspected"),
             nocounters: i18n("the kernel doesn't provide per-socket byte counters"),
@@ -30,7 +30,8 @@ Kirigami.InlineMessage {
     }
 
     text: "<b>" + i18n("Limited monitoring coverage") + "</b><br/>" + reasonText()
-          + i18n("%1% of traffic is shown as unattributed.", unattributedPct)
+          + (backend.live && backend.live.coverage != null
+             ? i18n("%1% of traffic is shown as unattributed.", Math.round((1 - backend.live.coverage) * 100)) : "")
 
     actions: [
         Kirigami.Action {

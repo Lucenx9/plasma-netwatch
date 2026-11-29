@@ -25,8 +25,8 @@ KCM.SimpleKCM {
     property var interfaces: []
     property var db: null
 
-    readonly property string script: Qt.resolvedUrl("../code/netwatchd.py").toString().replace(/^file:\/\//, "")
-    readonly property string runDir: "${XDG_RUNTIME_DIR:-/tmp/netwatch-$(id -u)}/netwatch"
+    readonly property string script: decodeURIComponent(Qt.resolvedUrl("../code/netwatchd.py").toString().replace(/^file:\/\//, ""))
+    readonly property string runDir: '"${XDG_RUNTIME_DIR:-/tmp/netwatch-$(id -u)}/netwatch"'
 
     function setExcluded(name, excluded) {
         const list = (cfg_excludedInterfaces || []).filter(n => n !== name);

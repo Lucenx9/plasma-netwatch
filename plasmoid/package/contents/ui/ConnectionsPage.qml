@@ -30,6 +30,8 @@ ColumnLayout {
     readonly property var active: backend.activeConnections.filter(matches)
     readonly property var closed: backend.closedConnections.filter(matches)
     readonly property var rows: {
+        if (!active.length && (!showClosed || !closed.length))
+            return [];
         const r = [{ isHeader: true, title: i18n("Active"),
                      note: filter ? i18n("%1 of %2", active.length, backend.activeConnections.length)
                                   : i18np("%1 connection", "%1 connections", active.length) }];
@@ -53,7 +55,9 @@ ColumnLayout {
             Layout.fillWidth: true
             placeholderText: i18n("Search domains, IPs, apps…")
             text: page.filter
-            onTextEdited: page.filterEdited(text)
+            // textChanged, not textEdited: the clear button calls clear(),
+            // which emits no textEdited.
+            onTextChanged: if (text !== page.filter) page.filterEdited(text)
         }
         PlasmaComponents3.CheckBox {
             text: i18n("Show closed")
@@ -66,6 +70,7 @@ ColumnLayout {
     PlasmaComponents3.ScrollView {
         Layout.fillWidth: true
         Layout.fillHeight: true
+        PlasmaComponents3.ScrollBar.horizontal.policy: PlasmaComponents3.ScrollBar.AlwaysOff
 
         ListView {
             id: list
@@ -134,13 +139,17 @@ ColumnLayout {
                 spacing: 0
 
                 PlasmaComponents3.ItemDelegate {
+                    id: connectionButton
                     Layout.fillWidth: true
                     onClicked: page.expandedId = card.expanded ? "" : card.c.id
-                    Accessible.description: card.expanded ? i18n("Collapse") : i18n("Expand")
+                    text: card.c.host || Fmt.ipPort(card.c.ip, card.c.port)
+                    Accessible.description: (card.c.appName ? card.c.appName + " · " : "") + card.c.proto
+                                            + (card.closed ? " · " + i18n("closed") : "")
+                                            + " · " + (card.expanded ? i18n("Collapse") : i18n("Expand"))
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.smallSpacing * 2
                         Kirigami.Icon {
-                            source: card.expanded ? "go-down-symbolic" : (Qt.application.layoutDirection === Qt.RightToLeft ? "go-previous-symbolic" : "go-next-symbolic")
+                            source: card.expanded ? "go-down-symbolic" : (connectionButton.mirrored ? "go-previous-symbolic" : "go-next-symbolic")
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                             opacity: 0.7
@@ -228,15 +237,20 @@ ColumnLayout {
                         }
                     }
 
-                    RowLayout {
+                    // wraps, and buttons shrink, instead of overflowing a narrow popup
+                    Flow {
+                        id: actions
+                        Layout.fillWidth: true
                         spacing: Kirigami.Units.smallSpacing
                         PlasmaComponents3.Button {
+                            width: Math.min(implicitWidth, actions.width)
                             icon.name: "edit-copy"
                             text: i18n("Copy Address")
                             onClicked: page.backend.copy(card.c.host ? card.c.host : Fmt.ipPort(card.c.ip, card.c.port))
                         }
                         PlasmaComponents3.Button {
                             visible: !!card.c.app
+                            width: Math.min(implicitWidth, actions.width)
                             readonly property string appIcon: card.c.icon || "application-x-executable"
                             // .desktop files may give an absolute path instead of a theme name
                             icon.name: appIcon.startsWith("/") ? "" : appIcon

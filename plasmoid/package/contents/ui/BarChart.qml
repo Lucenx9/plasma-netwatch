@@ -43,10 +43,14 @@ ColumnLayout {
                 color: "transparent"
                 Canvas {
                     anchors.fill: parent
+                    readonly property color lineColor: Kirigami.Theme.textColor
+                    onLineColorChanged: requestPaint()
+                    onVisibleChanged: if (visible) requestPaint()
+                    onAvailableChanged: requestPaint()
                     onPaint: {
                         const c = getContext("2d");
                         c.reset();
-                        c.strokeStyle = Kirigami.Theme.textColor;
+                        c.strokeStyle = lineColor;
                         c.globalAlpha = 0.12;
                         c.setLineDash([3, 3]);
                         c.beginPath();

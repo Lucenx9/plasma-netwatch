@@ -28,6 +28,10 @@ ColumnLayout {
     readonly property var activeConns: conns.filter(c => !c.closedAt)
     readonly property string units: backend.units
     readonly property var a: app || ({})
+    // Rates from a closed app or a dead daemon are history, not current.
+    function liveRate(v) {
+        return backend.unavailable ? "—" : Fmt.rate(gone ? 0 : v, units);
+    }
 
     spacing: 0
 
@@ -57,6 +61,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         contentWidth: availableWidth
+        PlasmaComponents3.ScrollBar.horizontal.policy: PlasmaComponents3.ScrollBar.AlwaysOff
 
         ColumnLayout {
             width: scroll.availableWidth
@@ -161,15 +166,15 @@ ColumnLayout {
                 Layout.rightMargin: Kirigami.Units.largeSpacing
                 columns: 3
                 columnSpacing: Kirigami.Units.smallSpacing * 2
-                Stat { label: i18n("Download"); value: Fmt.rate(page.a.dl, page.units) }
-                Stat { label: i18n("Upload"); value: Fmt.rate(page.a.ul, page.units) }
+                Stat { label: i18n("Download"); value: page.liveRate(page.a.dl) }
+                Stat { label: i18n("Upload"); value: page.liveRate(page.a.ul) }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     spacing: 0
-                    PlasmaComponents3.Label { text: i18n("Today"); font: Kirigami.Theme.smallFont; opacity: 0.75 }
-                    PlasmaComponents3.Label { text: "↓ " + Fmt.bytes(page.a.todayRx, page.units) }
-                    PlasmaComponents3.Label { text: "↑ " + Fmt.bytes(page.a.todayTx, page.units); font: Kirigami.Theme.smallFont; opacity: 0.75 }
+                    PlasmaComponents3.Label { Layout.fillWidth: true; elide: Text.ElideRight; text: i18n("Today"); font: Kirigami.Theme.smallFont; opacity: 0.75 }
+                    PlasmaComponents3.Label { Layout.fillWidth: true; elide: Text.ElideRight; text: "↓ " + Fmt.bytes(page.a.todayRx, page.units) }
+                    PlasmaComponents3.Label { Layout.fillWidth: true; elide: Text.ElideRight; text: "↑ " + Fmt.bytes(page.a.todayTx, page.units); font: Kirigami.Theme.smallFont; opacity: 0.75 }
                 }
             }
 
@@ -192,7 +197,7 @@ ColumnLayout {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.margins: Kirigami.Units.smallSpacing
-                    text: i18n("last 60 s")
+                    text: page.backend.graphWindowLabel
                     font: Kirigami.Theme.smallFont
                     opacity: 0.75
                 }
@@ -217,6 +222,9 @@ ColumnLayout {
                         required property var modelData
                         Layout.fillWidth: true
                         onClicked: page.showConnections(modelData.host || modelData.ip)
+                        readonly property string rateText: modelData.rx === null ? "—" : page.liveRate(modelData.dl + modelData.ul)
+                        text: modelData.host || Fmt.ipPort(modelData.ip, modelData.port)
+                        Accessible.description: modelData.proto + " · " + modelData.state + " · " + rateText
                         contentItem: RowLayout {
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -236,7 +244,7 @@ ColumnLayout {
                                 }
                             }
                             PlasmaComponents3.Label {
-                                text: crow.modelData.rx === null ? "—" : Fmt.rate(crow.modelData.dl, page.units)
+                                text: crow.rateText
                                 font: Kirigami.Theme.smallFont
                                 opacity: 0.75
                                 color: Kirigami.Theme.textColor
@@ -315,9 +323,13 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredWidth: 1
         spacing: 0
-        PlasmaComponents3.Label { id: l; font: Kirigami.Theme.smallFont; opacity: 0.75 }
+        PlasmaComponents3.Label { id: l; Layout.fillWidth: true; elide: Text.ElideRight; font: Kirigami.Theme.smallFont; opacity: 0.75 }
         PlasmaComponents3.Label {
             id: v
+            Layout.fillWidth: true
+            // shrink rather than overflow when the three columns get narrow
+            fontSizeMode: Text.HorizontalFit
+            minimumPointSize: Kirigami.Theme.smallFont.pointSize
             font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
             font.weight: Font.Light
             font.features: { "tnum": 1 }

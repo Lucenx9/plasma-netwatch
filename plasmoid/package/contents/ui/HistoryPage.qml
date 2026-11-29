@@ -86,44 +86,63 @@ PlasmaComponents3.ScrollView {
             explanation: i18n("Traffic totals are saved once a minute.")
         }
 
-        RowLayout {
+        GridLayout {
+            id: controlsGrid
             visible: !!page.cur
             Layout.fillWidth: true
             Layout.margins: Kirigami.Units.largeSpacing
             Layout.bottomMargin: 0
+            columnSpacing: Kirigami.Units.smallSpacing * 2
+            rowSpacing: Kirigami.Units.smallSpacing
+            readonly property bool narrow: width > 0 && width < (segBox.implicitWidth + ifaceBox.implicitWidth + columnSpacing)
+            columns: narrow ? 1 : 2
 
             // Segmented Day / Week / Month / Year control
-            Rectangle {
-                implicitWidth: seg.implicitWidth + 2
-                implicitHeight: seg.implicitHeight + 2
-                radius: Kirigami.Units.cornerRadius / 2
-                color: "transparent"
-                border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.2)
-                Row {
-                    id: seg
-                    anchors.centerIn: parent
-                    spacing: 0
-                    Repeater {
-                        model: [["day", i18n("Day")], ["week", i18n("Week")], ["month", i18n("Month")], ["year", i18n("Year")]]
-                        PlasmaComponents3.ToolButton {
-                            required property var modelData
-                            text: modelData[1]
-                            checkable: true
-                            checked: page.range === modelData[0]
-                            onClicked: {
-                                page.range = modelData[0];
-                                checked = Qt.binding(() => page.range === modelData[0]);
+            Item {
+                Layout.fillWidth: true
+                implicitWidth: segBox.implicitWidth
+                implicitHeight: segBox.implicitHeight
+
+                Rectangle {
+                    id: segBox
+                    width: controlsGrid.narrow ? parent.width : Math.min(parent.width, implicitWidth)
+                    implicitWidth: seg.implicitWidth + 2
+                    implicitHeight: seg.implicitHeight + 2
+                    radius: Kirigami.Units.cornerRadius / 2
+                    color: "transparent"
+                    border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.2)
+                    RowLayout {
+                        id: seg
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        spacing: 0
+                        Repeater {
+                            model: [["day", i18n("Day")], ["week", i18n("Week")], ["month", i18n("Month")], ["year", i18n("Year")]]
+                            PlasmaComponents3.ToolButton {
+                                required property var modelData
+                                Layout.fillWidth: controlsGrid.narrow
+                                leftPadding: Kirigami.Units.smallSpacing * 1.5
+                                rightPadding: Kirigami.Units.smallSpacing * 1.5
+                                text: modelData[1]
+                                checkable: true
+                                checked: page.range === modelData[0]
+                                onClicked: {
+                                    page.range = modelData[0];
+                                    checked = Qt.binding(() => page.range === modelData[0]);
+                                }
+                                QQC2.ButtonGroup.group: rangeGroup
+                                Accessible.name: i18n("Show %1", text)
                             }
-                            QQC2.ButtonGroup.group: rangeGroup
-                            Accessible.name: i18n("Show %1", text)
                         }
                     }
+                    QQC2.ButtonGroup { id: rangeGroup }
                 }
-                QQC2.ButtonGroup { id: rangeGroup }
             }
-            Item { Layout.fillWidth: true }
             PlasmaComponents3.ComboBox {
                 id: ifaceBox
+                Layout.fillWidth: controlsGrid.narrow
+                Layout.maximumWidth: controlsGrid.width
+                Layout.alignment: controlsGrid.narrow ? Qt.AlignLeft : Qt.AlignRight
                 readonly property var ifaces: page.hist ? page.hist.interfaces : []
                 model: [i18n("All interfaces")].concat(ifaces.map(i => i.name))
                 currentIndex: page.iface === "all" ? 0 : 1 + ifaces.findIndex(i => i.name === page.iface)

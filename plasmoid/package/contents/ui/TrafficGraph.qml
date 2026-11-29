@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Download/upload graph over the last 60 samples.
+// Download/upload graph over the recent samples.
 
 import QtQuick
 import org.kde.kirigami as Kirigami
@@ -43,6 +43,18 @@ Canvas {
     onUlColorChanged: requestPaint()
     onFilledChanged: requestPaint()
     onMaxValueChanged: requestPaint()
+    onShowDownloadChanged: requestPaint()
+    onShowUploadChanged: requestPaint()
+    onDrawGridChanged: requestPaint()
+    onGridLinesChanged: requestPaint()
+    onLineWidthChanged: requestPaint()
+    onFillOpacityChanged: requestPaint()
+    // Paints requested while hidden (e.g. on another page, or nothing new
+    // arriving while paused) must still show up; so must theme changes.
+    onVisibleChanged: if (visible) requestPaint()
+    onAvailableChanged: requestPaint()
+    readonly property color gridColor: Kirigami.Theme.textColor
+    onGridColorChanged: requestPaint()
 
     function _series(ctx, data, color, fill) {
         const n = data.length;
@@ -80,7 +92,7 @@ Canvas {
         ctx.reset();
         if (drawGrid && gridLines > 0) {
             ctx.save();
-            ctx.strokeStyle = Kirigami.Theme.textColor;
+            ctx.strokeStyle = gridColor;
             ctx.globalAlpha = 0.12;
             ctx.lineWidth = 1;
             ctx.setLineDash([3, 3]);

@@ -52,16 +52,23 @@ MouseArea {
     Layout.minimumHeight: vertical ? content.implicitHeight : -1
     Layout.preferredHeight: vertical ? content.implicitHeight : -1
 
-    // Keep the width stable while digits change.
+    // Keep the width stable while digits change: values get the width of
+    // the widest text they can show.
     TextMetrics {
         id: rateMetrics
-        font.pixelSize: twoLineSize
-        text: "↓ " + Fmt.rate(888.8e6, compact.backend.units)
+        font.pixelSize: compact.twoLineSize
+        text: compact.backend.units === "binary" ? "8888 MiB/s"
+              : compact.backend.units === "bits" ? "8888 Mbit/s" : "8888 MB/s"
     }
     TextMetrics {
-        id: shortMetrics
-        font.pixelSize: lineSize
-        text: "↓ 888M"
+        id: shortTwoMetrics
+        font.pixelSize: compact.twoLineSize
+        text: "8888M"
+    }
+    TextMetrics {
+        id: shortLineMetrics
+        font.pixelSize: compact.lineSize
+        text: "8888M"
     }
 
     readonly property real twoLineSize: Math.max(8, Math.min(Kirigami.Theme.smallFont.pixelSize * 1.05, height * 0.33))
@@ -108,13 +115,13 @@ MouseArea {
                 opacity: 0.7
             }
             Item {
-                implicitWidth: Math.max(rateMetrics.width, rates.implicitWidth) + (badge1.visible ? badge1.width + 2 : 0)
+                implicitWidth: rates.implicitWidth + (badge1.visible ? badge1.width + 2 : 0)
                 implicitHeight: rates.implicitHeight
                 ColumnLayout {
                     id: rates
                     spacing: 0
-                    RateLabel { arrow: "↓"; arrowColor: compact.backend.dlColor; text: compact.dlText; visible: compact.showDl; pixelSize: compact.twoLineSize; dim: compact.dim }
-                    RateLabel { arrow: "↑"; arrowColor: compact.backend.ulColor; text: compact.ulText; visible: compact.showUl; pixelSize: compact.twoLineSize; dim: compact.dim }
+                    RateLabel { arrow: "↓"; arrowColor: compact.backend.dlColor; text: compact.dlText; visible: compact.showDl; pixelSize: compact.twoLineSize; dim: compact.dim; valueWidth: rateMetrics.width }
+                    RateLabel { arrow: "↑"; arrowColor: compact.backend.ulColor; text: compact.ulText; visible: compact.showUl; pixelSize: compact.twoLineSize; dim: compact.dim; valueWidth: rateMetrics.width }
                 }
                 LimitedBadge { id: badge1; visible: compact.backend.limited && !compact.dim; anchors.right: parent.right; anchors.top: parent.top }
             }
@@ -155,13 +162,13 @@ MouseArea {
                 }
             }
             Item {
-                implicitWidth: Math.max(shortMetrics.width * 0.8, shortCol.implicitWidth) + (badge2.visible ? badge2.width + 2 : 0)
+                implicitWidth: shortCol.implicitWidth + (badge2.visible ? badge2.width + 2 : 0)
                 implicitHeight: shortCol.implicitHeight
                 ColumnLayout {
                     id: shortCol
                     spacing: 0
-                    PlasmaComponents3.Label { text: compact.dlShort; visible: compact.showDl; font.pixelSize: compact.twoLineSize; color: compact.fg }
-                    PlasmaComponents3.Label { text: compact.ulShort; visible: compact.showUl; font.pixelSize: compact.twoLineSize; color: Kirigami.Theme.disabledTextColor }
+                    PlasmaComponents3.Label { text: compact.dlShort; visible: compact.showDl; font.pixelSize: compact.twoLineSize; font.features: { "tnum": 1 }; color: compact.fg; Layout.minimumWidth: shortTwoMetrics.width }
+                    PlasmaComponents3.Label { text: compact.ulShort; visible: compact.showUl; font.pixelSize: compact.twoLineSize; font.features: { "tnum": 1 }; color: Kirigami.Theme.disabledTextColor; Layout.minimumWidth: shortTwoMetrics.width }
                 }
                 LimitedBadge { id: badge2; visible: compact.backend.limited && !compact.dim; anchors.right: parent.right; anchors.top: parent.top }
             }
@@ -181,8 +188,8 @@ MouseArea {
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 opacity: 0.7
             }
-            RateLabel { arrow: "↓"; arrowColor: compact.backend.dlColor; text: compact.dlShort; visible: compact.showDl; pixelSize: compact.lineSize; dim: compact.dim; Layout.minimumWidth: shortMetrics.width }
-            RateLabel { arrow: "↑"; arrowColor: compact.backend.ulColor; text: compact.ulShort; visible: compact.showUl; pixelSize: compact.lineSize; dim: compact.dim; Layout.minimumWidth: shortMetrics.width }
+            RateLabel { arrow: "↓"; arrowColor: compact.backend.dlColor; text: compact.dlShort; visible: compact.showDl; pixelSize: compact.lineSize; dim: compact.dim; valueWidth: shortLineMetrics.width }
+            RateLabel { arrow: "↑"; arrowColor: compact.backend.ulColor; text: compact.ulShort; visible: compact.showUl; pixelSize: compact.lineSize; dim: compact.dim; valueWidth: shortLineMetrics.width }
             LimitedBadge { visible: compact.backend.limited && !compact.dim }
         }
 
@@ -275,6 +282,10 @@ MouseArea {
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
             }
+            LimitedBadge {
+                visible: compact.backend.limited && !compact.dim
+                Layout.alignment: Qt.AlignHCenter
+            }
             Repeater {
                 model: [
                     { arrow: "↓", color: compact.backend.dlColor, text: compact.dlShort, show: compact.showDl },
@@ -288,7 +299,7 @@ MouseArea {
                     PlasmaComponents3.Label {
                         Layout.alignment: Qt.AlignHCenter
                         text: modelData.arrow
-                        color: modelData.color
+                        color: compact.dim ? Kirigami.Theme.disabledTextColor : modelData.color
                         font.bold: true
                         font.pixelSize: Kirigami.Theme.smallFont.pixelSize
                     }
@@ -310,6 +321,7 @@ MouseArea {
         property alias text: value.text
         property real pixelSize
         property bool dim: false
+        property real valueWidth: 0
         spacing: Math.round(pixelSize * 0.4)
         PlasmaComponents3.Label {
             text: parent.arrow
@@ -319,6 +331,7 @@ MouseArea {
         }
         PlasmaComponents3.Label {
             id: value
+            Layout.minimumWidth: parent.valueWidth
             color: parent.dim ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
             font.pixelSize: parent.pixelSize
             font.features: { "tnum": 1 }

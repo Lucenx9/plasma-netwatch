@@ -84,6 +84,7 @@ class CalendarTest(unittest.TestCase):
 class HistoryTest(unittest.TestCase):
     def test_rollup_keeps_totals(self):
         h = nw.History(os.path.join(_tmp, "t.sqlite"))
+        self.addCleanup(h.db.close)
         now = int(time.time())
         old = now - 5 * 86400
         for m in range(0, 180, 1):

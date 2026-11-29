@@ -88,7 +88,7 @@ KCM.SimpleKCM {
             QQC2.CheckBox { id: domains; text: i18n("Store remote hosts in history") }
             QQC2.Label {
                 Layout.maximumWidth: Kirigami.Units.gridUnit * 22
-                text: i18n("Otherwise history keeps per-application totals only. Live connections are never written to disk.")
+                text: i18n("When you turn this off, NetWatch deletes saved host records. It can still show remote hosts in the live view.")
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7
                 wrapMode: Text.Wrap

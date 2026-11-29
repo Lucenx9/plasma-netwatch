@@ -45,7 +45,7 @@ plasmoidviewer -a plasmoid/package
           $XDG_DATA_HOME/netwatch/history.sqlite          (history)
 ```
 
-* The widget starts `contents/code/netwatchd.py ensure --config '{…}'` through the Plasma5Support executable engine. If no daemon is running, it starts one, then writes the widget's settings for it. One daemon serves every NetWatch widget of a user. It exits 15 minutes after the last widget stops checking in.
+* The widget starts `contents/code/netwatchd.py ensure --config '{…}'` through the Plasma5Support executable engine. One daemon serves all NetWatch widgets for a user. The first widget supplies the initial monitoring settings. When you change monitoring settings in any widget, they apply to the shared daemon. Each widget keeps its display settings. The daemon stops 15 minutes after the last widget stops checking in.
 * Each interval (1 s by default) the daemon writes `live.json`. The widget reads it with `cat`, which is cheap, instead of starting Python every second.
 * Applications are found from systemd app scopes, which Plasma creates for every launched app, including Flatpaks. Failing that, they are matched by executable name against `.desktop` files. Anything else is an *unknown process*, shown by executable name. Interpreted scripts are named after the script, for example `python3 (backup-sync.py)`.
 * History is saved once a minute. Per-minute rows are rolled up into hourly totals after 48 h (configurable), and hourly into daily after about 60 days. Data older than the retention period is deleted. Per-app daily totals are stored only when *Track per application* is on. Remote hosts are written to disk only when *Store remote hosts in history* is on.
@@ -58,6 +58,8 @@ NetWatch runs entirely without privileges, so some traffic can't be credited to 
 * **Other users' and system services'** sockets are listed without a process.
 * **Connections that open and close between two samples** are seen only in the interface totals.
 
+If excluded interfaces carry traffic at the same time as monitored applications, NetWatch cannot calculate a reliable coverage percentage. It shows a warning and omits the percentage.
+
 Whatever can't be attributed appears as **Unattributed traffic**. If less than 80 % of traffic is attributed over the last 30 samples, the widget shows the *Limited monitoring coverage* state (warning badge in the panel, banner in the popup). The design's privileged helper for exact per-app accounting (eBPF or a polkit-enabled D-Bus helper) is **not** included. The banner and settings link to Monitoring settings instead of an "Enable helper" button.
 
 ### States
@@ -69,10 +71,11 @@ Whatever can't be attributed appears as **Unattributed traffic**. If less than 8
 ## Development
 
 ```sh
-python3 -m unittest discover plasmoid/tests          # daemon unit tests
+python3 -m unittest discover plasmoid/tests          # daemon tests
+./plasmoid/tests/smoke-plasma.sh                      # native desktop and panel smoke test
 python3 plasmoid/package/contents/code/netwatchd.py status
 ```
 
 `netwatchd.py` also accepts `restart`, `stop` and `clear-history`.
 
-During development the QML was loaded offscreen in a PySide6 harness with stand-in Kirigami and Plasma modules, fed by the real daemon, and every view was checked in light and dark themes. It has not yet run inside a real Plasma session. The first install on a Plasma 6 desktop is the real test, mainly for spacing and the native control styles.
+The native smoke test requires Plasma 6, `plasmoidviewer`, Xvfb, and D-Bus. It loads the applet in a temporary profile and checks both representations for QML errors.

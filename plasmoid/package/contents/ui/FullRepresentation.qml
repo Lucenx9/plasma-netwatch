@@ -27,8 +27,8 @@ PlasmaExtras.Representation {
 
     collapseMarginsHint: true
 
-    Layout.minimumWidth: Kirigami.Units.gridUnit * (advanced ? 40 : 20)
-    Layout.preferredWidth: Kirigami.Units.gridUnit * (advanced ? 49 : 23.5)
+    Layout.minimumWidth: Kirigami.Units.gridUnit * (advanced ? 48 : 20)
+    Layout.preferredWidth: Kirigami.Units.gridUnit * (advanced ? 54 : 23.5)
     Layout.minimumHeight: Kirigami.Units.gridUnit * 24
     Layout.preferredHeight: Kirigami.Units.gridUnit * 33.5
 
@@ -113,7 +113,9 @@ PlasmaExtras.Representation {
                 ColumnLayout {
                     spacing: 0
                     Layout.fillWidth: !full.advanced
+                    Layout.minimumWidth: full.advanced ? Kirigami.Units.gridUnit * 8 : 0
                     Layout.preferredWidth: full.advanced ? Kirigami.Units.gridUnit * 10.5 : -1
+                    Layout.maximumWidth: full.advanced ? Kirigami.Units.gridUnit * 12 : Number.POSITIVE_INFINITY
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true
                         text: full.netTitle
@@ -133,8 +135,11 @@ PlasmaExtras.Representation {
 
                 PlasmaExtras.SearchField {
                     id: advSearch
-                    visible: full.advanced && !full.backend.unavailable
+                    visible: full.advanced && !full.backend.unavailable && full.backend.perApp
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 8
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 18
                     placeholderText: i18n("Search apps, domains, IPs…")
                 }
                 Item {
@@ -205,6 +210,7 @@ PlasmaExtras.Representation {
 
             PlasmaComponents3.TabBar {
                 id: tabs
+                enabled: full.backend.available
                 visible: !full.advanced
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
@@ -221,6 +227,7 @@ PlasmaExtras.Representation {
 
     // ---- body -------------------------------------------------------------
     contentItem: Item {
+        clip: true
         UnavailablePage {
             anchors.fill: parent
             visible: full.backend.unavailable
@@ -239,6 +246,7 @@ PlasmaExtras.Representation {
             backend: full.backend
             search: advSearch.text
             onOpenApp: id => full.openApp(id)
+            onConfigure: full.configure()
         }
 
         ColumnLayout {
@@ -256,6 +264,7 @@ PlasmaExtras.Representation {
             }
 
             StackLayout {
+                Layout.minimumHeight: 0
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: ["overview", "apps", "app", "conns", "history"].indexOf(full.view)
@@ -306,12 +315,14 @@ PlasmaExtras.Representation {
                     const b = full.backend;
                     if (b.unavailable) {
                         const t = b._latest ? (new Date(b._latest.ts * 1000)).toLocaleTimeString(Qt.locale(), Locale.ShortFormat) : "";
-                        return t ? i18n("Last update %1 · netwatchd not running", t) : i18n("netwatchd not running");
+                        return t ? i18n("Last update %1", t) : i18n("No recent traffic sample");
                     }
                     if (!b.live)
                         return i18n("Starting…");
                     if (b.paused)
                         return i18n("Updates paused · %1 active connections", b.activeConnections.length);
+                    if (b.limited && b.live.coverage == null)
+                        return i18n("Limited monitoring coverage");
                     if (b.limited)
                         return i18n("Partial coverage · %1% of traffic attributed", Math.round(b.live.coverage * 100));
                     return i18n("%1 active connections · monitoring since %2", b.activeConnections.length,

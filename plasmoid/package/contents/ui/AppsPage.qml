@@ -54,6 +54,7 @@ ColumnLayout {
         visible: page.backend.perApp
         Layout.fillWidth: true
         Layout.fillHeight: true
+        PlasmaComponents3.ScrollBar.horizontal.policy: PlasmaComponents3.ScrollBar.AlwaysOff
 
         ListView {
             id: list
@@ -69,8 +70,11 @@ ColumnLayout {
                 id: row
                 required property var modelData
                 width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
+                activeFocusOnTab: !modelData.unattributed
                 hoverEnabled: !modelData.unattributed
                 onClicked: if (!modelData.unattributed) page.openApp(modelData.id)
+                text: modelData.name
+                Accessible.description: sub + " · " + i18n("Download %1, upload %2", Fmt.rate(modelData.dl, page.backend.units), Fmt.rate(modelData.ul, page.backend.units))
 
                 readonly property string sub: {
                     const a = modelData;
@@ -119,7 +123,7 @@ ColumnLayout {
                         RateText { Layout.alignment: Qt.AlignRight; arrow: "↑"; arrowColor: page.backend.ulColor; value: Fmt.rate(row.modelData.ul, page.backend.units); opacity: 0.75 }
                     }
                     Kirigami.Icon {
-                        source: "go-next-symbolic"
+                        source: row.mirrored ? "go-previous-symbolic" : "go-next-symbolic"
                         visible: !row.modelData.unattributed
                         Layout.preferredWidth: Kirigami.Units.iconSizes.small
                         Layout.preferredHeight: Kirigami.Units.iconSizes.small

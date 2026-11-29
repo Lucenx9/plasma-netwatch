@@ -22,11 +22,11 @@ Item {
 
     readonly property var cfg: Plasmoid.configuration
     readonly property string units: cfg.units
-    readonly property real interval: Math.max(0.5, cfg.updateInterval)
+    readonly property real interval: _latest ? _latest.interval : Math.max(0.5, cfg.updateInterval)
     readonly property bool available: _latest !== null && (now - _latest.ts) < Math.max(6, interval * 5)
     readonly property bool unavailable: !available && !starting
     readonly property bool limited: available && live !== null && live.limited === true
-    readonly property bool perApp: cfg.attribution === "app"
+    readonly property bool perApp: (live ? live.attribution : cfg.attribution) === "app"
 
     readonly property color dlColor: cfg.useAccentColor ? accent : cfg.downloadColor
     readonly property color ulColor: cfg.uploadColor
@@ -37,6 +37,8 @@ Item {
     readonly property var dlHist: live && live.hist ? live.hist.dl : []
     readonly property var ulHist: live && live.hist ? live.hist.ul : []
 
+    readonly property string graphWindowLabel: i18n("Last %1 samples", dlHist.length)
+
     readonly property var apps: live && live.apps ? live.apps : []
     readonly property var connections: live && live.connections ? live.connections : []
     readonly property var activeConnections: connections.filter(c => !c.closedAt)
@@ -45,8 +47,8 @@ Item {
     property var _latest: null
 
     // ---- helpers ----------------------------------------------------------
-    readonly property string script: Qt.resolvedUrl("../code/netwatchd.py").toString().replace(/^file:\/\//, "")
-    readonly property string runDir: "${XDG_RUNTIME_DIR:-/tmp/netwatch-$(id -u)}/netwatch"
+    readonly property string script: decodeURIComponent(Qt.resolvedUrl("../code/netwatchd.py").toString().replace(/^file:\/\//, ""))
+    readonly property string runDir: '"${XDG_RUNTIME_DIR:-/tmp/netwatch-$(id -u)}/netwatch"'
 
     function shq(s) {
         return "'" + String(s).replace(/'/g, "'\\''") + "'";
@@ -54,7 +56,7 @@ Item {
 
     function daemonConfig() {
         return {
-            interval: interval,
+            interval: cfg.updateInterval,
             attribution: cfg.attribution,
             unknownProcesses: cfg.unknownProcesses,
             resolveNames: cfg.resolveNames,
@@ -75,12 +77,13 @@ Item {
         };
     }
 
-    function _daemonCmd(verb) {
-        return "python3 " + shq(script) + " " + verb + " --config " + shq(JSON.stringify(daemonConfig()));
+    function _daemonCmd(verb, configFlag) {
+        const cmd = "python3 " + shq(script) + " " + verb;
+        return configFlag ? cmd + " " + configFlag + " " + shq(configJson) : cmd;
     }
 
-    function ensure() {
-        run(_daemonCmd("ensure"), function (out, err, code) {
+    function ensure(configFlag) {
+        run(_daemonCmd("ensure", configFlag), function (out, err, code) {
             if (code !== 0)
                 lastError = err || out || i18n("netwatchd could not be started (exit code %1)", code);
             else
@@ -130,7 +133,8 @@ Item {
             if (_latest && d.ts === _latest.ts)
                 return;
             _latest = d;
-            starting = false;
+            if (available)
+                starting = false;
             if (!paused)
                 live = d;
         });
@@ -228,28 +232,18 @@ Item {
         id: configPush
         interval: 300
         onTriggered: {
-            backend.ensure();
+            backend.ensure("--config");
             historyRefresh.restart();
         }
     }
 
-    // Configuration keys the daemon cares about; UI-only keys (advancedView,
-    // showClosed, appSort, colours…) don't need a round-trip.
-    readonly property var daemonKeys: ["updateInterval", "attribution", "unknownProcesses", "resolveNames", "serviceNames",
-        "keepClosed", "keepClosedMinutes", "includeLan", "includeLoopback", "storeDomains", "perAppHistory",
-        "historyRetentionDays", "minuteResolutionHours", "countVirtual", "excludedInterfaces", "limitEnabled",
-        "limitGB", "cycleDay", "warnPercent"]
-
-    Connections {
-        target: Plasmoid.configuration
-        function onValueChanged(key, value) {
-            if (backend.daemonKeys.indexOf(key) >= 0)
-                configPush.restart();
-        }
-    }
+    readonly property string configJson: JSON.stringify(daemonConfig())
+    property bool initialized: false
+    onConfigJsonChanged: if (initialized) configPush.restart()
 
     Component.onCompleted: {
-        ensure();
+        ensure("--initial-config");
+        initialized = true;
         startGrace.start();
     }
 }

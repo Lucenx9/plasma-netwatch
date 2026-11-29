@@ -69,8 +69,8 @@ KCM.SimpleKCM {
 
         Item { Kirigami.FormData.isSection: true }
 
-        QQC2.CheckBox { id: showDl; Kirigami.FormData.label: i18n("Show:"); text: i18n("Download rate") }
-        QQC2.CheckBox { id: showUl; text: i18n("Upload rate") }
+        QQC2.CheckBox { id: showDl; enabled: !checked || showUl.checked; Kirigami.FormData.label: i18n("Show:"); text: i18n("Download rate") }
+        QQC2.CheckBox { id: showUl; enabled: !checked || showDl.checked; text: i18n("Upload rate") }
         QQC2.CheckBox { id: hideIdle; text: i18n("Hide when idle (below 1 KB/s)") }
 
         QQC2.ComboBox {

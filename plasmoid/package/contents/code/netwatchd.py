@@ -157,7 +157,7 @@ def iface_kind(name):
         return "ethernet"
     if name.startswith(("tun", "wg", "tap", "ppp", "vpn")):
         return "vpn"
-    return "virtual"
+    return "virtual" if os.path.exists(p) else "unknown"
 
 
 def default_route_iface():
@@ -643,6 +643,7 @@ class History:
                                                PRIMARY KEY(day, app));
             CREATE TABLE IF NOT EXISTS host_day(day TEXT, app TEXT, host TEXT, rx INTEGER, tx INTEGER,
                                                 PRIMARY KEY(day, app, host));
+            CREATE TABLE IF NOT EXISTS iface_kind(iface TEXT PRIMARY KEY, kind TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
         """)
         self.db.commit()
@@ -665,6 +666,16 @@ class History:
             "DO UPDATE SET rx = rx + excluded.rx, tx = tx + excluded.tx",
             [(day, a, h, rx, tx) for (a, h), (rx, tx) in per_host.items() if rx or tx])
 
+    def iface_kinds(self):
+        return dict(self.db.execute("SELECT iface, kind FROM iface_kind"))
+
+    def add_iface_kinds(self, kinds):
+        self.db.executemany("INSERT INTO iface_kind VALUES(?, ?) ON CONFLICT(iface) "
+                            "DO UPDATE SET kind = excluded.kind", kinds.items())
+
+    def delete_hosts(self):
+        self.db.execute("DELETE FROM host_day")
+
     def commit(self):
         self.db.commit()
 
@@ -679,23 +690,22 @@ class History:
 
     def rollup(self, cfg):
         now = int(time.time())
-        cut_min = now - int(cfg["minuteHours"]) * 3600
+        cut_min = local_hour(now - int(cfg["minuteHours"]) * 3600)
         rows = self.db.execute("SELECT bucket, iface, rx, tx FROM traffic WHERE res = 60 AND bucket < ?",
-                               (cut_min - cut_min % 3600,)).fetchall()
-        self._move(rows, 60, 3600, lambda b: b - b % 3600)
-        cut_hour = now - 62 * 86400
+                               (cut_min,)).fetchall()
+        self._move(rows, 60, 3600, local_hour)
         rows = self.db.execute("SELECT bucket, iface, rx, tx FROM traffic WHERE res = 3600 AND bucket < ?",
-                               (local_midnight(cut_hour),)).fetchall()
+                               (add_days(now, -62),)).fetchall()
         self._move(rows, 3600, 86400, local_midnight)
         days = int(cfg["retentionDays"])
         if days > 0:
-            cut = local_midnight(now - days * 86400)
+            cut = add_days(now, -days)
             self.db.execute("DELETE FROM traffic WHERE bucket < ?", (cut,))
             cday = time.strftime("%Y-%m-%d", time.localtime(cut))
             self.db.execute("DELETE FROM app_day WHERE day < ?", (cday,))
             self.db.execute("DELETE FROM host_day WHERE day < ?", (cday,))
         if not cfg["storeDomains"]:
-            self.db.execute("DELETE FROM host_day")
+            self.delete_hosts()
         self.db.commit()
 
     def _move(self, rows, src_res, dst_res, binfn):
@@ -722,7 +732,7 @@ class History:
         return r[0] if r else None
 
     def clear(self):
-        for t in ("traffic", "app_day", "host_day"):
+        for t in ("traffic", "app_day", "host_day", "iface_kind"):
             self.db.execute("DELETE FROM " + t)
         self.db.commit()
         self.db.execute("VACUUM")
@@ -731,6 +741,11 @@ class History:
 def local_midnight(ts):
     t = time.localtime(ts)
     return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1)))
+
+
+def local_hour(ts):
+    midnight = local_midnight(ts)
+    return midnight + (ts - midnight) // 3600 * 3600
 
 
 def add_days(ts, n):
@@ -760,16 +775,17 @@ class Daemon:
         self.cfg = load_config()
         self.cfg_mtime = self._mtime(CONFIG)
         self.hist = History(DB)
+        if not self.cfg["storeDomains"]:
+            with self.hist.db:
+                self.hist.delete_hosts()
         self.res = Resolver()
         self.netname = NetName()
         self.desk = DesktopIndex()
         self.procs = ProcInfo()
         self.started = time.time()
-        self.first_tick = True
         self.prev_if = None
         self.prev_t = None
-        self.prev_sock = {}           # key -> (rx, tx)
-        self.conn_seen = {}           # key -> first seen
+        self.socket_cfg = None        # filters from the last socket sample
         self.closed = collections.OrderedDict()  # key -> conn dict
         self.last_conns = {}
         self.owner_cache = {}         # inode -> pid
@@ -783,16 +799,17 @@ class Daemon:
         self.host_today = collections.defaultdict(lambda: collections.defaultdict(int))
         self.cover = collections.deque(maxlen=30)
         self.pend_if = collections.defaultdict(lambda: [0, 0])
+        self.iface_kinds = self.hist.iface_kinds()
+        self.pend_kinds = {}
         self.pend_app = {}
         self.pend_host = collections.defaultdict(lambda: [0, 0])
         self.minute = None
-        self.day = time.strftime("%Y-%m-%d")
-        self.today_if = {}
         self.netlink_ok = True
+        self.netlink_retry = 0
         self.last_history = 0
         self.last_rollup = 0
-        self.stop = False
-        self._load_today()
+        self.stop = threading.Event()
+        self._load_today(self.started)
 
     @staticmethod
     def _mtime(p):
@@ -801,17 +818,23 @@ class Daemon:
         except OSError:
             return 0
 
-    def _load_today(self):
-        self.app_today = {k: list(v) for k, v in self.hist.app_today(self.day).items()}
-        for a, hosts in self.hist.hosts_today(self.day).items():
-            for h, b in hosts.items():
-                self.host_today[a][h] += b
-        start = local_midnight(time.time())
+    def _load_today(self, now):
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        self.app_today = {k: list(v) for k, v in self.hist.app_today(day).items()}
+        self.host_today.clear()
+        if self.cfg["storeDomains"]:
+            for a, hosts in self.hist.hosts_today(day).items():
+                self.host_today[a].update(hosts)
+        start = local_midnight(now)
         tot = collections.defaultdict(lambda: [0, 0])
-        for _b, i, rx, tx in self.hist.rows(start, start + 2 * 86400):
+        for _b, i, rx, tx in self.hist.rows(start, add_days(start, 1)):
             tot[i][0] += rx
             tot[i][1] += tx
         self.today_if = tot
+        self.day = day
+
+    def history_iface_kind(self, name):
+        return self.iface_kinds.get(name) or iface_kind(name)
 
     def counted(self, name, kind):
         if kind == "loopback":
@@ -822,25 +845,62 @@ class Daemon:
             return False
         return True
 
+    @staticmethod
+    def socket_included(cfg, loop, lan):
+        return (cfg["includeLoopback"] or not loop) and (cfg["includeLan"] or not lan)
+
+    def apply_config(self, cfg):
+        old = self.cfg
+        if old == cfg:
+            return
+        drop_hosts = old["storeDomains"] and not cfg["storeDomains"]
+        self.flush(drop_hosts=drop_hosts)
+        self.cfg = cfg
+        if drop_hosts:
+            self.host_today.clear()
+        if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses")):
+            self.socket_cfg = None
+            self.last_conns.clear()
+            self.closed.clear()
+            self.app_meta.clear()
+            self.app_hist.clear()
+            self.app_seen.clear()
+        if not cfg["keepClosed"]:
+            self.closed.clear()
+        if any(old[k] != cfg[k] for k in ("includeLan", "includeLoopback")):
+            for key, conn in list(self.closed.items()):
+                if not self.socket_included(cfg, is_loopback(conn["ip"]), conn["lan"]):
+                    del self.closed[key]
+        if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses", "includeLan", "includeLoopback",
+                                           "countVirtual", "excludedInterfaces")):
+            self.cover.clear()
+
     # ---- one sample -------------------------------------------------------
     def tick(self):
         now = time.time()
         cfg = self.cfg
         day = time.strftime("%Y-%m-%d", time.localtime(now))
-        if day != self.day:
-            self.flush(force=True)
-            self.day = day
-            self.app_today = {}
-            self.host_today.clear()
-            self.today_if = collections.defaultdict(lambda: [0, 0])
+        day_changed = day != self.day
+        minute = int(now // 60 * 60)
+        if self.minute != minute or day_changed:
+            if self.minute is not None:
+                self.flush()
+            self.minute = minute
+        if day_changed:
+            self._load_today(now)
 
         ifs = read_ifaces()
         dt = (now - self.prev_t) if self.prev_t else cfg["interval"]
         dt = max(dt, 0.05)
         ifaces = []
         tot_rx = tot_tx = 0
+        excluded_traffic = False
         for name, (rx, tx) in sorted(ifs.items()):
             kind = iface_kind(name)
+            if kind == "unknown":
+                kind = self.iface_kinds.get(name, kind)
+            elif kind != "loopback" and self.iface_kinds.get(name) != kind:
+                self.iface_kinds[name] = self.pend_kinds[name] = kind
             drx = dtx = 0
             if self.prev_if and name in self.prev_if:
                 prx, ptx = self.prev_if[name]
@@ -856,13 +916,17 @@ class Daemon:
             if counted:
                 tot_rx += drx
                 tot_tx += dtx
+            elif kind != "loopback" and (drx or dtx):
+                excluded_traffic = True
             ifaces.append({"name": name, "kind": kind, "counted": counted, "dl": drx / dt, "ul": dtx / dt})
         self.prev_if = ifs
 
         conns, apps, attributed = self.sample_sockets(now, dt) if cfg["attribution"] == "app" else ([], [], (0, 0))
 
         attr_total = attributed[0] + attributed[1]
-        self.cover.append((attr_total, tot_rx + tot_tx))
+        # Socket counters cover all interfaces. A percentage for the selected
+        # interfaces is ambiguous when excluded traffic overlaps attributed bytes.
+        self.cover.append((attr_total, tot_rx + tot_tx, bool(attr_total and excluded_traffic)))
         wa = sum(c[0] for c in self.cover)
         wt = sum(c[1] for c in self.cover)
         coverage = 1.0 if wt < 200 * 1024 else min(1.0, wa / wt)
@@ -875,9 +939,10 @@ class Daemon:
             ut = self.app_today.setdefault("unattributed", [0, 0])
             ut[0] += un_rx
             ut[1] += un_tx
-            self.pend_app.setdefault("unattributed", [("Unattributed traffic", "network-workgroup"), 0, 0])
-            self.pend_app["unattributed"][1] += un_rx
-            self.pend_app["unattributed"][2] += un_tx
+            if cfg["perAppHistory"]:
+                pa = self.pend_app.setdefault("unattributed", [("Unattributed traffic", "network-workgroup"), 0, 0])
+                pa[1] += un_rx
+                pa[2] += un_tx
             if un_rx + un_tx > 0 or any(a["dl"] + a["ul"] for a in apps):
                 apps.append({"id": "unattributed", "name": "Unattributed traffic", "icon": "network-workgroup",
                              "unattributed": True, "unknown": False, "flatpak": False,
@@ -888,11 +953,15 @@ class Daemon:
         self.total_hist.append((tot_rx / dt, tot_tx / dt))
         primary = default_route_iface()
         pk = iface_kind(primary) if primary else None
-        today_rx = sum(v[0] for k, v in self.today_if.items() if self.counted(k, iface_kind(k)))
-        today_tx = sum(v[1] for k, v in self.today_if.items() if self.counted(k, iface_kind(k)))
+        today_counted = [v for k, v in self.today_if.items() if self.counted(k, self.history_iface_kind(k))]
+        today_rx = sum(v[0] for v in today_counted)
+        today_tx = sum(v[1] for v in today_counted)
 
         reasons = []
-        if coverage < 0.8:
+        if any(c[2] for c in self.cover):
+            coverage = None
+            reasons.append("interfaces")
+        elif coverage < 0.8:
             if any(c["proto"] != "TCP" and c["app"] for c in conns if not c.get("closedAt")):
                 reasons.append("udp")
             if any(not c["app"] for c in conns):
@@ -902,6 +971,7 @@ class Daemon:
             if not reasons:
                 reasons.append("overhead")
         if not self.netlink_ok:
+            coverage = None
             reasons = sorted(set(reasons + ["nocounters"]))
 
         live = {
@@ -912,21 +982,13 @@ class Daemon:
             "dl": tot_rx / dt, "ul": tot_tx / dt, "todayRx": today_rx, "todayTx": today_tx,
             "interfaces": ifaces,
             "hist": {"dl": [round(v[0]) for v in self.total_hist], "ul": [round(v[1]) for v in self.total_hist]},
-            "coverage": coverage, "limited": cfg["attribution"] == "app" and (coverage < 0.8 or not self.netlink_ok),
+            "coverage": coverage, "limited": cfg["attribution"] == "app" and (coverage is None or coverage < 0.8),
             "limitedReasons": reasons,
             "apps": apps, "connections": conns,
         }
         write_atomic(LIVE, json.dumps(live, separators=(",", ":")))
         self.prev_t = now
-        self.first_tick = False
-
-        minute = int(now // 60 * 60)
-        if self.minute is None:
-            self.minute = minute
-        if minute != self.minute:
-            self.flush()
-            self.minute = minute
-        if now - self.last_history > 60:
+        if day_changed or now - self.last_history > 60:
             if now - self.last_rollup > 3600:
                 self.hist.rollup(cfg)
                 self.last_rollup = now
@@ -938,18 +1000,28 @@ class Daemon:
 
     def sample_sockets(self, now, dt):
         cfg = self.cfg
-        try:
-            socks = netlink_sockets() if self.netlink_ok else proc_sockets()
-        except OSError as e:
-            if self.netlink_ok:
-                log("sock_diag unavailable, falling back to /proc/net: %s" % e)
-            self.netlink_ok = False
+        clock = time.monotonic()
+        baseline = self.socket_cfg is None or not self.netlink_ok
+        if self.netlink_ok or clock >= self.netlink_retry:
+            try:
+                socks = netlink_sockets()
+            except OSError as e:
+                if self.netlink_ok:
+                    log("sock_diag unavailable, falling back to /proc/net: %s" % e)
+                self.netlink_ok = False
+                self.netlink_retry = clock + 30
+            else:
+                if not self.netlink_ok:
+                    log("sock_diag available again")
+                self.netlink_ok = True
+        if not self.netlink_ok:
             socks = proc_sockets()
 
-        # Socket owners: rescan only when unknown inodes appear.
-        if now - self.unreadable_reset > 30:
+        # Retry missed owners and inaccessible processes periodically.
+        if clock >= self.unreadable_reset:
             self.unreadable.clear()
-            self.unreadable_reset = now
+            self.owner_cache = {ino: pid for ino, pid in self.owner_cache.items() if pid is not None}
+            self.unreadable_reset = clock + 30
         inodes = {s.inode for s in socks if s.inode}
         missing = inodes - set(self.owner_cache)
         if missing:
@@ -973,10 +1045,8 @@ class Daemon:
             if s.rport == 0:
                 continue  # unconnected UDP / not connected
             loop = is_loopback(s.rip)
-            if loop and not cfg["includeLoopback"]:
-                continue
             lan = is_lan(s.rip) and not loop
-            if lan and not cfg["includeLan"]:
+            if not self.socket_included(cfg, loop, lan):
                 continue
             tup = (s.proto, s.lip, s.lport, s.rip, s.rport)
             if not s.inode:
@@ -990,15 +1060,18 @@ class Daemon:
             if info:
                 alive_pids.add(pid)
                 akey, meta = identify(info, self.desk, cfg["unknownProcesses"])
+            prev = self.last_conns.get(key)
+            if prev and prev["tuple"] != tup:
+                prev = None
+            closed = self.closed.pop(key, None)
             drx = dtx = 0
-            if s.rx is not None:
-                prev = self.prev_sock.get(key)
-                if prev:
-                    drx, dtx = max(0, s.rx - prev[0]), max(0, s.tx - prev[1])
-                elif not self.first_tick:
+            if s.rx is not None and not baseline:
+                if prev and prev["rx"] is not None:
+                    drx, dtx = max(0, s.rx - prev["rx"]), max(0, s.tx - prev["tx"])
+                elif (not prev and (not closed or closed["tuple"] != tup)
+                      and self.socket_included(self.socket_cfg, loop, lan)):
                     drx, dtx = s.rx, s.tx
-                self.prev_sock[key] = (s.rx, s.tx)
-            first = self.conn_seen.setdefault(key, now)
+            first = prev["since"] if prev else now
             proto = "QUIC" if s.proto == "udp" and s.rport == 443 else s.proto.upper()
             state = TCP_STATES.get(s.state, "Active") if s.proto == "tcp" else "Active"
             host = self.res.get(s.rip) if cfg["resolveNames"] else None
@@ -1039,10 +1112,8 @@ class Daemon:
         # Connections that went away since the last sample.
         keep = cfg["keepClosed"]
         for key, c in self.last_conns.items():
-            if key in current:
+            if key in current or not self.socket_included(cfg, is_loopback(c["ip"]), c["lan"]):
                 continue
-            self.prev_sock.pop(key, None)
-            self.conn_seen.pop(key, None)
             if keep > 0:
                 c = dict(c, dl=0, ul=0, closedAt=now)
                 c["state"] = "Time wait" if c["tuple"] in time_wait else "Closed"
@@ -1051,10 +1122,8 @@ class Daemon:
         while self.closed and (len(self.closed) > 200 or
                                now - next(iter(self.closed.values()))["closedAt"] > keep):
             self.closed.popitem(last=False)
-        for key in list(self.prev_sock):
-            if key not in current:
-                del self.prev_sock[key]
         self.last_conns = current
+        self.socket_cfg = cfg
 
         # Applications
         apps = []
@@ -1120,15 +1189,20 @@ class Daemon:
         return active[:400] + closed[:150], apps, attributed
 
     # ---- persistence ------------------------------------------------------
-    def flush(self, force=False):
-        if self.minute is not None and self.pend_if:
-            self.hist.add_traffic(self.minute, {k: tuple(v) for k, v in self.pend_if.items()})
-        if self.cfg["perAppHistory"] and self.pend_app:
-            self.hist.add_apps(self.day, {k: (v[0], v[1], v[2]) for k, v in self.pend_app.items()})
-        if self.pend_host:
-            self.hist.add_hosts(self.day, {k: tuple(v) for k, v in self.pend_host.items()})
-        self.hist.commit()
+    def flush(self, drop_hosts=False):
+        with self.hist.db:
+            if self.minute is not None and self.pend_if:
+                self.hist.add_traffic(self.minute, self.pend_if)
+            if self.pend_kinds:
+                self.hist.add_iface_kinds(self.pend_kinds)
+            if self.cfg["perAppHistory"] and self.pend_app:
+                self.hist.add_apps(self.day, self.pend_app)
+            if drop_hosts:
+                self.hist.delete_hosts()
+            elif self.cfg["storeDomains"] and self.cfg["perAppHistory"] and self.pend_host:
+                self.hist.add_hosts(self.day, self.pend_host)
         self.pend_if.clear()
+        self.pend_kinds.clear()
         self.pend_app.clear()
         self.pend_host.clear()
 
@@ -1136,18 +1210,19 @@ class Daemon:
         self.last_history = now
         cfg = self.cfg
         today = local_midnight(now)
+        tomorrow = add_days(today, 1)
         lt = time.localtime(now)
         year_start = month_start(lt.tm_year, lt.tm_mon - 11)
         cstart, cend = cycle_bounds(now, cfg["cycleDay"])
         earliest = min(year_start, cstart, add_days(today, -6))
-        rows = self.hist.rows(earliest, add_days(today, 2))
+        rows = self.hist.rows(earliest, tomorrow)
         # include the minute not yet flushed
-        pend = [(self.minute or int(now), i, v[0], v[1]) for i, v in self.pend_if.items()]
-        rows = rows + pend
+        if self.minute is not None:
+            rows.extend((self.minute, i, v[0], v[1]) for i, v in self.pend_if.items())
         kinds = {}
         names = sorted({r[1] for r in rows} | {i for i in self.today_if})
         for n in names:
-            kinds[n] = iface_kind(n)
+            kinds[n] = self.history_iface_kind(n)
         counted = [n for n in names if self.counted(n, kinds[n])]
 
         def bins(edges):
@@ -1172,8 +1247,8 @@ class Daemon:
                             for k, v in enumerate(vals)]
             return out
 
-        # hour edges from local time, so DST days get 23 or 25 hours right
-        day_edges = [int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, 0, 0, 0, 0, -1))) for h in range(25)]
+        # Advance by elapsed hours between local midnights, including repeated hours.
+        day_edges = list(range(today, tomorrow, 3600)) + [tomorrow]
         week_edges = [add_days(today, d) for d in range(-6, 2)]
         n_cycle = round((cend - cstart) / 86400)
         month_edges = [add_days(cstart, d) for d in range(n_cycle + 1)]
@@ -1197,8 +1272,8 @@ class Daemon:
                 r: {"start": e[0], "end": e[-1], "bars": b[key]} for r, (e, b) in ranges.items()
             }
             data[key]["totals"] = {
-                "today": total(today, add_days(today, 1), sel),
-                "week": total(add_days(today, -6), add_days(today, 1), sel),
+                "today": total(today, tomorrow, sel),
+                "week": total(add_days(today, -6), tomorrow, sel),
                 "month": dict(total(cal_month, month_start(lt.tm_year, lt.tm_mon + 1), sel), start=cal_month),
                 "cycle": dict(total(cstart, cend, sel), start=cstart, end=cend),
             }
@@ -1220,17 +1295,16 @@ class Daemon:
     # ---- main loop --------------------------------------------------------
     def run(self):
         log("netwatchd started (pid %d)" % os.getpid())
-        while not self.stop:
+        while not self.stop.is_set():
             t0 = time.monotonic()
             m = self._mtime(CONFIG)
             if m != self.cfg_mtime:
-                self.cfg_mtime = m
-                old = self.cfg
-                self.cfg = load_config()
-                log("configuration reloaded")
-                if old != self.cfg:
-                    self.flush()
+                cfg = load_config()
+                if cfg != self.cfg:
+                    self.apply_config(cfg)
                     self.write_history(time.time())
+                self.cfg_mtime = m
+                log("configuration reloaded")
             if time.time() - self._mtime(HEARTBEAT) > IDLE_EXIT:
                 log("no widget is using netwatchd any more, exiting")
                 break
@@ -1243,9 +1317,11 @@ class Daemon:
             if os.path.exists(os.path.join(RUN, "clear-history")):
                 os.unlink(os.path.join(RUN, "clear-history"))
                 self.pend_if.clear()
+                self.pend_kinds.clear()
                 self.pend_app.clear()
                 self.pend_host.clear()
                 self.hist.clear()
+                self.iface_kinds.clear()
                 self.app_today.clear()
                 self.host_today.clear()
                 self.today_if = collections.defaultdict(lambda: [0, 0])
@@ -1253,7 +1329,7 @@ class Daemon:
                 log("history cleared")
             dt = self.cfg["interval"] - (time.monotonic() - t0)
             if dt > 0:
-                time.sleep(dt)
+                self.stop.wait(dt)
         self.flush()
         log("netwatchd stopped")
 
@@ -1266,16 +1342,14 @@ def daemon_pid():
         fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
     except OSError:
         return None
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    with os.fdopen(fd, "r") as lock:
         try:
-            with open(LOCK) as f:
-                return int(f.read().strip() or 0) or -1
-        except (OSError, ValueError):
-            return -1
-    fcntl.flock(fd, fcntl.LOCK_UN)
-    os.close(fd)
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            try:
+                return int(lock.read().strip()) or -1
+            except ValueError:
+                return -1  # The daemon is starting.
     return None
 
 
@@ -1297,37 +1371,46 @@ def write_config(text):
 
 
 def spawn():
-    subprocess.Popen([sys.executable, os.path.abspath(__file__), "daemon"],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=open(LOG, "a"), start_new_session=True, close_fds=True)
+    with open(LOG, "a") as stderr:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "daemon"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=stderr, start_new_session=True, close_fds=True)
 
 
 def cmd_ensure(args, restart=False):
     ensure_dirs()
-    write_config(args.config)
-    with open(HEARTBEAT, "w") as f:
-        f.write(str(time.time()))
-    pid = daemon_pid()
-    if restart and pid and pid > 0:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
-        for _ in range(30):
-            time.sleep(0.1)
-            if daemon_pid() is None:
-                break
+    # Serialize configuration writes and replacement of the shared daemon.
+    with open(os.path.join(RUN, "control.lock"), "a") as control:
+        fcntl.flock(control, fcntl.LOCK_EX)
+        if args.config or not os.path.exists(CONFIG):
+            write_config(args.config or args.initial_config)
+        with open(HEARTBEAT, "a"):
+            os.utime(HEARTBEAT)
         pid = daemon_pid()
-    started = False
-    if pid is None:
-        spawn()
-        started = True
+        if restart and pid:
+            if pid > 0:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            for _ in range(30):
+                if daemon_pid() is None:
+                    break
+                time.sleep(0.1)
+            else:
+                sys.exit("The previous NetWatch daemon did not stop.")
+            pid = None
+        started = pid is None
+        if started:
+            spawn()
         for _ in range(30):
-            time.sleep(0.1)
             pid = daemon_pid()
-            if pid:
+            if pid and pid > 0:
                 break
-    print(json.dumps({"ok": pid is not None, "pid": pid, "started": started, "runtime": RUN}))
+            time.sleep(0.1)
+        else:
+            sys.exit("The NetWatch daemon did not start. Check the daemon log.")
+        print(json.dumps({"ok": True, "pid": pid, "started": started, "runtime": RUN}))
 
 
 def cmd_daemon(_args):
@@ -1338,13 +1421,13 @@ def cmd_daemon(_args):
     except OSError:
         return  # another instance is running
     os.ftruncate(fd, 0)
-    os.write(fd, str(os.getpid()).encode())
     d = Daemon()
 
     def stop(*_):
-        d.stop = True
+        d.stop.set()
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    os.write(fd, str(os.getpid()).encode())
     try:
         d.run()
     except Exception as e:
@@ -1384,7 +1467,9 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("ensure", "restart"):
         p = sub.add_parser(name)
-        p.add_argument("--config", default="")
+        group = p.add_mutually_exclusive_group()
+        group.add_argument("--config", default="")
+        group.add_argument("--initial-config", default="")
     for name in ("daemon", "stop", "clear-history", "status"):
         sub.add_parser(name)
     args = ap.parse_args()
