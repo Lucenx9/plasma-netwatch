@@ -28,6 +28,7 @@ import collections
 import fcntl
 import ipaddress
 import json
+import math
 import os
 import queue
 import re
@@ -39,6 +40,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import closing, suppress
 
 from attribution import AttributionSampler
 from scope_collector import ScopeCollector
@@ -120,13 +122,21 @@ def load_config():
     try:
         with open(CONFIG) as f:
             user = json.load(f)
-        for k, v in user.items():
-            if k in cfg:
-                cfg[k] = v
+        if isinstance(user, dict):
+            cfg.update((key, user[key]) for key in cfg.keys() & user.keys())
     except (OSError, ValueError):
         pass
-    cfg["interval"] = min(10.0, max(0.5, float(cfg["interval"])))
-    cfg["cycleDay"] = min(28, max(1, int(cfg["cycleDay"])))
+    for key in ("interval", "cycleDay", "minuteHours", "retentionDays", "keepClosed", "limitBytes", "warnPercent"):
+        default = DEFAULT_CONFIG[key]
+        try:
+            value = type(default)(cfg[key])
+            cfg[key] = default if isinstance(value, float) and not math.isfinite(value) else value
+        except (TypeError, ValueError, OverflowError):
+            cfg[key] = default
+    if not isinstance(cfg["excludedInterfaces"], list):
+        cfg["excludedInterfaces"] = DEFAULT_CONFIG["excludedInterfaces"]
+    cfg["interval"] = min(10.0, max(0.5, cfg["interval"]))
+    cfg["cycleDay"] = min(28, max(1, cfg["cycleDay"]))
     return cfg
 
 # --------------------------------------------------------------------------
@@ -709,9 +719,12 @@ class Daemon:
         self.started = time.time()
         self.prev_if = None
         self.prev_t = None
+        self.prev_clock = None
         self.socket_cfg = None        # filters from the last socket sample
         self.closed = collections.OrderedDict()  # key -> conn dict
         self.last_conns = {}
+        self.missing_conns = {}
+        self._scope_credits = {}
         self.owner_cache = {}         # inode -> pid
         self.unreadable = set()
         self.unreadable_reset = 0
@@ -785,6 +798,8 @@ class Daemon:
         if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses")):
             self.socket_cfg = None
             self.last_conns.clear()
+            self.missing_conns.clear()
+            self._scope_credits.clear()
             self.closed.clear()
             self.app_meta.clear()
             self.app_hist.clear()
@@ -803,8 +818,23 @@ class Daemon:
             self.covered_scopes = {}
 
     # ---- one sample -------------------------------------------------------
+    def sample_timing(self, now, clock):
+        if self.prev_clock is None:
+            return None, self.cfg["interval"]
+        elapsed = clock - self.prev_clock
+        dt = max(elapsed, 0.05)
+        start = self.prev_t
+        if now <= start or abs(now - start - elapsed) > 1:
+            # Start a fresh chart segment using the corrected wall clock.
+            self.total_hist.clear()
+            for history in self.app_hist.values():
+                history.clear()
+            start = now - dt
+        return start, dt
+
     def tick(self):
         now = time.time()
+        clock = time.monotonic()
         cfg = self.cfg
         day = time.strftime("%Y-%m-%d", time.localtime(now))
         day_changed = day != self.day
@@ -817,9 +847,7 @@ class Daemon:
             self._load_today(now)
 
         ifs = read_ifaces()
-        start = self.prev_t
-        dt = (now - start) if start is not None else cfg["interval"]
-        dt = max(dt, 0.05)
+        start, dt = self.sample_timing(now, clock)
         ifaces = []
         tot_rx = tot_tx = 0
         excluded_traffic = False
@@ -849,6 +877,7 @@ class Daemon:
             ifaces.append({"name": name, "kind": kind, "counted": counted, "dl": drx / dt, "ul": dtx / dt})
         self.prev_if = ifs
         self.prev_t = now
+        self.prev_clock = clock
 
         conns, apps, attributed = [], [], (0, 0)
         app_start = None
@@ -975,6 +1004,33 @@ class Daemon:
                 pending[0] += rx
                 pending[1] += tx
 
+    def update_connection_history(self, current, time_wait, now):
+        cfg = self.cfg
+        keep = cfg["keepClosed"]
+        # Keep a counter baseline for a socket missed in one diagnostic dump.
+        self.missing_conns = {
+            key: conn for key, conn in self.last_conns.items()
+            if key not in current and self.socket_included(cfg, is_loopback(conn["ip"]), conn["lan"])
+        }
+        recently_closed = self.missing_conns.items() if keep > 0 else ()
+        for key, conn in recently_closed:
+            state = "Time wait" if conn["tuple"] in time_wait else "Closed"
+            self.closed[key] = dict(conn, dl=0, ul=0, state=state, closedAt=now)
+            self.closed.move_to_end(key)
+        while self.closed and (len(self.closed) > 200 or
+                               now - next(iter(self.closed.values()))["closedAt"] > keep):
+            self.closed.popitem(last=False)
+        self.last_conns = current
+
+    def subtract_scope_overlap(self, cgroup, peer, rx, tx):
+        # A returning socket spans two samples. IP accounting is per scope and
+        # peer, so share its credit across returning sockets for that peer.
+        key = (cgroup, peer)
+        scope_rx, scope_tx = self._scope_credits.get(key, (0, 0))
+        overlap_rx, overlap_tx = min(rx, scope_rx), min(tx, scope_tx)
+        self._scope_credits[key] = (scope_rx - overlap_rx, scope_tx - overlap_tx)
+        return rx - overlap_rx, tx - overlap_tx
+
     def sample_sockets(self, start, now, dt):
         cfg = self.cfg
         window = self.sources.sample()
@@ -1033,7 +1089,8 @@ class Daemon:
             if info:
                 alive_pids.add(pid)
                 akey, meta = identify(info, self.desk, cfg["unknownProcesses"])
-            prev = self.last_conns.get(key)
+            missed = self.missing_conns.get(key)
+            prev = self.last_conns.get(key, missed)
             if prev and prev["tuple"] != tup:
                 prev = None
             closed = self.closed.pop(key, None)
@@ -1069,11 +1126,14 @@ class Daemon:
                 # Socket rates remain visible on the individual connection.
                 covered = s.uid == my_uid and s.cgroup in self.covered_scopes
                 if not covered:
+                    if missed is not None and prev is missed:
+                        drx, dtx = self.subtract_scope_overlap(s.cgroup, s.rip, drx, dtx)
                     self.credit(g, host or s.rip, drx, dtx)
                     if not loop:
                         attributed[0] += drx
                         attributed[1] += dtx
 
+        scope_credits = {}
         for cg, peer, rx, tx in window.scope_rows:
             identity = self.covered_scopes.get(cg)
             if not identity:
@@ -1084,24 +1144,14 @@ class Daemon:
             akey, meta = identity
             host = self.res.get(peer) if cfg["resolveNames"] else None
             self.credit(self.app_group(groups, akey, meta), host or peer, rx, tx)
+            scope_credits[cg, peer] = (rx, tx)
             if not loop:
                 attributed[0] += rx
                 attributed[1] += tx
 
-        # Connections that went away since the last sample.
         keep = cfg["keepClosed"]
-        for key, c in self.last_conns.items():
-            if key in current or not self.socket_included(cfg, is_loopback(c["ip"]), c["lan"]):
-                continue
-            if keep > 0:
-                c = dict(c, dl=0, ul=0, closedAt=now)
-                c["state"] = "Time wait" if c["tuple"] in time_wait else "Closed"
-                self.closed[key] = c
-                self.closed.move_to_end(key)
-        while self.closed and (len(self.closed) > 200 or
-                               now - next(iter(self.closed.values()))["closedAt"] > keep):
-            self.closed.popitem(last=False)
-        self.last_conns = current
+        self._scope_credits = scope_credits
+        self.update_connection_history(current, time_wait, now)
         self.socket_cfg = cfg
 
         # Applications
@@ -1430,10 +1480,17 @@ def cmd_stop(_args):
 
 def cmd_clear(_args):
     ensure_dirs()
-    if daemon_pid():
-        open(os.path.join(RUN, "clear-history"), "w").close()
-    else:
-        History(DB).clear()
+    with open(os.path.join(RUN, "control.lock"), "a") as control:
+        fcntl.flock(control, fcntl.LOCK_EX)
+        if daemon_pid():
+            open(os.path.join(RUN, "clear-history"), "w").close()
+        else:
+            history = History(DB)
+            with closing(history.db):
+                history.clear()
+            for snapshot in (HISTORY, LIVE):
+                with suppress(FileNotFoundError):
+                    os.unlink(snapshot)
     print(json.dumps({"ok": True}))
 
 

@@ -141,11 +141,17 @@ Item {
 
         function test_shortRatesFollowDirectionAndStatus() {
             config.panelDisplay = "graph";
-            compact.width = 92;
+            compact.width = 240;
             compact.height = 48;
             config.showDownload = false;
             monitor.limited = true;
             verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, "graph");
+            // The graph's minimum width depends on the Plasma theme and font.
+            while (compact.mode === "graph" && compact.width > 22) {
+                compact.width -= 4;
+                verify(waitForPolish(compact.Window.window));
+            }
             compare(compact.mode, "short");
             compare(labels(compact).map(label => label.text).join(" "), "↑ 3K");
             verifyBounds();

@@ -50,6 +50,51 @@ class CollectorSettingsTest(unittest.TestCase):
         self.assertIn("APT::Get::AllowUnauthenticated=false", command)
         self.assertEqual(command[-1], "netwatch-collector=1.2-3")
 
+    def test_apt_checks_installed_rust_before_building(self):
+        for installed, expected in (("1.85.0", ["rustc"]), ("1:1.88.0+dfsg", [])):
+            def command(*args):
+                if args[0] == "/usr/bin/apt-cache":
+                    return result("  Installed: " + installed + "\n  Candidate: 1.88.0\n")
+                if args[-1] == "rustc":
+                    return result("installed " + installed)
+                return result("installed")
+
+            with self.subTest(installed=installed), patch.object(ctl.Path, "glob", return_value=[]), \
+                 patch.object(ctl, "run", side_effect=command):
+                self.assertEqual(ctl.missing_tools("apt"), expected)
+
+    def test_interrupted_deb_installation_can_be_removed(self):
+        def unit(kind):
+            return {"LoadState": "loaded", "ActiveState": "inactive",
+                    "FragmentPath": f"/usr/lib/systemd/system/netwatch-collector@.{kind}"}
+
+        with patch.object(ctl, "package_manager", return_value="apt"), \
+             patch.object(ctl, "run", return_value=result("unpacked ok")), \
+             patch.object(ctl, "unit_properties", side_effect=unit), \
+             patch.object(ctl, "authorize", return_value={"result": "ok"}) as elevated:
+            state = ctl.status()
+            self.assertFalse(state["legacy"])
+            self.assertTrue(state["incomplete"])
+            self.assertFalse(state["manageable"])
+            self.assertEqual(ctl.action("remove"), {"result": "ok"})
+            elevated.assert_called_once_with(ctl.DPKG, "--purge", ctl.PACKAGE)
+
+    def test_deb_that_requires_reinstallation_cannot_be_purged(self):
+        def query(*args):
+            return result("half-installed reinstreq" if "db:Status-Eflag" in args[2] else "half-installed")
+
+        with patch.object(ctl, "package_manager", return_value="apt"), \
+             patch.object(ctl, "run", side_effect=query), \
+             patch.object(ctl, "unit_properties", return_value={"LoadState": "not-found"}), \
+             patch.object(ctl, "provider_for") as provider, patch.object(ctl, "authorize") as elevated:
+            state = ctl.status()
+            self.assertFalse(state["removable"])
+            self.assertFalse(state["localBuild"])
+            self.assertTrue(state["needsReinstall"])
+            self.assertEqual(ctl.action("remove"), {"result": "unavailable"})
+            provider.assert_not_called()
+            elevated.assert_not_called()
+
     def test_cancel_install_skips_activation(self):
         with patch.object(ctl, "status", return_value={"provider": "extra", "manager": "pacman"}), \
              patch.object(ctl, "run", return_value=result(code=126)) as command:
@@ -73,7 +118,7 @@ class CollectorSettingsTest(unittest.TestCase):
             elevated.assert_not_called()
 
     def test_disable_and_global_remove_are_distinct(self):
-        state = {"manager": "pacman", "installed": True, "legacy": False, "manageable": True}
+        state = {"manager": "pacman", "removable": True, "manageable": True}
         with patch.object(ctl, "status", return_value=state), patch.object(ctl, "run", return_value=result()) as command:
             self.assertEqual(ctl.action("disable")["result"], "ok")
             command.assert_called_once_with(ctl.PKEXEC, "--disable-internal-agent", ctl.MANAGE, "disable", timeout=None)

@@ -177,6 +177,25 @@ class SamplingTest(unittest.TestCase):
         daemon.flush()
         self.assertEqual(daemon.hist.app_today(daemon.day), {})
 
+    def test_exited_scope_keeps_its_final_collector_window(self):
+        daemon = self.daemon()
+        cg = self.scope_fixture([[], [], [("8.8.8.8", 160, 0)], [], []])
+        daemon.tick()
+        self.assertIn(cg, self.collector.paths)
+
+        # The previous window is empty. The final packet belongs to the next window.
+        (Path(self.collector.root) / "app-flatpak-org.example.Player-123.scope").rmdir()
+        self.now += 5
+        daemon.tick()
+        self.now += 5
+        daemon.tick()
+
+        daemon.flush()
+        self.assertEqual(daemon.hist.app_today(daemon.day), {"app:org.example.Player": (160, 0)})
+        self.now += 5
+        daemon.tick()
+        self.assertNotIn(cg, self.collector.paths)
+
     def test_scope_accounting_and_tcp_fallback_do_not_replay_bytes(self):
         daemon = self.daemon(storeDomains=True)
         cg = self.scope_fixture([[], [("8.8.8.8", 300, 60)], None])
@@ -197,6 +216,27 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(tick(370)["todayRx"], 420)
         daemon.flush()
         self.assertEqual(daemon.hist.hosts_today(daemon.day)["app:org.example.Player"]["8.8.8.8"], 480)
+
+    def test_missing_sockets_share_the_credit_from_the_cgroup_window(self):
+        daemon = self.daemon(storeDomains=True)
+        cg = self.scope_fixture([[], [("8.8.8.8", 100, 0)], None])
+        app_id = "app:org.example.Player"
+        self.enterContext(patch.object(nw, "identify", return_value=(app_id, {
+            "name": "Player", "icon": "player", "unknown": False, "flatpak": True})))
+
+        def sample(rx):
+            self.sockets = [] if rx is None else [self.sock(rx, inode=ino)._replace(cgroup=cg) for ino in (42, 43)]
+            daemon.tick()
+            self.now += 1
+            live = self.live()
+            return live["appCollector"], live["apps"][0]["todayRx"]
+
+        self.assertEqual(sample(100), ("socket", 0))
+        self.assertEqual(sample(None), ("cgroup", 100))
+        self.assertEqual(sample(200), ("socket", 200))
+        self.assertEqual(sample(210), ("socket", 220))
+        daemon.flush()
+        self.assertEqual(daemon.hist.hosts_today(daemon.day)[app_id]["8.8.8.8"], 220)
 
     def test_overflow_discards_ip_bytes_through_the_fallback_tcp_snapshot(self):
         daemon = self.daemon()
@@ -285,6 +325,21 @@ class SamplingTest(unittest.TestCase):
             "sampleOffsets": list(range(-59000, 1, 1000)),
         })
 
+    def test_live_rate_uses_elapsed_time_when_wall_clock_moves(self):
+        daemon = self.daemon(attribution="totals")
+        with patch.object(nw.time, "monotonic", return_value=100) as clock:
+            self.ifaces = {"eth0": (0, 0)}
+            daemon.tick()
+            for direction, rx in ((-1, 1000), (1, 2000)):
+                with self.subTest(direction=direction):
+                    clock.return_value += 1
+                    self.now += 3600 * direction
+                    self.ifaces = {"eth0": (rx, 0)}
+                    daemon.tick()
+                    self.assertEqual(self.live()["dl"], 1000)
+                    self.assertEqual(self.live()["hist"]["sampleStart"], self.now - 1)
+                    self.assertEqual(self.live()["hist"]["dl"], [1000])
+
     def test_unattributed_row_tracks_unmatched_bytes_in_each_sample(self):
         daemon = self.daemon()
 
@@ -361,21 +416,37 @@ class SamplingTest(unittest.TestCase):
         self.assertTrue(all("closedAt" not in conn for conn in conns))
 
     def test_reappearing_socket_has_one_connection_entry(self):
-        daemon = self.daemon()
-        self.sockets = [self.sock(10)]
-        daemon.tick()
+        for keep_closed in (0, 600):
+            with self.subTest(keep_closed=keep_closed):
+                daemon = self.daemon(keepClosed=keep_closed)
+                since = self.now
+                self.sockets = [self.sock(1000)]
+                daemon.tick()
+                self.now += 1
+                self.sockets = [self.sock(1100)]
+                daemon.tick()
 
-        self.now += 1
-        self.sockets = []
-        daemon.tick()
-        self.assertIn("closedAt", self.live()["connections"][0])
+                self.now += 1
+                self.sockets = []
+                daemon.tick()
+                conns = self.live()["connections"]
+                self.assertEqual([c["id"] for c in conns if c.get("closedAt")], ["tcp-42"] if keep_closed else [])
 
+                self.now += 1
+                self.sockets = [self.sock(1200)]
+                daemon.tick()
+                live = self.live()
+                self.assertEqual([(c["id"], c["since"]) for c in live["connections"]], [("tcp-42", since)])
+                self.assertNotIn("closedAt", live["connections"][0])
+                self.assertEqual(live["apps"][0]["todayRx"], 200)
+
+    def test_invalid_history_config_falls_back_to_defaults_on_reload(self):
+        daemon = self.daemon(attribution="totals", interval=2, cycleDay=2, minuteHours=72)
         self.now += 1
-        self.sockets = [self.sock(40)]
-        daemon.tick()
-        conns = self.live()["connections"]
-        self.assertEqual([(conn["id"], conn["dl"]) for conn in conns], [("tcp-42", 0)])
-        self.assertNotIn("closedAt", conns[0])
+        self.reload(daemon, interval=None, cycleDay="invalid", minuteHours="invalid")
+        for key in ("interval", "cycleDay", "minuteHours"):
+            self.assertEqual(daemon.cfg[key], nw.DEFAULT_CONFIG[key])
+        self.assertEqual(self.history()["ts"], self.now)
 
     def test_disconnected_interface_keeps_its_kind_and_totals_after_restart(self):
         daemon = self.daemon(attribution="totals", limitEnabled=True)
@@ -437,6 +508,27 @@ class SamplingTest(unittest.TestCase):
         hist.db.close()
         daemon = self.daemon(storeDomains=False)
         self.assertEqual(list(daemon.hist.db.execute("SELECT * FROM host_day")), [])
+
+    def test_clear_history_while_stopped_drops_old_snapshots(self):
+        self.enterContext(patch.object(nw, "data_dir", return_value=str(self.root)))
+        self.enterContext(patch.object(nw, "LOCK", str(self.root / "daemon.lock")))
+        daemon = self.daemon(attribution="totals", limitEnabled=True)
+        self.ifaces = {"test-ethernet": (0, 0)}
+        daemon.tick()
+        self.now += 1
+        self.ifaces = {"test-ethernet": (20, 40)}
+        daemon.tick()
+        daemon.flush()
+        daemon.write_history(self.now)
+        self.assertEqual(self.history()["limit"]["used"], 60)
+        self.assertEqual(self.live()["todayRx"], 20)
+
+        with patch("sys.stdout"):
+            nw.cmd_clear(None)
+
+        self.assertIsNone(daemon.hist.first())
+        self.assertFalse(Path(nw.HISTORY).exists())
+        self.assertFalse(Path(nw.LIVE).exists())
 
     def test_boundary_samples_share_minute_and_day_of_measurement(self):
         self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))

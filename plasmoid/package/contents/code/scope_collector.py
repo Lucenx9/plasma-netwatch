@@ -18,6 +18,7 @@ class ScopeCollector:
         self.root = "/sys/fs/cgroup/user.slice/user-%d.slice" % uid
         self.client = None
         self.paths = {}
+        self._scanned_ids = set()
         self.retry = 0
         self.unresolved = set()
         self.next_scan = 0
@@ -27,6 +28,7 @@ class ScopeCollector:
             self.client.close()
             self.client = None
         self.paths.clear()
+        self._scanned_ids.clear()
         self.unresolved = set()
         self.next_scan = 0
 
@@ -44,13 +46,19 @@ class ScopeCollector:
         return data
 
     def _scan(self, retained):
-        # Remember a known scope after it exits so its last packets can be credited.
-        paths = {cg: path for cg, path in self.paths.items() if cg in retained}
+        # A scope can exit after the collector switched to the next window.
+        # Keep paths from the preceding scan so that window can still use them.
+        keep = retained | self._scanned_ids
+        paths = {cg: path for cg, path in self.paths.items() if cg in keep}
+        scanned_ids = set()
         for directory, _, _ in os.walk(self.root):
             try:
-                paths[os.stat(directory).st_ino] = directory
+                cg = os.stat(directory).st_ino
             except OSError:
                 continue
+            scanned_ids.add(cg)
+            paths[cg] = directory
+        self._scanned_ids = scanned_ids
         self.paths = paths
         self.unresolved = retained - paths.keys()
 

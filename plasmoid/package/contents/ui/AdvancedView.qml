@@ -21,6 +21,7 @@ RowLayout {
     signal configure()
 
     readonly property string units: backend.units
+    readonly property string queryText: search.trim()
 
     readonly property var selectedApp: selected === "all" || !backend.perApp
         ? null
@@ -41,10 +42,10 @@ RowLayout {
     function connectionRows() {
         if (!backend.perApp)
             return [];
-        const f = search.trim().toLowerCase();
+        const f = queryText.toLowerCase();
         const sel = effectiveSelected;
         let r = backend.connections.filter(c => (sel === "all" || c.app === sel)
-            && (!f || [c.host, c.ip, c.appName, c.svc, String(c.port)].some(x => x && String(x).toLowerCase().indexOf(f) >= 0)));
+            && (!f || [c.host, c.ip, c.appName, c.svc, c.proto, String(c.port)].some(x => x && String(x).toLowerCase().indexOf(f) >= 0)));
         const key = {
             process: c => (c.appName || "").toLowerCase(),
             host: c => (c.host || c.ip).toLowerCase(),
@@ -65,7 +66,7 @@ RowLayout {
     function sidebarRows() {
         const m = [{ id: "all", name: i18n("All traffic"), icon: "network-workgroup",
                      meta: i18np("%1 connection", "%1 connections", backend.activeConnectionCount) },
-                   { id: "applications-header", label: i18n("Applications") }];
+                   { id: "applications-header", isHeader: true, label: i18n("Applications") }];
         for (const a of backend.apps)
             if (!a.unattributed)
                 m.push({ id: a.id, name: a.name, icon: a.icon,
@@ -170,7 +171,9 @@ RowLayout {
             QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
             anchors.fill: parent
             ListView {
+                id: sidebar
                 model: SnapshotListModel {
+                    id: sidebarModel
                     rows: adv.updating ? adv.sidebarRows() : null
                 }
                 clip: true
@@ -178,10 +181,11 @@ RowLayout {
                 leftMargin: Kirigami.Units.smallSpacing
                 rightMargin: Kirigami.Units.smallSpacing
                 delegate: Loader {
+                    required property int index
                     required property string payload
                     readonly property var row: JSON.parse(payload)
                     width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
-                    sourceComponent: row.label ? sideLabel : sideItem
+                    sourceComponent: row.isHeader ? sideLabel : sideItem
                 }
             }
         }
@@ -205,10 +209,15 @@ RowLayout {
     Component {
         id: sideItem
         PlasmaComponents3.ItemDelegate {
+            focus: true
             activeFocusOnTab: true
             objectName: "sidebar-" + row.id
             Accessible.name: row.name
             highlighted: adv.effectiveSelected === row.id
+            onActiveFocusChanged: if (activeFocus) {
+                sidebar.currentIndex = index;
+                sidebar.positionViewAtIndex(index, ListView.Contain);
+            }
             onClicked: adv.selected = row.id
             function activate() {
                 if (row.id === "all")
@@ -219,6 +228,8 @@ RowLayout {
             onDoubleClicked: activate()
             Keys.onReturnPressed: activate()
             Keys.onEnterPressed: activate()
+            Keys.onUpPressed: sidebar.currentIndex = sidebarModel.adjacentItemIndex(index, -1)
+            Keys.onDownPressed: sidebar.currentIndex = sidebarModel.adjacentItemIndex(index, 1)
             contentItem: RowLayout {
                 spacing: Kirigami.Units.smallSpacing * 2
                 AppIcon {
@@ -488,7 +499,7 @@ RowLayout {
                     width: parent.width - Kirigami.Units.gridUnit * 4
                     visible: table.count === 0
                     iconName: "network-disconnect"
-                    text: adv.search ? i18n("No connections match “%1”", adv.search) : i18n("No open connections")
+                    text: adv.queryText ? i18n("No connections match “%1”", adv.queryText) : i18n("No open connections")
                 }
             }
         }
