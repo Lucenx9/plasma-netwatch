@@ -9,12 +9,15 @@ ColumnLayout {
     id: root
     required property bool receiving
     property var collectorState: null
+    property string buildJob: ""
+    property bool cancelling: false
     property string pending: ""
     property string feedback: ""
     readonly property string script: decodeURIComponent(Qt.resolvedUrl("../code/collectorctl.py").toString().replace(/^file:\/\//, ""))
     readonly property bool configured: !!(collectorState?.enabled || collectorState?.active || collectorState?.running)
     readonly property bool ready: !!(collectorState?.enabled && collectorState?.active)
-    readonly property bool guideNeeded: collectorState ? !collectorState.manageable && !collectorState.provider : !pending
+    readonly property bool buildLocally: !!collectorState?.localBuild && !collectorState?.provider
+    readonly property bool guideNeeded: collectorState ? !collectorState.manageable && !collectorState.provider && !buildLocally : !pending
 
     function request(verb) {
         if (pending)
@@ -22,7 +25,11 @@ ColumnLayout {
         pending = verb;
         if (verb !== "status")
             feedback = "";
-        exec.connectSource("/usr/bin/python3 -I '" + script.replace(/'/g, "'\\''") + "' " + verb);
+        if (verb === "build") {
+            buildJob = Date.now().toString(16) + "-" + Math.floor(Math.random() * 0x100000000).toString(16);
+            cancelling = false;
+        }
+        exec.connectSource("/usr/bin/python3 -I '" + script.replace(/'/g, "'\\''") + "' " + verb + (verb === "build" ? " " + buildJob : ""));
     }
 
     P5Support.DataSource {
@@ -31,6 +38,8 @@ ColumnLayout {
         connectedSources: []
         onNewData: (source, data) => {
             disconnectSource(source);
+            if (source.includes(" cancel-build "))
+                return;
             const verb = root.pending;
             let reply;
             try {
@@ -39,10 +48,11 @@ ColumnLayout {
                 reply = {result: "error", detail: data.stderr || ""};
             }
             root.pending = "";
+            if (verb === "build") root.buildJob = "";
             if (verb === "status")
                 root.collectorState = reply.state || null;
             if (reply.result === "cancelled")
-                root.feedback = i18n("Authorization cancelled.");
+                root.feedback = verb === "build" ? i18n("Setup cancelled.") : i18n("Authorization cancelled.");
             else if (reply.result === "timeout")
                 root.feedback = i18n("The system took too long to respond. Try again.")
             else if (reply.result === "error")
@@ -54,6 +64,14 @@ ColumnLayout {
         }
     }
 
+    function cancelBuild() {
+        if (!buildJob || cancelling)
+            return;
+        cancelling = true;
+        exec.connectSource("/usr/bin/python3 -I '" + script.replace(/'/g, "'\\''") + "' cancel-build " + buildJob);
+    }
+
+    Component.onDestruction: if (buildJob && exec) cancelBuild()
     Component.onCompleted: if (visible) request("status")
     onVisibleChanged: if (visible && exec) request("status")
 
@@ -71,17 +89,25 @@ ColumnLayout {
                 return i18n("Enabled for this account. NetWatch will use the collector when per-application samples are available.")
             if (root.collectorState.manageable)
                 return root.configured ? i18n("Activation is incomplete for this account.") : i18n("Installed. Enable it for this account to count UDP and QUIC traffic.")
+            if (root.buildLocally)
+                return i18n("Compile the sources included with this widget. Cargo may download dependencies. You will authorize a locally built system package from your account and enable it for this account.")
             if (root.collectorState.provider)
                 return i18n("Count UDP, QUIC and short-lived connections. Installation requires administrator authorization.")
             return root.collectorState.installed ? i18n("The installed package needs attention.") : i18n("Use the setup guide to install the collector on this system.")
         }
     }
 
+    QQC2.Label {
+        visible: root.buildLocally && (root.collectorState?.buildTools?.length ?? 0) > 0
+        Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        wrapMode: Text.Wrap
+        text: visible ? i18n("Build tools to install: %1", root.collectorState.buildTools.join(", ")) : ""
+    }
     QQC2.Button {
-        visible: !!(root.collectorState?.provider || (root.collectorState?.manageable && !root.ready))
+        visible: !!(root.buildLocally || root.collectorState?.provider || (root.collectorState?.manageable && !root.ready))
         enabled: !root.pending
         text: root.collectorState?.installed ? i18n("Enable for this account") : i18n("Install and enable…")
-        onClicked: root.request(root.collectorState.installed ? "enable" : "install")
+        onClicked: root.request(root.buildLocally ? "build" : (root.collectorState.installed ? "enable" : "install"))
     }
     QQC2.Button {
         visible: !!root.collectorState?.manageable && root.configured
@@ -110,10 +136,17 @@ ColumnLayout {
     }
     QQC2.Label {
         visible: root.pending !== "" && root.pending !== "status" || root.feedback !== ""
-        text: root.pending && root.pending !== "status" ? i18n("Waiting for the system…") : root.feedback
+        text: root.pending === "build" ? i18n("Building, installing and enabling the collector…")
+              : root.pending && root.pending !== "status" ? i18n("Waiting for the system…") : root.feedback
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+    }
+    QQC2.Button {
+        visible: root.pending === "build"
+        enabled: !root.cancelling
+        text: i18n("Cancel setup")
+        onClicked: root.cancelBuild()
     }
     QQC2.Button {
         visible: !root.collectorState && !root.pending

@@ -10,11 +10,11 @@ The collector requires Linux with cgroup v2, systemd, and cgroup eBPF support. T
 
 ### Arch Linux, CachyOS, Fedora KDE and Ubuntu/Kubuntu
 
-Open **NetWatch Settings → Monitoring → Optional IP collector**. If a configured system repository provides a trusted collector package, **Install and enable…** installs it system-wide, then enables the socket for the desktop account that requested it. Plasma can ask for administrator authorization for each step. Cancelling the second prompt leaves the package installed, ready to enable later. Installing the package alone leaves every account disabled. With an existing package, each user can choose **Enable for this account**.
+Open **NetWatch Settings → Monitoring → Optional IP collector**. **Install and enable…** installs the collector system-wide and enables the socket for the requesting desktop account. On x86-64 and ARM64, if the repositories have no suitable collector package, NetWatch builds one from the sources shipped with the widget. It shows any build tools to install before you start. The local-build option is available to desktop accounts in the system administrator group (`wheel` or `sudo`). You authorize a package built from your copy of the widget. Install the widget from a source you trust. Compilation runs as your desktop user. Cargo can download the dependencies pinned by the bundled lockfile. The temporary build directory is removed when setup finishes or fails. Build tools and Cargo’s dependency cache stay available for later builds. **Cancel setup** stops the compiler. A package transaction already in progress finishes before cleanup. Plasma can ask for administrator authorization for each step. Cancelling the final activation prompt leaves the package installed, ready to enable later. Installing the package alone leaves every account disabled. With an existing package, each user can choose **Enable for this account**.
 
-The widget follows the system's repository configuration and package selection. Arch/CachyOS requires trusted pacman package signatures. Fedora uses DNF5 and RPM signatures. It checks cached metadata when Settings opens. Use **Check repositories for the collector** to refresh it. Ubuntu 24.04 LTS and later use APT's authenticated archive metadata and the system Python APT bindings (`python3-apt`). Fedora Atomic desktops use the guide. An administrator manages signing keys and repositories outside the widget.
+The widget follows the system's repository configuration and package selection. Arch/CachyOS requires trusted pacman package signatures. Fedora uses DNF5 and RPM signatures. It checks cached metadata when Settings opens. Local compilation works with an empty collector package cache. Ubuntu 24.04 LTS and later use APT's authenticated archive metadata and the system Python APT bindings (`python3-apt`). Fedora Atomic desktops use the guide. An administrator manages signing keys and repositories outside the widget.
 
-Administrators can [build and distribute native packages](#publish-native-packages). Systems without a suitable repository, including other distributions, show the setup guide. For an existing manual installation, use the manual instructions below.
+Administrators can [build and distribute native packages](#publish-native-packages). Other distributions and unsupported architectures can use the setup guide. For an existing manual installation, use the manual instructions below.
 
 ### Manual installation
 
@@ -81,7 +81,7 @@ You can also read the `appCollector` field in `$XDG_RUNTIME_DIR/netwatch/live.js
 
 ## Disable or uninstall
 
-For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. The widget uses RPM or dpkg for exact removal, so a dependent package can block the operation. Updates use the usual system package manager and preserve enabled accounts.
+For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. The widget uses RPM or dpkg for exact removal, so a dependent package can block the operation. Repository packages receive updates through the system package manager. To rebuild a locally installed collector after updating the widget, uninstall the collector and run setup again, then re-enable the desired accounts.
 
 Removing a widget from the panel leaves other widgets and accounts alone. Traffic history belongs to the user. To erase it, use **NetWatch Settings → History → Clear History…**.
 
@@ -103,6 +103,10 @@ sudo systemctl daemon-reload
 
 To migrate from a manual installation, complete these steps before installing the native package, then enable the desired accounts again.
 
+## Refresh the bundled sources
+
+After changing the Rust sources, lockfile, units or packaging recipes, run `python3 collector/bundle-sources.py` from the project root. CI checks the bundled inputs against this checkout.
+
 ## Publish native packages
 
 CI builds Ubuntu DEB and Fedora RPM artifacts for x86-64 and ARM64 from the static release binary. To reproduce a package, run the matching command in the target distribution on the target architecture. Ubuntu needs `dpkg-deb`. Fedora needs `rpm-build` and `systemd-rpm-macros`.
@@ -112,7 +116,7 @@ collector/native/build deb /path/to/netwatch-collector ./dist
 collector/native/build rpm /path/to/netwatch-collector ./dist
 ```
 
-For Ubuntu, import the DEB into the distribution repository or your signed APT archive and publish its signed Release metadata. For Fedora, sign the RPM with your repository key and publish it with the repository metadata. The graphical installer becomes available once the desktop's package manager knows about that package and trusts the publisher. CI uses disposable test keys to verify the lifecycle. Release artifacts need production repository signing before distribution to users.
+For Ubuntu, import the DEB into the distribution repository or your signed APT archive and publish its signed Release metadata. For Fedora, sign the RPM with your repository key and publish it with the repository metadata. The graphical installer prefers a trusted repository package when available. CI uses disposable test keys to verify the lifecycle. Release artifacts need production repository signing before distribution to users.
 
 ### Arch package
 

@@ -26,7 +26,7 @@ The Python daemon measures interface totals and uses TCP socket counters to esti
 
 1. Open **Monitoring** in the NetWatch settings.
 2. Select **Per application** and apply the change.
-3. Under **Optional IP collector**, select **Install and enable…** and authorize the system prompts. This action appears when a configured repository provides a trusted `netwatch-collector` package on Arch Linux/CachyOS, Fedora KDE with DNF5, or Ubuntu/Kubuntu. Otherwise select **Open collector setup guide**.
+3. Under **Optional IP collector**, select **Install and enable…** and authorize the system prompts. On Arch Linux/CachyOS, Fedora KDE with DNF5, and Ubuntu/Kubuntu, NetWatch can compile the bundled sources and install the resulting native package. If a trusted repository already provides the collector, NetWatch uses that package. Other systems show the setup guide.
 4. **Current source** shows **Linux IP collector** once NetWatch receives IP samples. NetWatch uses TCP socket counters while the collector is unavailable.
 
 **Disable for this account** stops collection for your desktop user. **Uninstall collector…** removes the system package for all users. Both keep traffic history. Removing a widget from the panel only removes that widget. [Collector setup and cleanup](collector/README.md#install-the-collector-for-one-user)
