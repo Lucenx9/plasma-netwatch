@@ -285,6 +285,24 @@ class SamplingTest(unittest.TestCase):
             "sampleOffsets": list(range(-59000, 1, 1000)),
         })
 
+    def test_unattributed_row_tracks_unmatched_bytes_in_each_sample(self):
+        daemon = self.daemon()
+
+        def sample(interface_rx, interface_tx, socket_rx):
+            self.now += 1
+            self.ifaces = {"eth0": (interface_rx, interface_tx)}
+            self.sockets = [self.sock(socket_rx)]
+            daemon.tick()
+            return [(app["dl"], app["ul"]) for app in self.live()["apps"] if app.get("unattributed")]
+
+        self.assertEqual(sample(0, 0, 0), [])
+        self.assertEqual(sample(150, 0, 100), [(50, 0)])
+        self.assertEqual(sample(250, 0, 200), [])
+        self.assertEqual(sample(350, 30, 300), [(0, 30)])
+        self.assertEqual(sample(350, 30, 300), [])
+        daemon.flush()
+        self.assertEqual(daemon.hist.app_today(daemon.day)["unattributed"], (50, 30))
+
     def test_coverage_is_unknown_when_excluded_interfaces_carry_traffic(self):
         daemon = self.daemon(excludedInterfaces=["usb0"])
         self.ifaces = {"eth0": (0, 0), "usb0": (0, 0)}

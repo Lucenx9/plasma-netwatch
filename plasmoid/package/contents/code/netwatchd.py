@@ -874,7 +874,7 @@ class Daemon:
                 pa = self.pend_app.setdefault("unattributed", [("Unattributed traffic", "network-workgroup"), 0, 0])
                 pa[1] += un_rx
                 pa[2] += un_tx
-            if un_rx + un_tx > 0 or any(a["dl"] + a["ul"] for a in apps):
+            if un_rx or un_tx:
                 apps.append({"id": "unattributed", "name": "Unattributed traffic", "icon": "network-workgroup",
                              "unattributed": True, "unknown": False, "flatpak": False,
                              "dl": un_rx / dt, "ul": un_tx / dt,
