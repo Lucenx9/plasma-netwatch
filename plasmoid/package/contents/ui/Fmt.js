@@ -19,17 +19,22 @@ function _num(v) {
     return Math.round(v).toString();
 }
 
+// All formats round to whole numbers near a unit boundary.
+function _displayAmount(value, scale, unit) {
+    while (Math.round(value) >= scale.base && unit < scale.names.length - 1) {
+        value = Math.max(1, value / scale.base);
+        unit++;
+    }
+    return { value: value, index: unit };
+}
+
 // Rate, e.g. "2.41 MB/s", "318 KB/s". Never smaller than the K unit.
 function rate(bytesPerSec, units) {
     if (bytesPerSec === undefined || bytesPerSec === null || isNaN(bytesPerSec))
         return "—";
     const s = _scale(units);
-    let v = bytesPerSec * s.mul / s.base;
-    let i = 1;
-    while (v >= s.base && i < s.names.length - 1) {
-        v /= s.base;
-        i++;
-    }
+    const amount = _displayAmount(bytesPerSec * s.mul / s.base, s, 1);
+    const v = amount.value, i = amount.index;
     let txt;
     if (i === 1)
         txt = v < 10 ? v.toFixed(1) : Math.round(v).toString();
@@ -49,15 +54,10 @@ function short(bytesPerSec, units) {
     if (bytesPerSec === undefined || bytesPerSec === null || isNaN(bytesPerSec))
         return "—";
     const s = _scale(units);
-    let v = bytesPerSec * s.mul / s.base;
-    const suf = ["K", "M", "G", "T"];
-    let i = 0;
-    while (v >= s.base && i < suf.length - 1) {
-        v /= s.base;
-        i++;
-    }
-    const txt = v < 10 && i > 0 ? v.toFixed(1) : Math.round(v).toString();
-    return txt + suf[i];
+    const amount = _displayAmount(bytesPerSec * s.mul / s.base, s, 1);
+    const v = amount.value;
+    const txt = v < 10 && amount.index > 1 ? v.toFixed(1) : Math.round(v).toString();
+    return txt + ["K", "M", "G", "T"][amount.index - 1];
 }
 
 // Amount of data, e.g. "6.3 GB", "712 MB". Bits mode still shows bytes:
@@ -66,12 +66,8 @@ function bytes(n, units) {
     if (n === undefined || n === null || isNaN(n))
         return "—";
     const s = _scale(units === "binary" ? "binary" : "bytes");
-    let v = n;
-    let i = 0;
-    while (v >= s.base && i < s.names.length - 1) {
-        v /= s.base;
-        i++;
-    }
+    const amount = _displayAmount(n, s, 0);
+    const v = amount.value, i = amount.index;
     if (i === 0)
         return Math.round(v) + " " + s.names[0];
     return _num(v) + " " + s.names[i];

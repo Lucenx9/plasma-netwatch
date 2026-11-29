@@ -13,7 +13,11 @@ ColumnLayout {
     required property var backend
     property string appId: ""
     signal back()
-    signal showConnections(string filter)
+    signal showConnections(string filter, string applicationId)
+
+    function focusBack(reason) {
+        (backButton.visible ? backButton : page).forceActiveFocus(reason);
+    }
 
     // Keep the last known data so the page doesn't go blank when an app's
     // last connection closes while it's open.
@@ -68,12 +72,13 @@ ColumnLayout {
                 Layout.bottomMargin: 0
                 spacing: page.gutter
                 PlasmaComponents3.ToolButton {
+                    id: backButton
                     icon.name: mirrored ? "go-next" : "go-previous"
                     text: i18n("Back to Applications")
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     onClicked: page.back()
                     PlasmaComponents3.ToolTip.text: text
-                    PlasmaComponents3.ToolTip.visible: hovered
+                    PlasmaComponents3.ToolTip.visible: hovered || visualFocus
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
                 AppIcon {
@@ -211,7 +216,7 @@ ColumnLayout {
                 SectionHeader {
                     title: i18n("Connections")
                     link: page.conns.length ? i18n("View all") : ""
-                    onLinkActivated: page.showConnections(page.app ? page.app.name : "")
+                    onLinkActivated: page.showConnections(page.a.name, page.appId)
                     Layout.bottomMargin: Kirigami.Units.smallSpacing
                 }
                 Repeater {
@@ -224,7 +229,9 @@ ColumnLayout {
                         readonly property var modelData: JSON.parse(payload)
                         activeFocusOnTab: true
                         Layout.fillWidth: true
-                        onClicked: page.showConnections(modelData.host || modelData.ip)
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        onClicked: page.showConnections(modelData.host || modelData.ip, "")
                         readonly property string rateText: modelData.rx === null ? "—" : page.liveRate(modelData.dl + modelData.ul)
                         text: modelData.host || Fmt.ipPort(modelData.ip, modelData.port)
                         Accessible.description: modelData.proto + " · " + modelData.state + " · " + rateText

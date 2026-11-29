@@ -129,6 +129,8 @@ PlasmaComponents3.ScrollView {
                     Layout.fillWidth: true
                     activeFocusOnTab: !modelData.unattributed
                     hoverEnabled: !modelData.unattributed
+                    Keys.onReturnPressed: clicked()
+                    Keys.onEnterPressed: clicked()
                     onClicked: if (!modelData.unattributed) page.openApp(modelData.id)
                     text: modelData.name
                     Accessible.description: i18n("Download %1, upload %2", Fmt.rate(modelData.dl, page.units), Fmt.rate(modelData.ul, page.units))

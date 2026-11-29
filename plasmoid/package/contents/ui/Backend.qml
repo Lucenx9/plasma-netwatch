@@ -18,7 +18,7 @@ Item {
     property bool starting: true      // until the first snapshot arrives
     property string lastError: ""
     property string statusLog: ""
-    property real now: Date.now() / 1000
+    readonly property real now: _details?.ts ?? _now
     property bool detailsVisible: true
 
     readonly property var cfg: Plasmoid.configuration
@@ -49,10 +49,8 @@ Item {
     // Publish popup data on demand while the panel continues to use live.
     onLiveChanged: if (detailsVisible) _details = live
     onDetailsVisibleChanged: {
-        if (detailsVisible) {
+        if (detailsVisible)
             _details = live;
-            now = _now;
-        }
     }
 
     // ---- helpers ----------------------------------------------------------
@@ -131,8 +129,6 @@ Item {
     function poll() {
         run("cat " + runDir + "/live.json", function (out) {
             backend._now = Date.now() / 1000;
-            if (detailsVisible)
-                backend.now = backend._now;
             if (!out)
                 return;
             let d;

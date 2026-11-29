@@ -83,6 +83,7 @@ The identifiers in this table refer to the [NetWatch v2 design](../docs/design/P
 Run these commands from the repository root.
 
 - Run the daemon tests with `python3 -m unittest discover plasmoid/tests`.
+- Run the QML tests in a Plasma session with the Qt 6 command `qmltestrunner -import plasmoid/tests/qml/imports -input plasmoid/tests/qml`. The test import supplies the applet configuration.
 - Run the Plasma smoke test with `./plasmoid/tests/smoke-plasma.sh`.
 - Check the daemon status with `python3 plasmoid/package/contents/code/netwatchd.py status`.
 

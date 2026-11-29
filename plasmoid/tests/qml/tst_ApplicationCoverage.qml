@@ -47,6 +47,7 @@ Item {
             toggle.checked = false;
             monitor.apps = [];
             settingsRequest.clear();
+            opened.clear();
         }
 
         function test_clickSurvivesRateUpdate() {
@@ -64,6 +65,25 @@ Item {
             compare(opened.signalArguments[0][0], app.id);
         }
 
+        function test_tabScrollsToAppAndReturnOpensIt() {
+            monitor.apps = Array.from({ length: 24 }, (_, i) => ({
+                id: "app" + i, name: "App " + i, dl: 24 - i, ul: 0, procs: 1, conns: 1
+            }));
+            verify(page.focusApp("app0", Qt.TabFocusReason));
+            for (let i = 1; i <= 12; i++) {
+                keyClick(Qt.Key_Tab);
+                const row = page.Window.window.activeFocusItem;
+                compare(row.objectName, "app-app" + i);
+                const list = row.ListView.view;
+                verify(waitForPolish(page.Window.window));
+                const y = row.mapToItem(list, 0, 0).y;
+                verify(y >= -1 && y + row.height <= list.height + 1);
+            }
+            keyClick(Qt.Key_Return);
+            compare(opened.count, 1);
+            compare(opened.signalArguments[0][0], "app12");
+        }
+
         function test_settingsRequireExplicitAction() {
             verify(toggle.visible);
             verify(!summary.visible);
@@ -73,6 +93,7 @@ Item {
             tryCompare(settings, "visible", true);
             verify(hint.visible);
             compare(settingsRequest.count, 0);
+            verify(waitForPolish(page.Window.window));
             mouseClick(settings);
             compare(settingsRequest.count, 1);
         }

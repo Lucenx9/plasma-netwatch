@@ -55,15 +55,38 @@ Item {
         function test_historySummaryAtTwoWidths() {
             advanced.visible = false;
             historyPage.visible = true;
-            historyPage.width = 360;
             const period = findChild(historyPage, "historyPeriod");
             const legend = findChild(historyPage, "historyLegend");
+            // Force the wrap even when the installed font fits on one line at 360 px.
+            historyPage.width = Math.min(360, period.implicitWidth + legend.implicitWidth);
             tryVerify(() => legend.y >= period.y + period.height);
             verify(!period.truncated);
             const usage = findChild(historyPage, "limitUsage").text;
             verify(usage.includes("100 GB") && usage.includes("250 GB"), usage);
             historyPage.width = 760;
             tryVerify(() => Math.abs(legend.y - period.y) < period.height / 2);
+        }
+
+        function test_hourlyTimelineInMirroredPopup() {
+            const history = monitor.history;
+            const bars = Array.from({ length: 24 }, (_, i) => ({
+                t: 1730000000 + i * 3600, rx: i < 12 ? 100 : 0, tx: 0, future: i >= 12
+            }));
+            monitor.history = { interfaces: [], data: { all: { day: { bars } } } };
+            advanced.LayoutMirroring.enabled = true;
+            advanced.LayoutMirroring.childrenInherit = true;
+            advanced.visible = true;
+            try {
+                verify(waitForPolish(advanced.Window.window));
+                const strip = findChild(advanced, "hourlyBars");
+                const first = strip.children[0];
+                const last = strip.children[bars.length - 1];
+                verify(first.x < last.x);
+                compare(strip.firstFutureIndex, 12);
+            } finally {
+                advanced.LayoutMirroring.enabled = false;
+                monitor.history = history;
+            }
         }
 
         function test_advancedFocusAndEmptyChart() {

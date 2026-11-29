@@ -13,18 +13,27 @@ ColumnLayout {
     id: page
     required property var backend
     required property bool updating
-    property string filter: ""
+    readonly property alias filter: search.text
+    property string applicationId: ""
     property string expandedId: ""
-    signal filterEdited(string text)
     signal openApp(string id)
 
     readonly property bool showClosed: Plasmoid.configuration.showClosed && Plasmoid.configuration.keepClosed
     readonly property string units: backend.units
 
+    function setFilter(text, appId) {
+        search.text = text;
+        applicationId = appId;
+    }
+
     function connectionRows() {
         const f = filter.trim().toLowerCase();
-        const matches = c => !f || [c.host, c.ip, c.appName, c.svc, c.proto, String(c.port)]
-            .some(x => x && String(x).toLowerCase().indexOf(f) >= 0);
+        const matches = c => {
+            if (applicationId)
+                return c.app === applicationId;
+            return !f || [c.host, c.ip, c.appName, c.svc, c.proto, String(c.port)]
+                .some(x => x && String(x).toLowerCase().indexOf(f) >= 0);
+        };
         const connections = backend.connections;
         const allActive = connections.filter(c => !c.closedAt);
         const active = allActive.filter(matches);
@@ -58,10 +67,9 @@ ColumnLayout {
             id: search
             Layout.fillWidth: true
             placeholderText: i18n("Search domains, IPs, apps…")
-            text: page.filter
-            // textChanged, not textEdited: the clear button calls clear(),
-            // which emits no textEdited.
-            onTextChanged: if (text !== page.filter) page.filterEdited(text)
+            objectName: "connectionSearch"
+            // Editing or clearing the app name returns to a free-text search.
+            onTextChanged: page.applicationId = ""
         }
         PlasmaComponents3.CheckBox {
             text: i18n("Show closed")
@@ -86,6 +94,7 @@ ColumnLayout {
             spacing: 1
 
             delegate: Loader {
+                required property int index
                 required property string payload
                 width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
                 sourceComponent: row.isHeader ? headerComp : connComp
@@ -144,8 +153,16 @@ ColumnLayout {
 
                 PlasmaComponents3.ItemDelegate {
                     id: connectionButton
+                    objectName: "connection-" + card.c.id
+                    focus: true
                     activeFocusOnTab: true
+                    onActiveFocusChanged: if (activeFocus) {
+                        list.currentIndex = index;
+                        list.positionViewAtIndex(index, ListView.Contain);
+                    }
                     Layout.fillWidth: true
+                    Keys.onReturnPressed: clicked()
+                    Keys.onEnterPressed: clicked()
                     onClicked: page.expandedId = card.expanded ? "" : card.c.id
                     text: card.c.host || Fmt.ipPort(card.c.ip, card.c.port)
                     Accessible.description: (card.c.appName ? card.c.appName + " · " : "") + card.c.proto
