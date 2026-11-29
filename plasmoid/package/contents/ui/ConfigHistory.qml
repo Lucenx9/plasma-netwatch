@@ -80,7 +80,9 @@ KCM.SimpleKCM {
 
         ColumnLayout {
             Kirigami.FormData.label: i18n("Resolution:")
+            Kirigami.FormData.buddyFor: resolution
             QQC2.ComboBox {
+                id: resolution
                 readonly property var keys: [24, 48, 168]
                 model: [i18n("Per minute for 24 hours"), i18n("Per minute for 48 hours"), i18n("Per minute for 7 days")]
                 currentIndex: Math.max(0, keys.indexOf(page.cfg_minuteResolutionHours))
@@ -101,8 +103,9 @@ KCM.SimpleKCM {
 
         ColumnLayout {
             Kirigami.FormData.label: i18n("Count interfaces:")
-            Kirigami.FormData.buddyFor: countVirtual
+            Kirigami.FormData.buddyFor: physicalInterfaces.count ? physicalInterfaces.itemAt(0) || countVirtual : countVirtual
             Repeater {
+                id: physicalInterfaces
                 model: page.interfaces.filter(i => i.kind !== "virtual" && i.kind !== "vpn")
                 QQC2.CheckBox {
                     required property var modelData
@@ -115,7 +118,19 @@ KCM.SimpleKCM {
             QQC2.CheckBox {
                 id: countVirtual
                 readonly property var virt: page.interfaces.filter(i => i.kind === "virtual" || i.kind === "vpn").map(i => i.name)
-                text: virt.length ? i18n("Virtual and VPN interfaces (%1)", virt.join(", ")) : i18n("Virtual and VPN interfaces (bridges, containers, tunnels)")
+                text: virt.length ? i18n("Virtual and VPN interfaces") : i18n("Virtual and VPN interfaces (bridges, containers, tunnels)")
+                Accessible.description: interfaceNames.text
+            }
+            QQC2.Label {
+                id: interfaceNames
+                objectName: "virtualInterfaceNames"
+                visible: countVirtual.virt.length > 0
+                Layout.maximumWidth: Math.min(page.availableWidth, Kirigami.Units.gridUnit * 20)
+                text: countVirtual.virt.join(", ")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+                opacity: 0.7
             }
             QQC2.Label {
                 visible: page.interfaces.length === 0
@@ -141,6 +156,16 @@ KCM.SimpleKCM {
             to: 100000
             stepSize: 10
             editable: true
+            live: true
+            // Some desktop styles insert group separators before typing is complete.
+            valueFromText: (text, locale) => {
+                const digits = text.split(locale.groupSeparator).join("").trim();
+                try {
+                    return digits ? Number.fromLocaleString(locale, digits) : limitGB.value;
+                } catch (error) {
+                    return limitGB.value;
+                }
+            }
         }
         QQC2.SpinBox {
             id: cycleDay
@@ -151,16 +176,23 @@ KCM.SimpleKCM {
         }
         RowLayout {
             Kirigami.FormData.label: i18n("Notify:")
+            Kirigami.FormData.buddyFor: notify
             enabled: limitEnabled.checked
             QQC2.CheckBox { id: notify; text: i18n("When usage reaches") }
             QQC2.SpinBox {
                 id: warnPct
+                objectName: "warningThreshold"
                 enabled: notify.checked
+                editable: true
+                live: true
+                Accessible.name: i18n("Warning threshold (percent)")
                 from: 50
                 to: 100
                 stepSize: 5
-                textFromValue: v => i18nc("percent", "%1 %", v)
-                valueFromText: t => parseInt(t)
+            }
+            QQC2.Label {
+                text: warnPct.locale.percent
+                enabled: notify.checked
             }
         }
 
