@@ -6,6 +6,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+try:
+    import apt_pkg
+except ImportError:
+    apt_pkg = None
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "package/contents/code"))
 import collectorctl as ctl
 
@@ -49,6 +54,19 @@ class CollectorSettingsTest(unittest.TestCase):
         self.assertIn("--no-remove", command)
         self.assertIn("APT::Get::AllowUnauthenticated=false", command)
         self.assertEqual(command[-1], "netwatch-collector=1.2-3")
+
+    @unittest.skipIf(apt_pkg is None, "requires python3-apt")
+    def test_apt_ignores_deb822_comments_when_reading_source_stanzas(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "example.sources"
+            source.write_text(
+                "# Disabled source\n# Types: deb\n\n"
+                "# First active source\nTypes: deb\nURIs: https://example.org/first\nSuites: ./\n\n"
+                "# Second active source\nTrusted: no\nTypes: deb\nURIs: https://example.org/second\nSuites: ./\n"
+            )
+            self.assertTrue(ctl.apt_checks_signatures(f"{source}:1", apt_pkg))
+            self.assertFalse(ctl.apt_checks_signatures(f"{source}:2", apt_pkg))
+            self.assertFalse(ctl.apt_checks_signatures(f"{source}:3", apt_pkg))
 
     def test_apt_checks_installed_rust_before_building(self):
         for installed, expected in (("1.85.0", ["rustc"]), ("1:1.88.0+dfsg", [])):
@@ -138,6 +156,29 @@ class CollectorSettingsTest(unittest.TestCase):
             self.assertEqual(ctl.action("build"), {"result": "ok"})
             self.assertEqual(auth.call_count, 2)
             self.assertEqual(auth.call_args.args, (ctl.MANAGE, "enable"))
+
+    def test_build_rechecks_debian_package_state_before_installing(self):
+        for state in ("unpacked ok", "half-installed reinstreq", "installed ok"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as cache, \
+                 patch.object(ctl, "build_cache", return_value=Path(cache)), \
+                 patch.object(ctl, "desktop_admin", return_value=True), \
+                 patch.object(ctl.os, "geteuid", return_value=1000), \
+                 patch.object(ctl.os, "access", return_value=True), \
+                 patch.object(ctl.platform, "machine", return_value="x86_64"), \
+                 patch.object(ctl, "package_manager", return_value="apt"), \
+                 patch.object(ctl, "run", side_effect=[result(code=1), result(state), result(state)]), \
+                 patch.object(ctl, "unit_properties", return_value={"LoadState": "not-found"}), \
+                 patch.object(ctl, "provider_for", return_value=""), \
+                 patch.object(ctl, "missing_tools", return_value=[]), \
+                 patch.object(ctl, "build_package", return_value=Path(cache) / "collector.deb"), \
+                 patch.object(ctl, "authorize", return_value={"result": "ok"}) as auth:
+                reply = ctl.action("build")
+                if state == "installed ok":
+                    auth.assert_called_once_with(ctl.MANAGE, "enable")
+                    self.assertEqual(reply, {"result": "ok"})
+                else:
+                    auth.assert_not_called()
+                    self.assertEqual(reply, {"result": "unavailable"})
 
     def test_cancelling_build_tools_skips_compilation(self):
         with patch.object(ctl, "desktop_admin", return_value=True), patch.object(ctl.os, "geteuid", return_value=1000), \

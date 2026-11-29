@@ -1004,6 +1004,27 @@ class Daemon:
                 pending[0] += rx
                 pending[1] += tx
 
+    def credit_scope_rows(self, rows, groups, visible_tcp):
+        attributed_rx = attributed_tx = 0
+        scope_credits = {}
+        for cg, peer, rx, tx in rows:
+            identity = self.covered_scopes.get(cg)
+            if not identity:
+                continue
+            loop = is_loopback(peer)
+            if not self.socket_included(self.cfg, loop, not loop and is_lan(peer)):
+                continue
+            akey, meta = identity
+            host = self.res.get(peer) if self.cfg["resolveNames"] else None
+            self.credit(self.app_group(groups, akey, meta), host or peer, rx, tx)
+            # Leave only credit that could overlap a returning socket's delta.
+            visible_rx, visible_tx = visible_tcp.get((cg, peer), (0, 0))
+            scope_credits[cg, peer] = (max(0, rx - visible_rx), max(0, tx - visible_tx))
+            if not loop:
+                attributed_rx += rx
+                attributed_tx += tx
+        return (attributed_rx, attributed_tx), scope_credits
+
     def update_connection_history(self, current, time_wait, now):
         cfg = self.cfg
         keep = cfg["keepClosed"]
@@ -1024,7 +1045,7 @@ class Daemon:
 
     def subtract_scope_overlap(self, cgroup, peer, rx, tx):
         # A returning socket spans two samples. IP accounting is per scope and
-        # peer, so share its credit across returning sockets for that peer.
+        # peer, so share the remaining credit across returning sockets for that peer.
         key = (cgroup, peer)
         scope_rx, scope_tx = self._scope_credits.get(key, (0, 0))
         overlap_rx, overlap_tx = min(rx, scope_rx), min(tx, scope_tx)
@@ -1068,6 +1089,7 @@ class Daemon:
         attributed = [0, 0]
         current = {}
         time_wait = {}
+        visible_scope_tcp = collections.defaultdict(lambda: [0, 0])
         for s in window.sockets:
             if s.proto == "tcp" and s.state == 10:
                 continue  # listening
@@ -1093,6 +1115,7 @@ class Daemon:
             prev = self.last_conns.get(key, missed)
             if prev and prev["tuple"] != tup:
                 prev = None
+            returning = missed is not None and prev is missed
             closed = self.closed.pop(key, None)
             drx = dtx = 0
             if s.rx is not None and not baseline:
@@ -1117,6 +1140,12 @@ class Daemon:
                 "tuple": tup,
             }
             current[key] = conn
+            covered = s.uid == my_uid and s.cgroup in self.covered_scopes
+            if covered and prev is not None and not returning:
+                # Only adjacent TCP samples describe this window alone.
+                visible = visible_scope_tcp[s.cgroup, s.rip]
+                visible[0] += drx
+                visible[1] += dtx
             if akey:
                 g = self.app_group(groups, akey, meta)
                 g["conns"] += 1
@@ -1124,33 +1153,19 @@ class Daemon:
                     g["pids"].add(pid)
                     g["infos"].append(info)
                 # Socket rates remain visible on the individual connection.
-                covered = s.uid == my_uid and s.cgroup in self.covered_scopes
                 if not covered:
-                    if missed is not None and prev is missed:
+                    if returning:
                         drx, dtx = self.subtract_scope_overlap(s.cgroup, s.rip, drx, dtx)
                     self.credit(g, host or s.rip, drx, dtx)
                     if not loop:
                         attributed[0] += drx
                         attributed[1] += dtx
 
-        scope_credits = {}
-        for cg, peer, rx, tx in window.scope_rows:
-            identity = self.covered_scopes.get(cg)
-            if not identity:
-                continue
-            loop = is_loopback(peer)
-            if not self.socket_included(cfg, loop, not loop and is_lan(peer)):
-                continue
-            akey, meta = identity
-            host = self.res.get(peer) if cfg["resolveNames"] else None
-            self.credit(self.app_group(groups, akey, meta), host or peer, rx, tx)
-            scope_credits[cg, peer] = (rx, tx)
-            if not loop:
-                attributed[0] += rx
-                attributed[1] += tx
+        (scope_rx, scope_tx), self._scope_credits = self.credit_scope_rows(window.scope_rows, groups, visible_scope_tcp)
+        attributed[0] += scope_rx
+        attributed[1] += scope_tx
 
         keep = cfg["keepClosed"]
-        self._scope_credits = scope_credits
         self.update_connection_history(current, time_wait, now)
         self.socket_cfg = cfg
 
