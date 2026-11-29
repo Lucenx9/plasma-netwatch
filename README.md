@@ -37,8 +37,6 @@ The Python daemon measures interface totals and uses TCP socket counters to esti
 | --- | --- |
 | [plasmoid/](plasmoid/README.md) | The installable widget in `package/`, its QML views, the Python daemon, and tests. The daemon stores traffic history in SQLite. |
 | [collector/](collector/) | The optional Rust collector, its eBPF accounting code, and systemd units. |
-| [docs/design/](docs/design/) | The original HTML design prototypes and their assets. |
-| [docs/design/chats/](docs/design/chats/) | The design conversation that accompanied the prototypes. |
 
 ## License
 
