@@ -25,8 +25,6 @@ PlasmaExtras.Representation {
     readonly property bool advanced: Plasmoid.configuration.advancedView
     readonly property var net: backend.live && backend.live.network ? backend.live.network : ({})
 
-    collapseMarginsHint: true
-
     Layout.minimumWidth: Kirigami.Units.gridUnit * (advanced ? 48 : 20)
     Layout.preferredWidth: Kirigami.Units.gridUnit * (advanced ? 54 : 23.5)
     Layout.minimumHeight: Kirigami.Units.gridUnit * 24
@@ -102,6 +100,7 @@ PlasmaExtras.Representation {
 
             RowLayout {
                 Layout.fillWidth: true
+                Layout.margins: Kirigami.Units.smallSpacing
                 spacing: Kirigami.Units.smallSpacing * 2
 
                 Kirigami.Icon {
@@ -256,10 +255,10 @@ PlasmaExtras.Representation {
 
             LimitedBanner {
                 Layout.fillWidth: true
-                Layout.margins: Kirigami.Units.smallSpacing * 2
+                Layout.margins: Kirigami.Units.smallSpacing * 3
                 Layout.bottomMargin: 0
                 backend: full.backend
-                visible: full.backend.limited && full.view !== "app" && full.view !== "history"
+                visible: full.backend.limited && (full.view === "apps" || full.view === "conns")
                 onConfigure: full.configure()
             }
 
@@ -273,6 +272,7 @@ PlasmaExtras.Representation {
                     backend: full.backend
                     onOpenApp: id => full.openApp(id)
                     onShowApps: full.view = "apps"
+                    onConfigure: full.configure()
                 }
                 AppsPage {
                     backend: full.backend
@@ -304,14 +304,36 @@ PlasmaExtras.Representation {
     footer: PlasmaExtras.PlasmoidHeading {
         position: PlasmaComponents3.ToolBar.Footer
         visible: !full.advanced || full.backend.unavailable
+        leftPadding: Kirigami.Units.smallSpacing * 3
+        rightPadding: Kirigami.Units.smallSpacing * 2
         contentItem: RowLayout {
             PlasmaComponents3.Label {
+                id: statusLabel
                 Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.smallSpacing
+                Layout.minimumWidth: 0
                 font: Kirigami.Theme.smallFont
                 opacity: 0.75
                 elide: Text.ElideRight
-                text: {
+                readonly property bool showCoverage: full.backend.limited && (full.view === "app" || full.view === "history")
+                readonly property string shortStatus: {
+                    const b = full.backend;
+                    if (b.unavailable || !b.live)
+                        return detail;
+                    if (b.paused)
+                        return i18n("Updates paused");
+                    if (showCoverage)
+                        return b.live.coverage == null ? i18n("Limited coverage")
+                             : i18n("%1% coverage", Math.round(b.live.coverage * 100));
+                    return i18np("%1 active connection", "%1 active connections", b.activeConnections.length);
+                }
+                FontMetrics { id: footerMetrics; font: statusLabel.font }
+                text: footerMetrics.advanceWidth(detail) <= width ? detail : shortStatus
+                Accessible.description: detail
+                HoverHandler { id: statusHover }
+                PlasmaComponents3.ToolTip.text: detail
+                PlasmaComponents3.ToolTip.visible: statusHover.hovered && text !== detail
+                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+                readonly property string detail: {
                     const b = full.backend;
                     if (b.unavailable) {
                         const t = b._latest ? (new Date(b._latest.ts * 1000)).toLocaleTimeString(Qt.locale(), Locale.ShortFormat) : "";
@@ -320,12 +342,12 @@ PlasmaExtras.Representation {
                     if (!b.live)
                         return i18n("Starting…");
                     if (b.paused)
-                        return i18n("Updates paused · %1 active connections", b.activeConnections.length);
-                    if (b.limited && b.live.coverage == null)
+                        return i18np("Updates paused · %1 active connection", "Updates paused · %1 active connections", b.activeConnections.length);
+                    if (showCoverage && b.live.coverage == null)
                         return i18n("Limited monitoring coverage");
-                    if (b.limited)
+                    if (showCoverage)
                         return i18n("Partial coverage · %1% of traffic attributed", Math.round(b.live.coverage * 100));
-                    return i18n("%1 active connections · monitoring since %2", b.activeConnections.length,
+                    return i18np("%1 active connection · since %2", "%1 active connections · since %2", b.activeConnections.length,
                                 (new Date(b.live.monitoringSince * 1000)).toLocaleTimeString(Qt.locale(), Locale.ShortFormat));
                 }
             }

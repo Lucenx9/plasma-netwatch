@@ -13,7 +13,9 @@ PlasmaComponents3.ScrollView {
     required property var backend
     signal openApp(string id)
     signal showApps()
+    signal configure()
 
+    readonly property int gutter: Kirigami.Units.smallSpacing * 3
     readonly property string units: backend.units
     readonly property var topApps: backend.apps.slice().sort((a, b) => b.dl - a.dl).slice(0, 4)
     readonly property real topMax: Fmt.maxOf(topApps.map(a => a.dl + a.ul), 1)
@@ -25,12 +27,23 @@ PlasmaComponents3.ScrollView {
         width: page.availableWidth
         spacing: Kirigami.Units.largeSpacing
 
+        LimitedBanner {
+            Layout.fillWidth: true
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
+            Layout.topMargin: page.gutter
+            backend: page.backend
+            visible: page.backend.limited
+            onConfigure: page.configure()
+        }
+
         GridLayout {
             Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.largeSpacing
+            Layout.margins: page.gutter
             Layout.bottomMargin: 0
+            Layout.topMargin: page.backend.limited ? 0 : page.gutter
             columns: 2
-            columnSpacing: Kirigami.Units.largeSpacing
+            columnSpacing: page.gutter
 
             Repeater {
                 model: 2
@@ -41,13 +54,22 @@ PlasmaComponents3.ScrollView {
                     readonly property real peak: Fmt.maxOf(download ? page.backend.dlHist : page.backend.ulHist, 0)
                     readonly property real today: page.backend.live
                         ? (download ? page.backend.live.todayRx : page.backend.live.todayTx) : 0
+                    readonly property string peakText: Fmt.rate(peak, page.units)
+                    readonly property string todayText: Fmt.bytes(today, page.units)
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
                     spacing: 0
                     RowLayout {
+                        Layout.fillWidth: true
                         spacing: Kirigami.Units.smallSpacing
                         Swatch { color: metric.download ? page.backend.dlColor : page.backend.ulColor }
-                        PlasmaComponents3.Label { text: metric.download ? i18n("Download") : i18n("Upload"); font: Kirigami.Theme.smallFont; opacity: 0.75 }
+                        PlasmaComponents3.Label {
+                            Layout.fillWidth: true
+                            text: metric.download ? i18n("Download") : i18n("Upload")
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
                     }
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true
@@ -56,43 +78,45 @@ PlasmaComponents3.ScrollView {
                         fontSizeMode: Text.HorizontalFit
                         minimumPointSize: Kirigami.Theme.defaultFont.pointSize
                         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.7
-                        font.weight: Font.Light
                         font.features: { "tnum": 1 }
                     }
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true
-                        text: i18n("Peak %1 · Today %2", Fmt.rate(metric.peak, page.units), Fmt.bytes(metric.today, page.units))
+                        text: width >= summary.advanceWidth
+                            ? summary.text : i18n("Peak %1\nToday %2", metric.peakText, metric.todayText)
                         font: Kirigami.Theme.smallFont
                         opacity: 0.75
                         elide: Text.ElideRight
+                    }
+                    TextMetrics {
+                        id: summary
+                        text: i18n("Peak %1 · Today %2", metric.peakText, metric.todayText)
+                        font: Kirigami.Theme.smallFont
                     }
                 }
             }
         }
 
-        ViewBox {
+        RateChart {
             Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 6.5
-
-            TrafficGraph {
-                id: graph
-                anchors.fill: parent
-                dl: page.backend.dlHist
-                ul: page.backend.ulHist
-                dlColor: page.backend.dlColor
-                ulColor: page.backend.ulColor
-            }
-            GraphLabel { anchors.left: parent.left; anchors.top: parent.top; text: Fmt.rate(graph.maxValue, page.units) }
-            GraphLabel { anchors.right: parent.right; anchors.top: parent.top; text: page.backend.graphWindowLabel }
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
+            showLegend: false
+            sampleStart: page.backend.live?.hist?.sampleStart ?? 0
+            sampleEnd: page.backend.live?.hist?.sampleEnd ?? 0
+            plotHeight: Math.min(Kirigami.Units.gridUnit * 6.5, page.height * 0.24)
+            dl: page.backend.dlHist
+            ul: page.backend.ulHist
+            dlColor: page.backend.dlColor
+            ulColor: page.backend.ulColor
+            units: page.units
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
-            Layout.bottomMargin: Kirigami.Units.largeSpacing
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
+            Layout.bottomMargin: page.gutter
             spacing: 0
             visible: page.backend.perApp
 
@@ -116,9 +140,8 @@ PlasmaComponents3.ScrollView {
                     Accessible.description: i18n("Download %1, upload %2", Fmt.rate(modelData.dl, page.units), Fmt.rate(modelData.ul, page.units))
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.smallSpacing * 2
-                        Kirigami.Icon {
-                            source: row.modelData.icon
-                            fallback: "application-x-executable"
+                        AppIcon {
+                            iconName: row.modelData.icon || ""
                             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                         }
@@ -171,21 +194,6 @@ PlasmaComponents3.ScrollView {
             iconName: "network-workgroup"
             text: i18n("Per-application monitoring is off")
             explanation: i18n("NetWatch only counts interface totals. Turn on per-application attribution in the Monitoring settings.")
-        }
-    }
-
-    component GraphLabel: PlasmaComponents3.Label {
-        anchors.margins: Kirigami.Units.smallSpacing
-        font: Kirigami.Theme.smallFont
-        opacity: 0.75
-        leftPadding: 3
-        rightPadding: 3
-        background: Rectangle {
-            Kirigami.Theme.colorSet: Kirigami.Theme.View
-            Kirigami.Theme.inherit: false
-            color: Kirigami.Theme.backgroundColor
-            radius: 2
-            opacity: 0.85
         }
     }
 }

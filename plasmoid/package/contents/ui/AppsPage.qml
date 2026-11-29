@@ -31,7 +31,7 @@ ColumnLayout {
     RowLayout {
         visible: page.backend.perApp
         Layout.fillWidth: true
-        Layout.margins: Kirigami.Units.smallSpacing * 2
+        Layout.margins: Kirigami.Units.smallSpacing * 3
         Layout.bottomMargin: 0
         PlasmaComponents3.Label {
             Layout.fillWidth: true
@@ -62,8 +62,8 @@ ColumnLayout {
             clip: true
             topMargin: Kirigami.Units.smallSpacing
             bottomMargin: Kirigami.Units.smallSpacing
-            leftMargin: Kirigami.Units.smallSpacing * 2
-            rightMargin: Kirigami.Units.smallSpacing * 2
+            leftMargin: Kirigami.Units.smallSpacing * 3
+            rightMargin: Kirigami.Units.smallSpacing * 3
             reuseItems: true
 
             delegate: PlasmaComponents3.ItemDelegate {
@@ -83,16 +83,15 @@ ColumnLayout {
                     if (a.idle)
                         return i18n("Recently closed connections only");
                     if (a.unknown && !a.group)
-                        return i18n("Unknown application · PID %1", a.pid);
+                        return i18n("Unknown application · PID %1", String(a.pid));
                     return i18np("%1 connection", "%1 connections", a.conns) + " · "
                          + i18np("%1 process", "%1 processes", a.procs);
                 }
 
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.smallSpacing * 2
-                    Kirigami.Icon {
-                        source: row.modelData.icon
-                        fallback: "application-x-executable"
+                    AppIcon {
+                        iconName: row.modelData.icon || ""
                         Layout.preferredWidth: Kirigami.Units.iconSizes.medium
                         Layout.preferredHeight: Kirigami.Units.iconSizes.medium
                         opacity: row.modelData.idle ? 0.6 : 1

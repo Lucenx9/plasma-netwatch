@@ -48,7 +48,7 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Layout.margins: Kirigami.Units.smallSpacing * 2
+        Layout.margins: Kirigami.Units.smallSpacing * 3
         Layout.bottomMargin: 0
         PlasmaExtras.SearchField {
             id: search
@@ -76,8 +76,8 @@ ColumnLayout {
             id: list
             model: page.rows
             clip: true
-            leftMargin: Kirigami.Units.smallSpacing * 2
-            rightMargin: Kirigami.Units.smallSpacing * 2
+            leftMargin: Kirigami.Units.smallSpacing * 3
+            rightMargin: Kirigami.Units.smallSpacing * 3
             bottomMargin: Kirigami.Units.smallSpacing
             spacing: 1
 
@@ -154,9 +154,8 @@ ColumnLayout {
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                             opacity: 0.7
                         }
-                        Kirigami.Icon {
-                            source: card.c.icon || "network-workgroup"
-                            fallback: "application-x-executable"
+                        AppIcon {
+                            iconName: card.c.icon || "network-workgroup"
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                             opacity: card.closed ? 0.6 : 1
@@ -207,11 +206,9 @@ ColumnLayout {
                         rowSpacing: 2
                         Key { text: i18n("Remote host") }
                         Val { text: card.c.host || i18n("No reverse DNS") }
-                        Key { text: i18n("Address") }
-                        Val { text: card.c.ip; mono: true }
-                        Key { text: i18n("Port") }
-                        Val { text: card.c.svc ? card.c.port + " · " + card.c.svc : String(card.c.port) }
-                        Key { text: i18n("Local") }
+                        Key { text: i18n("Remote address") }
+                        Val { text: Fmt.ipPort(card.c.ip, card.c.port) + (card.c.svc ? " · " + card.c.svc : ""); mono: true }
+                        Key { text: i18n("Local address") }
                         Val { text: Fmt.ipPort(card.c.local, card.c.localPort); mono: true }
                         Key { text: i18n("State") }
                         Val {
@@ -231,7 +228,7 @@ ColumnLayout {
                         }
                         Key { text: i18n("Process") }
                         Val {
-                            text: card.c.pid ? (card.c.exe ? card.c.exe.split("/").pop() : card.c.appName) + " " + i18n("(PID %1)", card.c.pid)
+                            text: card.c.pid ? (card.c.exe ? card.c.exe.split("/").pop() : card.c.appName) + " " + i18n("(PID %1)", String(card.c.pid))
                                              : (card.c.user ? i18n("Owned by %1, not visible to NetWatch", card.c.user)
                                                             : i18n("Not visible to NetWatch"))
                         }
@@ -251,10 +248,7 @@ ColumnLayout {
                         PlasmaComponents3.Button {
                             visible: !!card.c.app
                             width: Math.min(implicitWidth, actions.width)
-                            readonly property string appIcon: card.c.icon || "application-x-executable"
-                            // .desktop files may give an absolute path instead of a theme name
-                            icon.name: appIcon.startsWith("/") ? "" : appIcon
-                            icon.source: appIcon.startsWith("/") ? "file://" + appIcon : ""
+                            icon.name: mirrored ? "go-previous" : "go-next"
                             text: i18n("Show %1", card.c.appName || "")
                             onClicked: page.openApp(card.c.app)
                         }

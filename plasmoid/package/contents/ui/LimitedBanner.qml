@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// "Limited monitoring coverage" message above the popup pages.
+// "Limited monitoring coverage" message above the popup pages: a one-line
+// summary with the attributed share; the reasons expand on demand beneath it.
+// Only the summary is the message text, so Kirigami keeps the actions on the
+// summary row instead of wrapping them onto a row of their own.
 import QtQuick
+import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 
 Kirigami.InlineMessage {
@@ -8,35 +12,66 @@ Kirigami.InlineMessage {
     required property var backend
     signal configure()
 
+    property bool expanded: false
+    readonly property bool narrow: width < Kirigami.Units.gridUnit * 30
+
     type: Kirigami.MessageType.Warning
     position: Kirigami.InlineMessage.Position.Inline
     showCloseButton: false
 
-    readonly property var reasons: backend.live && backend.live.limitedReasons ? backend.live.limitedReasons : []
+    // Reasons sit in the bottom padding, aligned with the summary text.
+    bottomPadding: topPadding + (details.visible ? details.implicitHeight + Kirigami.Units.smallSpacing : 0)
 
-    function reasonText() {
+    readonly property var reasons: backend.live && backend.live.limitedReasons ? backend.live.limitedReasons : []
+    readonly property var coverage: backend.live ? backend.live.coverage : null
+
+    readonly property string reasonText: {
         const map = {
-            interfaces: i18n("socket counters include traffic on excluded interfaces"),
-            udp: i18n("UDP and QUIC traffic has no per-socket counters"),
-            foreign: i18n("processes of other users and system services can't be inspected"),
-            nocounters: i18n("the kernel doesn't provide per-socket byte counters"),
-            overhead: i18n("protocol overhead and very short connections can't be attributed")
+            interfaces: i18n("Socket counters also cover excluded interfaces."),
+            udp: i18n("UDP and QUIC lack per-socket byte counts."),
+            foreign: i18n("Some processes belong to other users or system services."),
+            nocounters: i18n("The kernel does not report per-socket byte counts."),
+            overhead: i18n("Protocol overhead and short connections can escape attribution.")
         };
-        const parts = reasons.map(r => map[r]).filter(x => !!x);
-        if (!parts.length)
-            return "";
-        const s = parts.join("; ");
-        return s.charAt(0).toUpperCase() + s.slice(1) + ". ";
+        return reasons.map(r => map[r]).filter(Boolean).join("\n");
     }
 
-    text: "<b>" + i18n("Limited monitoring coverage") + "</b><br/>" + reasonText()
-          + (backend.live && backend.live.coverage != null
-             ? i18n("%1% of traffic is shown as unattributed.", Math.round((1 - backend.live.coverage) * 100)) : "")
+    readonly property string scopeText: i18n("Interface totals include unattributed traffic.")
+    readonly property string summary: coverage != null
+        ? i18n("%1% of traffic matched to apps", Math.round(coverage * 100))
+        : i18n("Limited app coverage")
+
+    text: "<b>" + summary + "</b>"
+
+    // Screen readers get the reasons without expanding.
+    Accessible.name: summary
+    Accessible.description: scopeText + "\n" + reasonText
+
+    QQC2.Label {
+        id: details
+        visible: banner.expanded && !!banner.reasonText
+        x: banner.leftPadding + Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing + Kirigami.Units.largeSpacing
+        y: banner.height - banner.bottomPadding + Kirigami.Units.smallSpacing
+        width: banner.width - x - banner.rightPadding - Kirigami.Units.smallSpacing
+        wrapMode: Text.Wrap
+        text: banner.scopeText + "\n" + banner.reasonText
+        Accessible.ignored: true
+    }
 
     actions: [
         Kirigami.Action {
+            text: banner.expanded ? i18n("Hide Details") : i18n("Details")
+            tooltip: text
+            icon.name: "documentinfo"
+            visible: !!banner.reasonText
+            displayHint: banner.narrow ? Kirigami.DisplayHint.IconOnly : Kirigami.DisplayHint.NoPreference
+            onTriggered: banner.expanded = !banner.expanded
+        },
+        Kirigami.Action {
             text: i18n("Configure…")
+            tooltip: i18n("Configure monitoring")
             icon.name: "configure"
+            displayHint: banner.narrow ? Kirigami.DisplayHint.IconOnly : Kirigami.DisplayHint.NoPreference
             onTriggered: banner.configure()
         }
     ]

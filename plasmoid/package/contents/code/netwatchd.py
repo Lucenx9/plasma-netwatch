@@ -792,8 +792,8 @@ class Daemon:
         self.unreadable = set()
         self.unreadable_reset = 0
         self.app_meta = {}
-        self.app_hist = collections.defaultdict(lambda: collections.deque([(0, 0)] * 60, maxlen=60))
-        self.total_hist = collections.deque([(0, 0)] * 60, maxlen=60)
+        self.app_hist = collections.defaultdict(lambda: collections.deque(maxlen=60))
+        self.total_hist = collections.deque(maxlen=60)
         self.app_seen = {}
         self.app_today = {}
         self.host_today = collections.defaultdict(lambda: collections.defaultdict(int))
@@ -890,7 +890,8 @@ class Daemon:
             self._load_today(now)
 
         ifs = read_ifaces()
-        dt = (now - self.prev_t) if self.prev_t else cfg["interval"]
+        start = self.prev_t
+        dt = (now - start) if start is not None else cfg["interval"]
         dt = max(dt, 0.05)
         ifaces = []
         tot_rx = tot_tx = 0
@@ -920,8 +921,12 @@ class Daemon:
                 excluded_traffic = True
             ifaces.append({"name": name, "kind": kind, "counted": counted, "dl": drx / dt, "ul": dtx / dt})
         self.prev_if = ifs
+        self.prev_t = now
 
-        conns, apps, attributed = self.sample_sockets(now, dt) if cfg["attribution"] == "app" else ([], [], (0, 0))
+        conns, apps, attributed = [], [], (0, 0)
+        app_start = None
+        if cfg["attribution"] == "app":
+            conns, apps, attributed, app_start = self.sample_sockets(start, now, dt)
 
         attr_total = attributed[0] + attributed[1]
         # Socket counters cover all interfaces. A percentage for the selected
@@ -934,8 +939,7 @@ class Daemon:
         if cfg["attribution"] == "app":
             un_rx = max(0, tot_rx - attributed[0])
             un_tx = max(0, tot_tx - attributed[1])
-            uh = self.app_hist["unattributed"]
-            uh.append((un_rx / dt, un_tx / dt))
+            self._record_rate(self.app_hist["unattributed"], app_start, now, un_rx / dt, un_tx / dt)
             ut = self.app_today.setdefault("unattributed", [0, 0])
             ut[0] += un_rx
             ut[1] += un_tx
@@ -948,9 +952,9 @@ class Daemon:
                              "unattributed": True, "unknown": False, "flatpak": False,
                              "dl": un_rx / dt, "ul": un_tx / dt,
                              "todayRx": ut[0], "todayTx": ut[1], "conns": 0, "procs": 0,
-                             "hist": self._hist_list("unattributed")})
+                             "hist": self._rate_history(self.app_hist["unattributed"])})
 
-        self.total_hist.append((tot_rx / dt, tot_tx / dt))
+        self._record_rate(self.total_hist, start, now, tot_rx / dt, tot_tx / dt)
         primary = default_route_iface()
         pk = iface_kind(primary) if primary else None
         today_counted = [v for k, v in self.today_if.items() if self.counted(k, self.history_iface_kind(k))]
@@ -981,24 +985,30 @@ class Daemon:
                         "ip": iface_ipv4(primary) if primary else None},
             "dl": tot_rx / dt, "ul": tot_tx / dt, "todayRx": today_rx, "todayTx": today_tx,
             "interfaces": ifaces,
-            "hist": {"dl": [round(v[0]) for v in self.total_hist], "ul": [round(v[1]) for v in self.total_hist]},
+            "hist": self._rate_history(self.total_hist),
             "coverage": coverage, "limited": cfg["attribution"] == "app" and (coverage is None or coverage < 0.8),
             "limitedReasons": reasons,
             "apps": apps, "connections": conns,
         }
         write_atomic(LIVE, json.dumps(live, separators=(",", ":")))
-        self.prev_t = now
         if day_changed or now - self.last_history > 60:
             if now - self.last_rollup > 3600:
                 self.hist.rollup(cfg)
                 self.last_rollup = now
             self.write_history(now)
 
-    def _hist_list(self, key):
-        h = self.app_hist[key]
-        return {"dl": [round(v[0]) for v in h], "ul": [round(v[1]) for v in h]}
+    @staticmethod
+    def _record_rate(history, start, end, dl, ul):
+        if start is not None and end > start:
+            history.append((start, end, round(dl), round(ul)))
 
-    def sample_sockets(self, now, dt):
+    @staticmethod
+    def _rate_history(history):
+        return {"dl": [sample[2] for sample in history], "ul": [sample[3] for sample in history],
+                "sampleStart": history[0][0] if history else None,
+                "sampleEnd": history[-1][1] if history else None}
+
+    def sample_sockets(self, start, now, dt):
         cfg = self.cfg
         clock = time.monotonic()
         baseline = self.socket_cfg is None or not self.netlink_ok
@@ -1016,6 +1026,7 @@ class Daemon:
                 self.netlink_ok = True
         if not self.netlink_ok:
             socks = proc_sockets()
+        sample_start = start if self.netlink_ok and not baseline else None
 
         # Retry missed owners and inaccessible processes periodically.
         if clock >= self.unreadable_reset:
@@ -1131,8 +1142,7 @@ class Daemon:
             meta = g["meta"]
             self.app_meta[akey] = meta
             self.app_seen[akey] = now
-            h = self.app_hist[akey]
-            h.append((g["dl"] / dt, g["ul"] / dt))
+            self._record_rate(self.app_hist[akey], sample_start, now, g["dl"] / dt, g["ul"] / dt)
             t = self.app_today.setdefault(akey, [0, 0])
             t[0] += g["dl"]
             t[1] += g["ul"]
@@ -1154,7 +1164,7 @@ class Daemon:
                 "conns": g["conns"], "procs": len(g["pids"]), "pid": main["pid"],
                 "exe": main.get("exe"), "cmd": main.get("cmd"), "comm": main["comm"],
                 "user": self.procs.user(main["uid"]), "started": main["started"],
-                "hist": self._hist_list(akey), "domains": [[d, b] for d, b in doms],
+                "hist": self._rate_history(self.app_hist[akey]), "domains": [[d, b] for d, b in doms],
             })
         # Apps that only have closed connections stay listed, idle.
         closed_apps = {c["app"] for c in self.closed.values() if c["app"]}
@@ -1162,14 +1172,14 @@ class Daemon:
             if akey in groups or akey == "unattributed":
                 continue
             if akey in closed_apps and akey in self.app_meta:
-                self.app_hist[akey].append((0, 0))
+                self._record_rate(self.app_hist[akey], sample_start, now, 0, 0)
                 meta = self.app_meta[akey]
                 t = self.app_today.get(akey, [0, 0])
                 apps.append(dict(meta.get("last", {}), **{
                              "id": akey, "name": meta["name"], "icon": meta["icon"], "unknown": meta["unknown"],
                              "flatpak": meta["flatpak"], "group": meta.get("group", False), "dl": 0, "ul": 0,
                              "todayRx": t[0], "todayTx": t[1], "conns": 0, "procs": 0, "idle": True,
-                             "hist": self._hist_list(akey),
+                             "hist": self._rate_history(self.app_hist[akey]),
                              "domains": [[d, b] for d, b in sorted(self.host_today[akey].items(),
                                                                     key=lambda kv: -kv[1])[:5]]}))
             elif now - self.app_seen.get(akey, 0) > max(keep, 60):
@@ -1186,7 +1196,7 @@ class Daemon:
         active = [c for c in out_conns if not c.get("closedAt")]
         active.sort(key=lambda c: -(c["dl"] + c["ul"]))
         closed = [c for c in out_conns if c.get("closedAt")]
-        return active[:400] + closed[:150], apps, attributed
+        return active[:400] + closed[:150], apps, attributed, sample_start
 
     # ---- persistence ------------------------------------------------------
     def flush(self, drop_hosts=False):

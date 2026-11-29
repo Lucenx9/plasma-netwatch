@@ -71,11 +71,14 @@ PlasmaComponents3.ScrollView {
     readonly property real sumRx: bars.reduce((a, b) => a + b.rx, 0)
     readonly property real sumTx: bars.reduce((a, b) => a + b.tx, 0)
 
+    readonly property real gutter: Kirigami.Units.smallSpacing * 3
+
     contentWidth: availableWidth
+    PlasmaComponents3.ScrollBar.horizontal.policy: PlasmaComponents3.ScrollBar.AlwaysOff
 
     ColumnLayout {
         width: page.availableWidth
-        spacing: Kirigami.Units.largeSpacing
+        spacing: page.gutter
 
         PlasmaExtras.PlaceholderMessage {
             visible: !page.cur
@@ -90,7 +93,7 @@ PlasmaComponents3.ScrollView {
             id: controlsGrid
             visible: !!page.cur
             Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.largeSpacing
+            Layout.margins: page.gutter
             Layout.bottomMargin: 0
             columnSpacing: Kirigami.Units.smallSpacing * 2
             rowSpacing: Kirigami.Units.smallSpacing
@@ -153,21 +156,21 @@ PlasmaComponents3.ScrollView {
         RowLayout {
             visible: !!page.cur
             Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
             spacing: Kirigami.Units.largeSpacing
             PlasmaComponents3.Label { Layout.fillWidth: true; text: page.period; font: Kirigami.Theme.smallFont; opacity: 0.75; elide: Text.ElideRight }
-            PlasmaComponents3.Label { textFormat: Text.StyledText; text: "<font color=\"" + page.backend.dlColor + "\"><b>↓</b></font> " + Fmt.bytes(page.sumRx, page.units) }
-            PlasmaComponents3.Label { textFormat: Text.StyledText; text: "<font color=\"" + page.backend.ulColor + "\"><b>↑</b></font> " + Fmt.bytes(page.sumTx, page.units) }
+            PlasmaComponents3.Label { font.features: { "tnum": 1 }; textFormat: Text.StyledText; text: "<font color=\"" + page.backend.dlColor + "\"><b>↓</b></font> " + Fmt.bytes(page.sumRx, page.units) }
+            PlasmaComponents3.Label { font.features: { "tnum": 1 }; textFormat: Text.StyledText; text: "<font color=\"" + page.backend.ulColor + "\"><b>↑</b></font> " + Fmt.bytes(page.sumTx, page.units) }
         }
 
         BarChart {
             visible: !!page.cur
             Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
             Layout.topMargin: Kirigami.Units.smallSpacing
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 9.5
+            Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 9, Math.max(Kirigami.Units.gridUnit * 6, page.height * 0.31))
             bars: page.bars
             dlColor: page.backend.dlColor
             ulColor: page.backend.ulColor
@@ -179,8 +182,8 @@ PlasmaComponents3.ScrollView {
             readonly property var lim: page.hist ? page.hist.limit : null
             visible: !!lim && lim.enabled && page.iface === "all"
             Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
             implicitHeight: limCol.implicitHeight + Kirigami.Units.smallSpacing * 4
 
             ColumnLayout {
@@ -228,8 +231,8 @@ PlasmaComponents3.ScrollView {
             id: totalsBox
             visible: !!page.cur
             Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.rightMargin: Kirigami.Units.largeSpacing
+            Layout.leftMargin: page.gutter
+            Layout.rightMargin: page.gutter
             implicitHeight: tbl.implicitHeight
 
             readonly property var t: page.rangeData ? page.rangeData.totals : null
@@ -258,8 +261,8 @@ PlasmaComponents3.ScrollView {
         }
 
         PlasmaComponents3.ToolButton {
-            Layout.leftMargin: Kirigami.Units.largeSpacing
-            Layout.bottomMargin: Kirigami.Units.largeSpacing
+            Layout.leftMargin: page.gutter
+            Layout.bottomMargin: page.gutter
             icon.name: "configure"
             text: i18n("Configure History…")
             onClicked: page.configure()
@@ -280,9 +283,9 @@ PlasmaComponents3.ScrollView {
             anchors.fill: parent
             anchors.leftMargin: Kirigami.Units.smallSpacing * 2
             anchors.rightMargin: Kirigami.Units.smallSpacing * 2
-            PlasmaComponents3.Label { Layout.fillWidth: true; text: c1; font: header ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont; opacity: header ? 0.75 : 1 }
-            PlasmaComponents3.Label { Layout.preferredWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight; text: c2; font: header ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont; opacity: header ? 0.75 : 1 }
-            PlasmaComponents3.Label { Layout.preferredWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight; text: c3; font: header ? Kirigami.Theme.smallFont : Kirigami.Theme.defaultFont; opacity: header ? 0.75 : 1 }
+            PlasmaComponents3.Label { Layout.fillWidth: true; text: c1; font.pointSize: header ? Kirigami.Theme.smallFont.pointSize : Kirigami.Theme.defaultFont.pointSize; font.features: { "tnum": 1 }; opacity: header ? 0.75 : 1 }
+            PlasmaComponents3.Label { Layout.preferredWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight; text: c2; font.pointSize: header ? Kirigami.Theme.smallFont.pointSize : Kirigami.Theme.defaultFont.pointSize; font.features: { "tnum": 1 }; opacity: header ? 0.75 : 1 }
+            PlasmaComponents3.Label { Layout.preferredWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight; text: c3; font.pointSize: header ? Kirigami.Theme.smallFont.pointSize : Kirigami.Theme.defaultFont.pointSize; font.features: { "tnum": 1 }; opacity: header ? 0.75 : 1 }
         }
     }
 }

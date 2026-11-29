@@ -72,13 +72,80 @@ RowLayout {
         return m;
     }
 
-    readonly property var colWidths: [Kirigami.Units.gridUnit * 6.0, -1, Kirigami.Units.gridUnit * 7.2,
-                                      Kirigami.Units.gridUnit * 2.8, Kirigami.Units.gridUnit * 4.8,
-                                      Kirigami.Units.gridUnit * 4.0, Kirigami.Units.gridUnit * 4.0]
-    readonly property real colSpacing: Kirigami.Units.smallSpacing
-    readonly property real hostMinWidth: Kirigami.Units.gridUnit * 5.5
-    readonly property real tableMinWidth: colWidths.reduce((total, column) => total + (column < 0 ? hostMinWidth : column), 0)
-        + colSpacing * (colWidths.length - 1) + Kirigami.Units.largeSpacing * 2 + Kirigami.Units.gridUnit
+    readonly property var chartHist: selectedApp ? selectedApp.hist : (backend.live ? backend.live.hist : null)
+    readonly property var chartDl: chartHist && chartHist.dl ? chartHist.dl : []
+    readonly property var chartUl: chartHist && chartHist.ul ? chartHist.ul : []
+
+    FontMetrics {
+        id: smallFontMetrics
+        font: Kirigami.Theme.smallFont
+    }
+    FontMetrics {
+        id: cellMetrics
+        font.family: Kirigami.Theme.defaultFont.family
+        font.pointSize: Kirigami.Theme.defaultFont.pointSize * 0.95
+    }
+    FontMetrics {
+        id: smallCellMetrics
+        font.family: Kirigami.Theme.smallFont.family
+        font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.05
+    }
+    FontMetrics {
+        id: monoCellMetrics
+        font.family: "monospace"
+        font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.05
+    }
+
+    readonly property real colSpacing: Kirigami.Units.smallSpacing * 1.5
+    readonly property real contentInset: Kirigami.Units.smallSpacing * 3
+    readonly property real sidebarWidth: Math.round(Math.max(
+        Kirigami.Units.gridUnit * 10.2,
+        Math.min(Kirigami.Units.gridUnit * 11.5, width * 0.215)
+    ))
+    readonly property bool showProto: width >= Kirigami.Units.gridUnit * 50
+
+    readonly property real processColWidth: Math.ceil(Math.max(
+        smallFontMetrics.advanceWidth(i18n("Process") + " ▾"),
+        Kirigami.Units.iconSizes.small + Kirigami.Units.smallSpacing + cellMetrics.averageCharacterWidth * 14
+    )) + Kirigami.Units.smallSpacing
+    readonly property real addressColWidth: Math.ceil(Math.max(
+        smallFontMetrics.advanceWidth(i18n("Address")),
+        monoCellMetrics.advanceWidth("000.000.000.0:443")
+    )) + Kirigami.Units.smallSpacing
+    readonly property real protoColWidth: Math.ceil(Math.max(
+        smallFontMetrics.advanceWidth(i18n("Proto") + " ▾"),
+        smallCellMetrics.advanceWidth("ICMP")
+    )) + Kirigami.Units.smallSpacing
+    readonly property real stateColWidth: Math.ceil(Math.max(
+        smallFontMetrics.advanceWidth(i18n("State") + " ▾"),
+        smallCellMetrics.advanceWidth(i18n("Established"))
+    )) + Kirigami.Units.smallSpacing
+    readonly property real rateSampleWidth: Math.max(
+        cellMetrics.advanceWidth(Fmt.rate(999000, units)),
+        cellMetrics.advanceWidth(Fmt.rate(9.99e6, units))
+    )
+    readonly property real downColWidth: Math.ceil(Math.max(
+        smallFontMetrics.advanceWidth(i18n("Down") + " ▾"),
+        rateSampleWidth
+    )) + Kirigami.Units.smallSpacing
+    readonly property real upColWidth: Math.ceil(Math.max(
+        smallFontMetrics.advanceWidth(i18n("Up") + " ▾"),
+        rateSampleWidth
+    )) + Kirigami.Units.smallSpacing
+
+    readonly property var colWidths: [
+        processColWidth,
+        -1,
+        addressColWidth,
+        protoColWidth,
+        stateColWidth,
+        downColWidth,
+        upColWidth
+    ]
+    readonly property real hostMinWidth: Math.ceil(Math.max(
+        smallFontMetrics.advanceWidth(i18n("Remote host") + " ▾"),
+        cellMetrics.averageCharacterWidth * 12
+    ))
 
     spacing: 0
 
@@ -86,9 +153,9 @@ RowLayout {
     Rectangle {
         visible: adv.backend.perApp
         Layout.fillHeight: true
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 10
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 11.5
-        Layout.maximumWidth: Kirigami.Units.gridUnit * 12.5
+        Layout.minimumWidth: adv.sidebarWidth
+        Layout.preferredWidth: adv.sidebarWidth
+        Layout.maximumWidth: adv.sidebarWidth
         Kirigami.Theme.colorSet: Kirigami.Theme.View
         Kirigami.Theme.inherit: false
         color: Kirigami.Theme.backgroundColor
@@ -136,17 +203,40 @@ RowLayout {
             onDoubleClicked: if (row.id !== "all") adv.openApp(row.id)
             contentItem: RowLayout {
                 spacing: Kirigami.Units.smallSpacing * 2
-                Kirigami.Icon {
-                    source: row.icon
-                    fallback: "application-x-executable"
+                AppIcon {
+                    iconName: row.icon || ""
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: 0
-                    PlasmaComponents3.Label { Layout.fillWidth: true; text: row.name; elide: Text.ElideRight; textFormat: Text.PlainText; color: Kirigami.Theme.textColor }
-                    PlasmaComponents3.Label { Layout.fillWidth: true; text: row.meta; font: Kirigami.Theme.smallFont; opacity: 0.75; elide: Text.ElideRight; color: Kirigami.Theme.textColor }
+                    PlasmaComponents3.Label {
+                        id: sideName
+                        Layout.fillWidth: true
+                        text: row.name
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        color: Kirigami.Theme.textColor
+                        HoverHandler { id: sideNameHover }
+                        PlasmaComponents3.ToolTip.text: sideName.text
+                        PlasmaComponents3.ToolTip.visible: sideNameHover.hovered && sideName.truncated
+                        PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
+                    PlasmaComponents3.Label {
+                        id: sideMeta
+                        Layout.fillWidth: true
+                        text: row.meta
+                        font: Kirigami.Theme.smallFont
+                        opacity: 0.75
+                        elide: Text.ElideRight
+                        color: Kirigami.Theme.textColor
+                        HoverHandler { id: sideMetaHover }
+                        PlasmaComponents3.ToolTip.text: sideMeta.text
+                        PlasmaComponents3.ToolTip.visible: sideMetaHover.hovered && sideMeta.truncated
+                        PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
                 }
             }
         }
@@ -156,7 +246,7 @@ RowLayout {
     ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.minimumWidth: adv.backend.perApp ? adv.tableMinWidth : Kirigami.Units.gridUnit * 20
+        Layout.minimumWidth: 0
         spacing: 0
 
         LimitedBanner {
@@ -167,43 +257,87 @@ RowLayout {
             onConfigure: adv.configure()
         }
 
-        Rectangle {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 6.5
-            Kirigami.Theme.colorSet: Kirigami.Theme.View
-            Kirigami.Theme.inherit: false
-            color: Kirigami.Theme.backgroundColor
+            Layout.leftMargin: adv.contentInset
+            Layout.rightMargin: adv.contentInset
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: Kirigami.Units.smallSpacing
+            spacing: Kirigami.Units.largeSpacing
 
-            TrafficGraph {
-                id: advGraph
-                anchors.fill: parent
-                dl: adv.selectedApp ? adv.selectedApp.hist.dl : adv.backend.dlHist
-                ul: adv.selectedApp ? adv.selectedApp.hist.ul : adv.backend.ulHist
-                dlColor: adv.backend.dlColor
-                ulColor: adv.backend.ulColor
-                gridLines: 2
-            }
             RowLayout {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.margins: Kirigami.Units.smallSpacing * 2
-                spacing: Kirigami.Units.largeSpacing
-                PlasmaComponents3.Label { text: Fmt.rate(advGraph.maxValue, adv.units); font: Kirigami.Theme.smallFont; opacity: 0.75 }
-                PlasmaComponents3.Label {
-                    text: i18n("Peak ↓ %1 · ↑ %2", Fmt.rate(Fmt.maxOf(advGraph.dl, 0), adv.units), Fmt.rate(Fmt.maxOf(advGraph.ul, 0), adv.units))
-                    font: Kirigami.Theme.smallFont
-                    opacity: 0.75
+                spacing: Kirigami.Units.smallSpacing * 3
+                RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    Swatch { color: adv.backend.dlColor }
+                    PlasmaComponents3.Label {
+                        text: i18n("Download")
+                        font: Kirigami.Theme.smallFont
+                        opacity: 0.85
+                    }
                 }
-                Item { Layout.fillWidth: true }
+                RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    Swatch { color: adv.backend.ulColor }
+                    PlasmaComponents3.Label {
+                        text: i18n("Upload")
+                        font: Kirigami.Theme.smallFont
+                        opacity: 0.85
+                    }
+                }
                 PlasmaComponents3.Label {
-                    text: adv.backend.graphWindowLabel
+                    visible: adv.selectedApp !== null
+                    text: adv.selectedApp ? "· " + adv.selectedApp.name : ""
                     font: Kirigami.Theme.smallFont
                     opacity: 0.75
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 10
                 }
             }
-            Kirigami.Separator { anchors.bottom: parent.bottom; width: parent.width }
+
+            Item { Layout.fillWidth: true }
+
+            RowLayout {
+                spacing: Kirigami.Units.smallSpacing * 1.5
+                PlasmaComponents3.Label {
+                    text: i18n("Peak")
+                    font: Kirigami.Theme.smallFont
+                    opacity: 0.75
+                }
+                PlasmaComponents3.Label {
+                    textFormat: Text.StyledText
+                    text: "<font color=\"" + adv.backend.dlColor + "\"><b>↓</b></font> " + Fmt.rate(Fmt.maxOf(adv.chartDl, 0), adv.units)
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.features: { "tnum": 1 }
+                }
+                PlasmaComponents3.Label {
+                    textFormat: Text.StyledText
+                    text: "<font color=\"" + adv.backend.ulColor + "\"><b>↑</b></font> " + Fmt.rate(Fmt.maxOf(adv.chartUl, 0), adv.units)
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.features: { "tnum": 1 }
+                }
+            }
         }
+
+        RateChart {
+            id: advChart
+            Layout.fillWidth: true
+            Layout.leftMargin: adv.contentInset
+            Layout.rightMargin: adv.contentInset
+            Layout.bottomMargin: Kirigami.Units.largeSpacing
+            showLegend: false
+            plotHeight: Math.round(Kirigami.Units.gridUnit * 4.2)
+            dl: adv.chartDl
+            ul: adv.chartUl
+            sampleStart: adv.chartHist && adv.chartHist.sampleStart ? adv.chartHist.sampleStart : 0
+            sampleEnd: adv.chartHist && adv.chartHist.sampleEnd ? adv.chartHist.sampleEnd : 0
+            dlColor: adv.backend.dlColor
+            ulColor: adv.backend.ulColor
+            units: adv.units
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
 
         // table header
         Rectangle {
@@ -214,13 +348,13 @@ RowLayout {
             RowLayout {
                 id: hdr
                 anchors.fill: parent
-                anchors.leftMargin: Kirigami.Units.largeSpacing
-                anchors.rightMargin: Kirigami.Units.largeSpacing + Math.max(0, tableScroll.width - table.width)
+                anchors.leftMargin: adv.contentInset
+                anchors.rightMargin: adv.contentInset + Math.max(0, tableScroll.width - table.width)
                 spacing: adv.colSpacing
                 HeaderCell { idx: 0; key: "process"; title: i18n("Process") }
                 HeaderCell { idx: 1; key: "host"; title: i18n("Remote host") }
                 HeaderLabel { idx: 2; text: i18n("Address") }
-                HeaderCell { idx: 3; key: "proto"; title: i18n("Proto") }
+                HeaderCell { idx: 3; key: "proto"; title: i18n("Proto"); visible: adv.showProto }
                 HeaderCell { idx: 4; key: "state"; title: i18n("State") }
                 HeaderCell { idx: 5; key: "down"; title: i18n("Down"); alignRight: true }
                 HeaderCell { idx: 6; key: "up"; title: i18n("Up"); alignRight: true }
@@ -239,20 +373,27 @@ RowLayout {
                 model: adv.rows
                 clip: true
                 reuseItems: true
+                bottomMargin: Kirigami.Units.smallSpacing
                 delegate: PlasmaComponents3.ItemDelegate {
                     id: trow
                     Accessible.name: [modelData.appName, modelData.host || modelData.ip, modelData.proto].filter(Boolean).join(", ")
                     required property var modelData
+                    readonly property bool cellTipActive: processCell.elidedHovered || hostCell.elidedHovered
+                        || addrCell.elidedHovered || protoCell.elidedHovered
+                        || stateCell.elidedHovered || downCell.elidedHovered || upCell.elidedHovered
                     width: ListView.view.width
                     opacity: modelData.closedAt ? 0.6 : 1
                     topPadding: 3
                     bottomPadding: 3
-                    leftPadding: Kirigami.Units.largeSpacing
-                    rightPadding: Kirigami.Units.largeSpacing
+                    leftPadding: adv.contentInset
+                    rightPadding: adv.contentInset
                     onDoubleClicked: if (modelData.app) adv.openApp(modelData.app)
-                    PlasmaComponents3.ToolTip.text: (modelData.host ? modelData.host + "\n" : "") + Fmt.ipPort(modelData.ip, modelData.port)
-                        + (modelData.svc ? " · " + modelData.svc : "") + (modelData.pid ? "\n" + i18n("PID %1", modelData.pid) : "")
-                    PlasmaComponents3.ToolTip.visible: hovered
+                    PlasmaComponents3.ToolTip.text: (modelData.host ? modelData.host + "\n" : "")
+                        + Fmt.ipPort(modelData.ip, modelData.port)
+                        + (modelData.proto ? " · " + modelData.proto : "")
+                        + (modelData.svc ? " · " + modelData.svc : "")
+                        + (modelData.pid ? "\n" + i18n("PID %1", String(modelData.pid)) : "")
+                    PlasmaComponents3.ToolTip.visible: hovered && !cellTipActive
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay * 2
                     contentItem: RowLayout {
                         spacing: adv.colSpacing
@@ -261,16 +402,26 @@ RowLayout {
                             Layout.preferredWidth: adv.colWidths[0]
                             Layout.maximumWidth: adv.colWidths[0]
                             spacing: Kirigami.Units.smallSpacing
-                            Kirigami.Icon {
-                                source: trow.modelData.icon || "network-workgroup"
-                                fallback: "application-x-executable"
+                            AppIcon {
+                                iconName: trow.modelData.icon || "network-workgroup"
                                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                             }
-                            Cell { Layout.fillWidth: true; text: trow.modelData.appName || (trow.modelData.user || i18n("Unknown")) }
+                            Cell {
+                                id: processCell
+                                Layout.fillWidth: true
+                                text: trow.modelData.appName || (trow.modelData.user || i18n("Unknown"))
+                            }
                         }
-                        Cell { Layout.fillWidth: true; Layout.minimumWidth: adv.hostMinWidth; text: trow.modelData.host || i18n("No reverse DNS"); opacity: trow.modelData.host ? 1 : 0.7 }
+                        Cell {
+                            id: hostCell
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: adv.hostMinWidth
+                            text: trow.modelData.host || i18n("No reverse DNS")
+                            opacity: trow.modelData.host ? 1 : 0.7
+                        }
                         FixedCell {
+                            id: addrCell
                             column: 2
                             text: Fmt.ipPort(trow.modelData.ip, trow.modelData.port)
                             font.family: "monospace"
@@ -278,23 +429,28 @@ RowLayout {
                             small: true
                         }
                         FixedCell {
+                            id: protoCell
                             column: 3
+                            visible: adv.showProto
                             text: trow.modelData.proto
                             opacity: 0.75
                             small: true
                         }
                         FixedCell {
+                            id: stateCell
                             column: 4
                             text: trow.modelData.closedAt ? trow.modelData.state + " · " + Fmt.ago(adv.backend.now - trow.modelData.closedAt) : trow.modelData.state
                             opacity: 0.75
                             small: true
                         }
                         FixedCell {
+                            id: downCell
                             column: 5
                             horizontalAlignment: Text.AlignRight
                             text: trow.modelData.closedAt || trow.modelData.rx === null ? "—" : Fmt.rate(trow.modelData.dl, adv.units)
                         }
                         FixedCell {
+                            id: upCell
                             column: 6
                             horizontalAlignment: Text.AlignRight
                             text: trow.modelData.closedAt || trow.modelData.rx === null ? "—" : Fmt.rate(trow.modelData.ul, adv.units)
@@ -332,8 +488,11 @@ RowLayout {
         Kirigami.Separator { Layout.fillWidth: true }
         RowLayout {
             Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.largeSpacing
-            spacing: Kirigami.Units.largeSpacing * 2
+            Layout.leftMargin: adv.contentInset
+            Layout.rightMargin: adv.contentInset
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: adv.contentInset
+            spacing: Kirigami.Units.largeSpacing * 1.5
 
             id: dayRow
             readonly property var allHistory: adv.backend.history && adv.backend.history.data ? adv.backend.history.data.all : null
@@ -342,92 +501,262 @@ RowLayout {
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 spacing: Kirigami.Units.smallSpacing
-                PlasmaComponents3.Label { text: i18n("Today, by hour"); font: Kirigami.Theme.smallFont; opacity: 0.75 }
-                Row {
-                    id: strip
+
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 2.2
-                    spacing: 2
-                    readonly property var bars: dayRow.day ? dayRow.day.bars : []
-                    readonly property int barCount: Math.max(1, bars.length)
-                    readonly property real mx: Fmt.maxOf(bars.map(b => b.rx), 1)
-                    Repeater {
-                        model: strip.bars
-                        Item {
-                            required property var modelData
-                            width: Math.max(0, (strip.width - strip.spacing * (strip.barCount - 1)) / strip.barCount)
-                            height: strip.height
-                            Rectangle {
-                                anchors.bottom: parent.bottom
-                                width: parent.width
-                                height: Math.max(modelData.rx > 0 ? 1 : 0, parent.height * modelData.rx / strip.mx)
-                                radius: 1
-                                color: adv.backend.dlColor
-                                opacity: modelData.future ? 0.3 : 0.8
-                            }
-                        }
+                    spacing: Kirigami.Units.largeSpacing
+                    PlasmaComponents3.Label {
+                        text: i18n("Today, by hour")
+                        font: Kirigami.Theme.smallFont
+                        opacity: 0.75
                     }
-                }
-                Item {
-                    id: stripLabels
-                    Layout.fillWidth: true
-                    implicitHeight: endLabel.implicitHeight
-                    readonly property real slot: (width - strip.spacing * (strip.barCount - 1)) / strip.barCount
-                    Repeater {
-                        model: strip.bars.length > 0 ? strip.bars : [{ t: 0 }, { t: 0 }, { t: 0 }, { t: 0 }]
+                    Item { Layout.fillWidth: true }
+                    RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        Swatch { color: adv.backend.dlColor }
                         PlasmaComponents3.Label {
-                            required property var modelData
-                            required property int index
-                            readonly property bool hasBars: strip.bars.length > 0
-                            visible: hasBars ? (index % 6 === 0 && index <= strip.bars.length - 3) : true
-                            readonly property real center: hasBars
-                                ? index * (stripLabels.slot + strip.spacing) + stripLabels.slot / 2
-                                : (stripLabels.width * index / 4)
-                            x: Math.max(0, Math.min(stripLabels.width - implicitWidth, index === 0 ? 0 : center - implicitWidth / 2))
-                            text: hasBars
-                                ? Qt.formatTime(new Date(modelData.t * 1000), "HH:mm")
-                                : ["00:00", "06:00", "12:00", "18:00"][index]
+                            text: i18n("Down")
                             font: Kirigami.Theme.smallFont
                             opacity: 0.75
                         }
                     }
-                    PlasmaComponents3.Label {
-                        id: endLabel
-                        anchors.right: parent.right
-                        text: "24:00"
-                        font: Kirigami.Theme.smallFont
-                        opacity: 0.75
+                    RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        Swatch { color: adv.backend.ulColor }
+                        PlasmaComponents3.Label {
+                            text: i18n("Up")
+                            font: Kirigami.Theme.smallFont
+                            opacity: 0.75
+                        }
+                    }
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: Kirigami.Units.smallSpacing * 1.5
+                    rowSpacing: Kirigami.Units.smallSpacing
+
+                    ColumnLayout {
+                        visible: strip.rawMax > 0
+                        Layout.fillHeight: true
+                        spacing: 0
+                        PlasmaComponents3.Label {
+                            Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                            text: Fmt.bytes(strip.mx, adv.units)
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            font.features: { "tnum": 1 }
+                            opacity: 0.7
+                        }
+                        Item { Layout.fillHeight: true }
+                        PlasmaComponents3.Label {
+                            Layout.alignment: Qt.AlignRight | Qt.AlignBottom
+                            text: "0"
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize
+                            font.features: { "tnum": 1 }
+                            opacity: 0.6
+                        }
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Kirigami.Units.gridUnit * 2.6
+
+                        Rectangle {
+                            y: 0
+                            width: parent.width
+                            height: 1
+                            color: Kirigami.Theme.textColor
+                            opacity: 0.08
+                        }
+                        Rectangle {
+                            y: Math.round(parent.height / 2)
+                            width: parent.width
+                            height: 1
+                            color: Kirigami.Theme.textColor
+                            opacity: 0.08
+                        }
+
+                        Rectangle {
+                            id: futureShade
+                            visible: strip.firstFutureIndex >= 0
+                            readonly property real slotWidth: (strip.width - strip.spacing * (strip.barCount - 1)) / strip.barCount
+                            x: Math.max(0, Math.round(strip.firstFutureIndex * (slotWidth + strip.spacing) - strip.spacing / 2))
+                            y: 0
+                            width: Math.max(0, parent.width - x)
+                            height: parent.height
+                            color: Kirigami.Theme.textColor
+                            opacity: 0.045
+                        }
+                        Rectangle {
+                            visible: strip.firstFutureIndex > 0
+                            x: futureShade.x
+                            y: 0
+                            width: 1
+                            height: parent.height
+                            color: Kirigami.Theme.textColor
+                            opacity: 0.25
+                        }
+
+                        Row {
+                            id: strip
+                            anchors.fill: parent
+                            spacing: 2
+                            readonly property var bars: dayRow.day ? dayRow.day.bars : []
+                            readonly property int barCount: Math.max(1, bars.length)
+                            readonly property int firstFutureIndex: bars.findIndex(b => !!b.future)
+                            readonly property real rawMax: Fmt.maxOf(bars.map(b => (b.rx || 0) + (b.tx || 0)), 0)
+                            readonly property real mx: rawMax > 0 ? Fmt.niceMax(rawMax * 1.05) : 1
+                            Repeater {
+                                model: strip.bars
+                                Item {
+                                    id: barSlot
+                                    required property var modelData
+                                    readonly property real rxVal: modelData.rx || 0
+                                    readonly property real txVal: modelData.tx || 0
+                                    readonly property real rawRxH: rxVal > 0 ? Math.max(1, Math.round(height * rxVal / strip.mx)) : 0
+                                    readonly property real txH: txVal > 0 ? Math.max(1, Math.round(height * txVal / strip.mx)) : 0
+                                    readonly property real rxH: rawRxH + txH > height ? Math.max(1, height - txH) : rawRxH
+
+                                    width: Math.max(0, (strip.width - strip.spacing * (strip.barCount - 1)) / strip.barCount)
+                                    height: strip.height
+                                    opacity: modelData.future ? 0.3 : (barHover.containsMouse ? 1.0 : 0.88)
+
+                                    Rectangle {
+                                        id: dlBar
+                                        anchors.bottom: parent.bottom
+                                        width: parent.width
+                                        height: barSlot.rxH
+                                        radius: barSlot.txH > 0 ? 0 : 1
+                                        color: adv.backend.dlColor
+                                    }
+                                    Rectangle {
+                                        anchors.bottom: dlBar.top
+                                        width: parent.width
+                                        height: barSlot.txH
+                                        radius: 1
+                                        color: adv.backend.ulColor
+                                    }
+
+                                    MouseArea {
+                                        id: barHover
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                    }
+                                    PlasmaComponents3.ToolTip {
+                                        visible: barHover.containsMouse
+                                        text: Qt.formatTime(new Date(barSlot.modelData.t * 1000), "HH:mm") + " – "
+                                            + Qt.formatTime(new Date((barSlot.modelData.t + 3600) * 1000), "HH:mm")
+                                            + (barSlot.modelData.future
+                                                ? "\n" + i18n("Later today")
+                                                : "\n↓ " + Fmt.bytes(barSlot.rxVal, adv.units)
+                                                    + "   ↑ " + Fmt.bytes(barSlot.txVal, adv.units))
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: 1
+                            color: Kirigami.Theme.textColor
+                            opacity: 0.18
+                        }
+                    }
+
+                    Item {
+                        visible: strip.rawMax > 0
+                    }
+
+                    Item {
+                        id: stripLabels
+                        Layout.fillWidth: true
+                        implicitHeight: Math.ceil(smallFontMetrics.height)
+                        readonly property real slot: (width - strip.spacing * (strip.barCount - 1)) / strip.barCount
+                        Repeater {
+                            model: strip.bars.length > 0 ? strip.bars : [{ t: 0 }, { t: 0 }, { t: 0 }, { t: 0 }, { t: 0 }]
+                            PlasmaComponents3.Label {
+                                required property var modelData
+                                required property int index
+                                readonly property bool hasBars: strip.bars.length > 0
+                                visible: hasBars
+                                    ? ((index % 6 === 0 && index <= strip.bars.length - 4) || index === strip.bars.length - 1)
+                                    : true
+                                readonly property real center: hasBars
+                                    ? index * (stripLabels.slot + strip.spacing) + stripLabels.slot / 2
+                                    : (stripLabels.width * index / 4)
+                                x: Math.max(0, Math.min(stripLabels.width - implicitWidth, Math.round(center - implicitWidth / 2)))
+                                text: hasBars
+                                    ? Qt.formatTime(new Date(modelData.t * 1000), "HH:mm")
+                                    : ["00:00", "06:00", "12:00", "18:00", "23:00"][index]
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                font.features: { "tnum": 1 }
+                                opacity: 0.75
+                            }
+                        }
                     }
                 }
             }
             GridLayout {
-                columns: 2
-                columnSpacing: Kirigami.Units.largeSpacing
-                rowSpacing: 2
+                columns: 3
+                columnSpacing: Kirigami.Units.smallSpacing * 2.5
+                rowSpacing: 3
                 Layout.alignment: Qt.AlignBottom
                 readonly property var t: dayRow.totals
                 PlasmaComponents3.Label { text: i18n("Today"); opacity: 0.75 }
-                PlasmaComponents3.Label { text: parent.t ? "↓ " + Fmt.bytes(parent.t.today.rx, adv.units) + " · ↑ " + Fmt.bytes(parent.t.today.tx, adv.units) : "—" }
+                PlasmaComponents3.Label {
+                    Layout.alignment: Qt.AlignRight
+                    textFormat: Text.StyledText
+                    font.features: { "tnum": 1 }
+                    text: parent.t ? "<font color=\"" + adv.backend.dlColor + "\"><b>↓</b></font> " + Fmt.bytes(parent.t.today.rx, adv.units) : "—"
+                }
+                PlasmaComponents3.Label {
+                    Layout.alignment: Qt.AlignRight
+                    textFormat: Text.StyledText
+                    font.features: { "tnum": 1 }
+                    text: parent.t ? "<font color=\"" + adv.backend.ulColor + "\"><b>↑</b></font> " + Fmt.bytes(parent.t.today.tx, adv.units) : "—"
+                }
                 PlasmaComponents3.Label { text: parent.t ? Qt.locale().standaloneMonthName(new Date(parent.t.month.start * 1000).getMonth()) : ""; opacity: 0.75 }
-                PlasmaComponents3.Label { text: parent.t ? "↓ " + Fmt.bytes(parent.t.month.rx, adv.units) + " · ↑ " + Fmt.bytes(parent.t.month.tx, adv.units) : "—" }
+                PlasmaComponents3.Label {
+                    Layout.alignment: Qt.AlignRight
+                    textFormat: Text.StyledText
+                    font.features: { "tnum": 1 }
+                    text: parent.t ? "<font color=\"" + adv.backend.dlColor + "\"><b>↓</b></font> " + Fmt.bytes(parent.t.month.rx, adv.units) : "—"
+                }
+                PlasmaComponents3.Label {
+                    Layout.alignment: Qt.AlignRight
+                    textFormat: Text.StyledText
+                    font.features: { "tnum": 1 }
+                    text: parent.t ? "<font color=\"" + adv.backend.ulColor + "\"><b>↑</b></font> " + Fmt.bytes(parent.t.month.tx, adv.units) : "—"
+                }
             }
         }
     }
 
     component Cell: PlasmaComponents3.Label {
+        id: cell
         property bool small: false
+        readonly property bool elidedHovered: cellHover.hovered && truncated
         elide: Text.ElideRight
         textFormat: Text.PlainText
         verticalAlignment: Text.AlignVCenter
         font.pointSize: small ? Kirigami.Theme.smallFont.pointSize * 1.05 : Kirigami.Theme.defaultFont.pointSize * 0.95
         font.features: { "tnum": 1 }
         color: Kirigami.Theme.textColor
+
+        HoverHandler { id: cellHover }
+        PlasmaComponents3.ToolTip.text: cell.text
+        PlasmaComponents3.ToolTip.visible: cell.elidedHovered
+        PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
     }
 
     component FixedCell: Cell {
         required property int column
         Layout.minimumWidth: adv.colWidths[column]
+        Layout.preferredWidth: adv.colWidths[column]
         Layout.maximumWidth: adv.colWidths[column]
     }
 

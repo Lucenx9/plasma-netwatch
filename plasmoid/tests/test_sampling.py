@@ -85,6 +85,49 @@ class SamplingTest(unittest.TestCase):
     def history(self):
         return json.loads(Path(nw.HISTORY).read_text())
 
+    def test_rate_history_uses_measured_intervals_and_no_startup_padding(self):
+        daemon = self.daemon()
+        self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))
+        self.ifaces = {"eth0": (100, 200)}
+        self.sockets = [self.sock(100)]
+        started = self.now
+        daemon.tick()
+        empty = {"dl": [], "ul": [], "sampleStart": None, "sampleEnd": None}
+        self.assertEqual(self.live()["hist"], empty)
+        self.assertEqual(self.live()["apps"][0]["hist"], empty)
+
+        self.now += 2
+        self.ifaces = {"eth0": (400, 240)}
+        self.sockets = [self.sock(300)]
+        daemon.tick()
+        self.now += 3
+        self.ifaces = {"eth0": (400, 300)}
+        self.sockets = [self.sock(300)]
+        self.reload(daemon, interval=5)
+
+        live = self.live()
+        self.assertEqual(live["hist"], {
+            "dl": [150, 0], "ul": [20, 20], "sampleStart": started, "sampleEnd": self.now,
+        })
+        app = next(app for app in live["apps"] if not app.get("unattributed"))
+        self.assertEqual(app["hist"], {
+            "dl": [100, 0], "ul": [0, 0], "sampleStart": started, "sampleEnd": self.now,
+        })
+
+    def test_rate_history_start_moves_when_old_sample_expires(self):
+        daemon = self.daemon(attribution="totals")
+        started = self.now
+        daemon.tick()
+        self.now += 3
+        daemon.tick()
+        for _ in range(60):
+            self.now += 1
+            daemon.tick()
+
+        self.assertEqual(self.live()["hist"], {
+            "dl": [0] * 60, "ul": [0] * 60, "sampleStart": started + 3, "sampleEnd": self.now,
+        })
+
     def test_coverage_is_unknown_when_excluded_interfaces_carry_traffic(self):
         daemon = self.daemon(excludedInterfaces=["usb0"])
         self.ifaces = {"eth0": (0, 0), "usb0": (0, 0)}
@@ -309,8 +352,13 @@ class SamplingTest(unittest.TestCase):
             daemon.tick()
             self.assertNotIn("nocounters", self.live()["limitedReasons"])
             self.assertEqual(self.live()["connections"][0]["dl"], 0)
+            self.assertEqual(self.live()["apps"][0]["hist"]["dl"], [])
+            resumed = self.now
 
             self.now += 1
             daemon.tick()
             self.assertEqual(self.live()["connections"][0]["dl"], 10)
             self.assertEqual(self.live()["apps"][0]["todayRx"], 10)
+            self.assertEqual(self.live()["apps"][0]["hist"], {
+                "dl": [10], "ul": [0], "sampleStart": resumed, "sampleEnd": self.now,
+            })

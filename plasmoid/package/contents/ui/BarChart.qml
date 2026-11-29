@@ -19,34 +19,82 @@ ColumnLayout {
     property real barSpacing: bars.length > 14 ? 2 : 6
     property bool paired: true
 
-    readonly property real maxValue: {
+    // Axis: 2-4 evenly spaced "nice" ticks (1/2/2.5/5 x 10^n in the display
+    // unit) whose top sits as close above the data as possible.
+    readonly property var scale: {
         let m = 0;
         for (let i = 0; i < bars.length; i++)
             m = Math.max(m, bars[i].rx, paired ? bars[i].tx : 0);
-        return Fmt.niceMax(m * 1.05);
+        if (!(m > 0))
+            return { max: 1, ticks: [] };
+        const base = units === "binary" ? 1024 : 1000;
+        const u = Math.pow(base, Math.max(0, Math.floor(Math.log(m) / Math.log(base) + 1e-9)));
+        const x = m / u;
+        const p = Math.pow(10, Math.floor(Math.log10(x)));
+        let best = null;
+        for (const s of [50, 25, 20, 10, 5, 2.5, 2, 1]) { // large steps first: fewer ticks win ties
+            const step = s * p / 10;
+            const n = Math.ceil(x / step - 1e-9);
+            if (n >= 2 && n <= 4 && (!best || n * step < best.n * best.step - 1e-9))
+                best = { n: n, step: step };
+        }
+        const ticks = [];
+        for (let k = 1; k <= best.n; k++)
+            ticks.push(k * best.step * u);
+        return { max: best.n * best.step * u, ticks: ticks };
+    }
+    readonly property real maxValue: scale.max
+    // "2.50 GB" -> "2.5 GB", "5.00 GB" -> "5 GB"
+    function tickText(v) {
+        return Fmt.bytes(v, units).replace(/(\.\d*?)0+ /, "$1 ").replace(/\. /, " ");
     }
 
     spacing: Kirigami.Units.smallSpacing
 
-    Item {
+    FontMetrics { id: fm; font: Kirigami.Theme.smallFont }
+
+    RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.topMargin: Math.ceil(fm.height / 2) // room for the top tick label
+        spacing: Kirigami.Units.smallSpacing
 
-        Repeater {
-            model: [0, 0.5]
-            Rectangle {
-                required property real modelData
-                x: 0
-                width: parent.width
-                y: Math.round(parent.height * modelData)
-                height: 1
-                color: "transparent"
+        // Tick labels, right-aligned, vertically centred on their gridline
+        Item {
+            id: axis
+            Layout.fillHeight: true
+            implicitWidth: Math.ceil(chart.scale.ticks.reduce((w, v) => Math.max(w, fm.advanceWidth(chart.tickText(v))), 0))
+            Repeater {
+                model: chart.scale.ticks
+                PlasmaComponents3.Label {
+                    required property real modelData
+                    width: axis.width
+                    y: Math.round(axis.height * (1 - modelData / chart.maxValue)) - height / 2
+                    horizontalAlignment: Text.AlignRight
+                    text: chart.tickText(modelData)
+                    font: Kirigami.Theme.smallFont
+                    opacity: 0.7
+                }
+            }
+        }
+
+        Item {
+            id: plot
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            Repeater {
+                model: chart.scale.ticks
                 Canvas {
-                    anchors.fill: parent
+                    required property real modelData
+                    width: parent.width
+                    height: 1
+                    y: Math.round(parent.height * (1 - modelData / chart.maxValue))
                     readonly property color lineColor: Kirigami.Theme.textColor
                     onLineColorChanged: requestPaint()
                     onVisibleChanged: if (visible) requestPaint()
                     onAvailableChanged: requestPaint()
+                    onWidthChanged: requestPaint()
                     onPaint: {
                         const c = getContext("2d");
                         c.reset();
@@ -58,99 +106,86 @@ ColumnLayout {
                         c.lineTo(width, 0.5);
                         c.stroke();
                     }
-                    onWidthChanged: requestPaint()
                 }
             }
-        }
 
-        PlasmaComponents3.Label {
-            z: 2
-            text: Fmt.bytes(chart.maxValue, chart.units)
-            font: Kirigami.Theme.smallFont
-            opacity: 0.7
-            y: -height / 2 + 1
-            leftPadding: 0
-            rightPadding: Kirigami.Units.smallSpacing
-            background: Rectangle {
-                color: Kirigami.Theme.backgroundColor
-            }
-        }
+            Row {
+                id: row
+                anchors.fill: parent
+                spacing: chart.barSpacing
 
-        Row {
-            id: row
-            anchors.fill: parent
-            spacing: chart.barSpacing
+                Repeater {
+                    model: chart.bars
+                    Item {
+                        id: slot
+                        required property var modelData
+                        width: (row.width - row.spacing * (chart.bars.length - 1)) / Math.max(1, chart.bars.length)
+                        height: row.height
+                        opacity: modelData.future ? 0.35 : 1
 
-            Repeater {
-                model: chart.bars
-                Item {
-                    id: slot
-                    required property var modelData
-                    width: (row.width - row.spacing * (chart.bars.length - 1)) / Math.max(1, chart.bars.length)
-                    height: row.height
-                    opacity: modelData.future ? 0.35 : 1
-
-                    Row {
-                        anchors.bottom: parent.bottom
-                        width: parent.width
-                        height: parent.height
-                        spacing: chart.paired ? 1 : 0
-                        Rectangle {
+                        Row {
                             anchors.bottom: parent.bottom
-                            width: chart.paired ? (parent.width - 1) / 2 : parent.width
-                            height: Math.max(slot.modelData.rx > 0 ? 1 : 0, parent.height * slot.modelData.rx / chart.maxValue)
-                            color: chart.dlColor
-                            radius: 2
-                            Rectangle { // square off the bottom corners
-                                anchors.bottom: parent.bottom
-                                width: parent.width
-                                height: Math.min(parent.height, 2)
-                                color: parent.color
-                            }
-                        }
-                        Rectangle {
-                            visible: chart.paired
-                            anchors.bottom: parent.bottom
-                            width: (parent.width - 1) / 2
-                            height: Math.max(slot.modelData.tx > 0 ? 1 : 0, parent.height * slot.modelData.tx / chart.maxValue)
-                            color: chart.ulColor
-                            radius: 2
+                            width: parent.width
+                            height: parent.height
+                            spacing: chart.paired ? 1 : 0
                             Rectangle {
                                 anchors.bottom: parent.bottom
-                                width: parent.width
-                                height: Math.min(parent.height, 2)
-                                color: parent.color
+                                width: chart.paired ? (parent.width - 1) / 2 : parent.width
+                                height: Math.max(slot.modelData.rx > 0 ? 1 : 0, parent.height * slot.modelData.rx / chart.maxValue)
+                                color: chart.dlColor
+                                radius: 2
+                                Rectangle { // square off the bottom corners
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width
+                                    height: Math.min(parent.height, 2)
+                                    color: parent.color
+                                }
+                            }
+                            Rectangle {
+                                visible: chart.paired
+                                anchors.bottom: parent.bottom
+                                width: (parent.width - 1) / 2
+                                height: Math.max(slot.modelData.tx > 0 ? 1 : 0, parent.height * slot.modelData.tx / chart.maxValue)
+                                color: chart.ulColor
+                                radius: 2
+                                Rectangle {
+                                    anchors.bottom: parent.bottom
+                                    width: parent.width
+                                    height: Math.min(parent.height, 2)
+                                    color: parent.color
+                                }
                             }
                         }
-                    }
 
-                    MouseArea {
-                        id: hover
-                        anchors.fill: parent
-                        hoverEnabled: true
-                    }
-                    PlasmaComponents3.ToolTip {
-                        visible: hover.containsMouse
-                        text: slot.modelData.tip + "\n↓ " + Fmt.bytes(slot.modelData.rx, chart.units)
-                              + "   ↑ " + Fmt.bytes(slot.modelData.tx, chart.units)
+                        MouseArea {
+                            id: hover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                        }
+                        PlasmaComponents3.ToolTip {
+                            visible: hover.containsMouse
+                            text: slot.modelData.tip + "\n↓ " + Fmt.bytes(slot.modelData.rx, chart.units)
+                                  + "   ↑ " + Fmt.bytes(slot.modelData.tx, chart.units)
+                        }
                     }
                 }
             }
-        }
 
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: 1
-            color: Kirigami.Theme.textColor
-            opacity: 0.15
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 1
+                color: Kirigami.Theme.textColor
+                opacity: 0.15
+            }
         }
     }
 
     Item {
         id: labels
         Layout.fillWidth: true
-        implicitHeight: Kirigami.Theme.smallFont.pixelSize * 1.6
+        Layout.leftMargin: axis.width + Kirigami.Units.smallSpacing // align with the plot
+        implicitHeight: fm.height
         readonly property real slot: (width - chart.barSpacing * (chart.bars.length - 1)) / Math.max(1, chart.bars.length)
         Repeater {
             model: chart.bars

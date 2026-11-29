@@ -26,6 +26,7 @@ ColumnLayout {
 
     readonly property var conns: backend.connections.filter(c => c.app === appId)
     readonly property var activeConns: conns.filter(c => !c.closedAt)
+    readonly property int gutter: Kirigami.Units.smallSpacing * 3
     readonly property string units: backend.units
     readonly property var a: app || ({})
     // Rates from a closed app or a dead daemon are history, not current.
@@ -35,23 +36,17 @@ ColumnLayout {
 
     spacing: 0
 
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.margins: Kirigami.Units.smallSpacing
-        PlasmaComponents3.ToolButton {
-            icon.name: "go-previous"
-            text: i18n("Applications")
-            onClicked: page.back()
-        }
-    }
-    Kirigami.Separator { Layout.fillWidth: true }
-
     PlasmaExtras.PlaceholderMessage {
         visible: page.app === null
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.margins: Kirigami.Units.gridUnit
-        iconName: "application-x-executable"
+        iconName: "applications-other"
+        helpfulAction: Kirigami.Action {
+            text: i18n("Back to Applications")
+            icon.name: "go-previous"
+            onTriggered: page.back()
+        }
         text: i18n("This application is no longer using the network")
     }
 
@@ -65,16 +60,24 @@ ColumnLayout {
 
         ColumnLayout {
             width: scroll.availableWidth
-            spacing: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.smallSpacing
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.margins: Kirigami.Units.largeSpacing
+                Layout.margins: page.gutter
                 Layout.bottomMargin: 0
-                spacing: Kirigami.Units.largeSpacing
-                Kirigami.Icon {
-                    source: page.a.icon || "application-x-executable"
-                    fallback: "application-x-executable"
+                spacing: page.gutter
+                PlasmaComponents3.ToolButton {
+                    icon.name: mirrored ? "go-next" : "go-previous"
+                    text: i18n("Back to Applications")
+                    display: PlasmaComponents3.AbstractButton.IconOnly
+                    onClicked: page.back()
+                    PlasmaComponents3.ToolTip.text: text
+                    PlasmaComponents3.ToolTip.visible: hovered
+                    PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+                }
+                AppIcon {
+                    iconName: page.a.icon || "application-x-executable"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.large
                     Layout.preferredHeight: Kirigami.Units.iconSizes.large
                 }
@@ -83,7 +86,7 @@ ColumnLayout {
                     spacing: 0
                     Kirigami.Heading {
                         Layout.fillWidth: true
-                        level: 3
+                        level: 2
                         text: page.a.name || ""
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
@@ -99,10 +102,10 @@ ColumnLayout {
                             if (page.gone || a.idle)
                                 return i18n("No open connections");
                             if (a.unknown && !a.group)
-                                return (a.exe || a.comm) + " · " + i18n("PID %1", a.pid);
+                                return (a.exe || a.comm) + " · " + i18n("PID %1", String(a.pid));
                             const exe = a.exe ? a.exe.split("/").pop() : a.comm;
                             return exe + " · " + i18np("%1 process", "%1 processes", a.procs) + " · "
-                                 + i18np("%1 connection", "%1 connections", a.conns);
+                                 + i18np("%1 open connection", "%1 open connections", a.conns);
                         }
                     }
                 }
@@ -113,8 +116,8 @@ ColumnLayout {
                 id: infoBox
                 visible: !!page.a.unknown && !page.a.group
                 Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.largeSpacing
-                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.leftMargin: page.gutter
+                Layout.rightMargin: page.gutter
                 implicitHeight: infoCol.implicitHeight + Kirigami.Units.smallSpacing * 4
                 radius: Kirigami.Units.cornerRadius / 2
                 readonly property color tint: Kirigami.Theme.highlightColor
@@ -162,56 +165,62 @@ ColumnLayout {
 
             GridLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.largeSpacing
-                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.leftMargin: page.gutter
+                Layout.rightMargin: page.gutter
                 columns: 3
-                columnSpacing: Kirigami.Units.smallSpacing * 2
-                Stat { label: i18n("Download"); value: page.liveRate(page.a.dl) }
-                Stat { label: i18n("Upload"); value: page.liveRate(page.a.ul) }
+                columnSpacing: page.gutter
+                Stat { swatchColor: page.backend.dlColor; label: i18n("Download"); value: page.liveRate(page.a.dl) }
+                Stat { swatchColor: page.backend.ulColor; label: i18n("Upload"); value: page.liveRate(page.a.ul) }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
                     spacing: 0
-                    PlasmaComponents3.Label { Layout.fillWidth: true; elide: Text.ElideRight; text: i18n("Today"); font: Kirigami.Theme.smallFont; opacity: 0.75 }
-                    PlasmaComponents3.Label { Layout.fillWidth: true; elide: Text.ElideRight; text: "↓ " + Fmt.bytes(page.a.todayRx, page.units) }
-                    PlasmaComponents3.Label { Layout.fillWidth: true; elide: Text.ElideRight; text: "↑ " + Fmt.bytes(page.a.todayTx, page.units); font: Kirigami.Theme.smallFont; opacity: 0.75 }
+                    StatLabel { text: i18n("Today") }
+                    PlasmaComponents3.Label {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        textFormat: Text.StyledText
+                        text: "<font color='" + page.backend.dlColor + "'>↓</font> " + Fmt.bytes(page.a.todayRx, page.units)
+                        font.features: { "tnum": 1 }
+                        Accessible.name: i18n("Downloaded today: %1", Fmt.bytes(page.a.todayRx, page.units))
+                    }
+                    PlasmaComponents3.Label {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        textFormat: Text.StyledText
+                        text: "<font color='" + page.backend.ulColor + "'>↑</font> " + Fmt.bytes(page.a.todayTx, page.units)
+                        font.features: { "tnum": 1 }
+                        Accessible.name: i18n("Uploaded today: %1", Fmt.bytes(page.a.todayTx, page.units))
+                    }
                 }
             }
 
-            ViewBox {
+            RateChart {
                 Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.largeSpacing
-                Layout.rightMargin: Kirigami.Units.largeSpacing
-                Layout.preferredHeight: Kirigami.Units.gridUnit * 4.6
-                TrafficGraph {
-                    anchors.fill: parent
-                    dl: page.a.hist ? page.a.hist.dl : []
-                    ul: page.a.hist ? page.a.hist.ul : []
-                    dlColor: page.backend.dlColor
-                    ulColor: page.backend.ulColor
-                    gridLines: 1
-                    headroom: 1.2
-                    fixedMax: 0
-                }
-                PlasmaComponents3.Label {
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: Kirigami.Units.smallSpacing
-                    text: page.backend.graphWindowLabel
-                    font: Kirigami.Theme.smallFont
-                    opacity: 0.75
-                }
+                Layout.leftMargin: page.gutter
+                Layout.rightMargin: page.gutter
+                showLegend: false
+                sampleStart: page.a.hist?.sampleStart ?? 0
+                sampleEnd: page.a.hist?.sampleEnd ?? 0
+                plotHeight: Math.min(Kirigami.Units.gridUnit * 5.5, scroll.height * 0.20)
+                fixedMaximum: 0
+                dl: page.a.hist ? page.a.hist.dl : []
+                ul: page.a.hist ? page.a.hist.ul : []
+                dlColor: page.backend.dlColor
+                ulColor: page.backend.ulColor
+                units: page.units
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.largeSpacing
-                Layout.rightMargin: Kirigami.Units.largeSpacing
+                Layout.leftMargin: page.gutter
+                Layout.rightMargin: page.gutter
                 spacing: 0
 
                 SectionHeader {
                     title: i18n("Connections")
-                    link: page.conns.length ? i18n("All %1", page.conns.length) : ""
+                    link: page.conns.length ? i18n("View all") : ""
                     onLinkActivated: page.showConnections(page.app ? page.app.name : "")
                     Layout.bottomMargin: Kirigami.Units.smallSpacing
                 }
@@ -261,42 +270,52 @@ ColumnLayout {
             }
 
             ColumnLayout {
+                id: hostList
                 Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.largeSpacing
-                Layout.rightMargin: Kirigami.Units.largeSpacing
-                Layout.bottomMargin: Kirigami.Units.largeSpacing
+                Layout.leftMargin: page.gutter
+                Layout.rightMargin: page.gutter
+                Layout.bottomMargin: Kirigami.Units.smallSpacing * 2
                 spacing: Kirigami.Units.smallSpacing
                 visible: domains.length > 0
                 readonly property var domains: page.a.domains || []
-                readonly property real dmax: Fmt.maxOf(domains.map(d => d[1]), 1)
+                readonly property real todayTotal: (page.a.todayRx || 0) + (page.a.todayTx || 0)
 
                 SectionHeader { title: i18n("Top remote hosts today") }
                 Repeater {
-                    model: parent.domains
+                    model: hostList.domains
                     ColumnLayout {
+                        id: hostRow
                         required property var modelData
+                        readonly property real fraction: hostList.todayTotal > 0
+                            ? Math.max(0, Math.min(1, modelData[1] / hostList.todayTotal)) : 0
+                        readonly property string amount: Fmt.bytes(modelData[1], page.units)
+                        readonly property string share: i18nc("Percentage of the application's traffic today", "%1%", Math.round(fraction * 100))
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: Kirigami.Units.smallSpacing
                         RowLayout {
                             Layout.fillWidth: true
                             PlasmaComponents3.Label {
                                 Layout.fillWidth: true
-                                text: modelData[0]
+                                text: hostRow.modelData[0]
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.1
                                 elide: Text.ElideRight
                                 textFormat: Text.PlainText
                             }
                             PlasmaComponents3.Label {
-                                text: Fmt.bytes(modelData[1], page.units)
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.1
-                                opacity: 0.75
+                                text: hostList.todayTotal > 0 ? i18n("%1 · %2", hostRow.amount, hostRow.share) : hostRow.amount
+                                Accessible.name: hostList.todayTotal > 0
+                                    ? i18n("%1, %2 of this application's traffic today", hostRow.amount, hostRow.share) : hostRow.amount
+                                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                                font.features: { "tnum": 1 }
+                                opacity: 0.85
                             }
                         }
                         StackedBar {
+                            visible: hostList.todayTotal > 0
                             Layout.fillWidth: true
-                            dlFraction: modelData[1] / parent.parent.dmax
-                            dlColor: page.backend.dlColor
-                            ulColor: page.backend.ulColor
+                            implicitHeight: Kirigami.Units.smallSpacing
+                            dlFraction: hostRow.fraction
+                            dlColor: Kirigami.Theme.highlightColor
                         }
                     }
                 }
@@ -317,13 +336,26 @@ ColumnLayout {
         textFormat: Text.PlainText
         elide: Text.ElideMiddle
     }
+    component StatLabel: PlasmaComponents3.Label {
+        Layout.fillWidth: true
+        elide: Text.ElideRight
+        font.weight: Font.DemiBold
+    }
     component Stat: ColumnLayout {
+        id: stat
+        required property color swatchColor
         property alias label: l.text
         property alias value: v.text
         Layout.fillWidth: true
         Layout.preferredWidth: 1
+        Layout.alignment: Qt.AlignTop
         spacing: 0
-        PlasmaComponents3.Label { id: l; Layout.fillWidth: true; elide: Text.ElideRight; font: Kirigami.Theme.smallFont; opacity: 0.75 }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            Swatch { color: stat.swatchColor }
+            StatLabel { id: l }
+        }
         PlasmaComponents3.Label {
             id: v
             Layout.fillWidth: true
@@ -331,7 +363,6 @@ ColumnLayout {
             fontSizeMode: Text.HorizontalFit
             minimumPointSize: Kirigami.Theme.smallFont.pointSize
             font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
-            font.weight: Font.Light
             font.features: { "tnum": 1 }
         }
     }

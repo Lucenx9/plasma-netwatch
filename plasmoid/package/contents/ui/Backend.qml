@@ -37,8 +37,6 @@ Item {
     readonly property var dlHist: live && live.hist ? live.hist.dl : []
     readonly property var ulHist: live && live.hist ? live.hist.ul : []
 
-    readonly property string graphWindowLabel: i18n("Last %1 samples", dlHist.length)
-
     readonly property var apps: live && live.apps ? live.apps : []
     readonly property var connections: live && live.connections ? live.connections : []
     readonly property var activeConnections: connections.filter(c => !c.closedAt)
@@ -105,7 +103,7 @@ Item {
         run("python3 " + shq(script) + " status", function (out, err) {
             try {
                 const s = JSON.parse(out);
-                statusLog = (s.pid ? i18n("netwatchd is running (PID %1).", s.pid) : i18n("netwatchd is not running."))
+                statusLog = (s.pid ? i18n("netwatchd is running (PID %1).", String(s.pid)) : i18n("netwatchd is not running."))
                         + "\n" + s.log.trim();
             } catch (e) {
                 statusLog = err || out || i18n("No status available. Is python3 installed?");
