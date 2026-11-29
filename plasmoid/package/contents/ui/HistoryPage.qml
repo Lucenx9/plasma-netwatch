@@ -92,17 +92,31 @@ PlasmaComponents3.ScrollView {
             Layout.margins: Kirigami.Units.largeSpacing
             Layout.bottomMargin: 0
 
-            Row {
-                spacing: 0
-                Repeater {
-                    model: [["day", i18n("Day")], ["week", i18n("Week")], ["month", i18n("Month")], ["year", i18n("Year")]]
-                    PlasmaComponents3.ToolButton {
-                        required property var modelData
-                        text: modelData[1]
-                        checkable: true
-                        checked: page.range === modelData[0]
-                        onClicked: page.range = modelData[0]
-                        QQC2.ButtonGroup.group: rangeGroup
+            // Segmented Day / Week / Month / Year control
+            Rectangle {
+                implicitWidth: seg.implicitWidth + 2
+                implicitHeight: seg.implicitHeight + 2
+                radius: Kirigami.Units.cornerRadius / 2
+                color: "transparent"
+                border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.2)
+                Row {
+                    id: seg
+                    anchors.centerIn: parent
+                    spacing: 0
+                    Repeater {
+                        model: [["day", i18n("Day")], ["week", i18n("Week")], ["month", i18n("Month")], ["year", i18n("Year")]]
+                        PlasmaComponents3.ToolButton {
+                            required property var modelData
+                            text: modelData[1]
+                            checkable: true
+                            checked: page.range === modelData[0]
+                            onClicked: {
+                                page.range = modelData[0];
+                                checked = Qt.binding(() => page.range === modelData[0]);
+                            }
+                            QQC2.ButtonGroup.group: rangeGroup
+                            Accessible.name: i18n("Show %1", text)
+                        }
                     }
                 }
                 QQC2.ButtonGroup { id: rangeGroup }

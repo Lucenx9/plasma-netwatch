@@ -75,7 +75,8 @@ PlasmaExtras.Representation {
     readonly property string netSubtitle: {
         const parts = [];
         if (net.iface) {
-            parts.push(kindLabel(net.kind));
+            if (net.name)
+                parts.push(kindLabel(net.kind));
             parts.push(net.iface);
         }
         if (backend.unavailable)
@@ -153,7 +154,10 @@ PlasmaExtras.Representation {
                     checkable: true
                     checked: full.backend.paused
                     enabled: !full.backend.unavailable
-                    onClicked: full.backend.togglePause()
+                    onClicked: {
+                        full.backend.togglePause();
+                        checked = Qt.binding(() => full.backend.paused);
+                    }
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: full.backend.paused ? i18n("Resume updates") : i18n("Pause updates")
                     PlasmaComponents3.ToolTip.text: text
@@ -164,7 +168,10 @@ PlasmaExtras.Representation {
                     icon.name: "view-statistics"
                     checkable: true
                     checked: full.advanced
-                    onClicked: Plasmoid.configuration.advancedView = !full.advanced
+                    onClicked: {
+                        Plasmoid.configuration.advancedView = !full.advanced;
+                        checked = Qt.binding(() => full.advanced);
+                    }
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: full.advanced ? i18n("Compact view") : i18n("Advanced view")
                     PlasmaComponents3.ToolTip.text: text
@@ -184,7 +191,10 @@ PlasmaExtras.Representation {
                     icon.name: "window-pin"
                     checkable: true
                     checked: !full.plasmoidItem.hideOnWindowDeactivate
-                    onToggled: full.plasmoidItem.hideOnWindowDeactivate = !checked
+                    onToggled: {
+                        full.plasmoidItem.hideOnWindowDeactivate = !checked;
+                        checked = Qt.binding(() => !full.plasmoidItem.hideOnWindowDeactivate);
+                    }
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: i18n("Keep open")
                     PlasmaComponents3.ToolTip.text: text

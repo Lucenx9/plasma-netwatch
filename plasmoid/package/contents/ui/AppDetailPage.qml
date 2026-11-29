@@ -91,7 +91,7 @@ ColumnLayout {
                         textFormat: Text.PlainText
                         text: {
                             const a = page.a;
-                            if (page.gone)
+                            if (page.gone || a.idle)
                                 return i18n("No open connections");
                             if (a.unknown && !a.group)
                                 return (a.exe || a.comm) + " · " + i18n("PID %1", a.pid);
@@ -103,32 +103,56 @@ ColumnLayout {
                 }
             }
 
-            Kirigami.InlineMessage {
+            // Unknown process: explanation and process details in one info box.
+            Rectangle {
+                id: infoBox
+                visible: !!page.a.unknown && !page.a.group
                 Layout.fillWidth: true
                 Layout.leftMargin: Kirigami.Units.largeSpacing
                 Layout.rightMargin: Kirigami.Units.largeSpacing
-                visible: !!page.a.unknown && !page.a.group
-                type: Kirigami.MessageType.Information
-                position: Kirigami.InlineMessage.Position.Inline
-                text: i18n("This process has no desktop entry, so it is shown by executable name.")
-            }
+                implicitHeight: infoCol.implicitHeight + Kirigami.Units.smallSpacing * 4
+                radius: Kirigami.Units.cornerRadius / 2
+                readonly property color tint: Kirigami.Theme.highlightColor
+                color: Qt.rgba(tint.r, tint.g, tint.b, 0.1)
+                border.color: Qt.rgba(tint.r, tint.g, tint.b, 0.5)
 
-            GridLayout {
-                visible: !!page.a.unknown && !page.a.group
-                Layout.fillWidth: true
-                Layout.leftMargin: Kirigami.Units.largeSpacing * 2
-                Layout.rightMargin: Kirigami.Units.largeSpacing
-                columns: 2
-                columnSpacing: Kirigami.Units.largeSpacing
-                rowSpacing: 2
-                KeyLabel { text: i18n("Executable") }
-                ValueLabel { text: page.a.exe || page.a.comm || "—"; mono: true }
-                KeyLabel { text: i18n("Command") }
-                ValueLabel { text: page.a.cmd || "—"; mono: true; elide: Text.ElideRight }
-                KeyLabel { text: i18n("User") }
-                ValueLabel { text: page.a.user || "—" }
-                KeyLabel { text: i18n("Started") }
-                ValueLabel { text: page.a.started ? (new Date(page.a.started * 1000)).toLocaleString(Qt.locale(), Locale.ShortFormat) : "—" }
+                ColumnLayout {
+                    id: infoCol
+                    anchors.fill: parent
+                    anchors.margins: Kirigami.Units.smallSpacing * 2
+                    spacing: Kirigami.Units.smallSpacing * 2
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing * 2
+                        Kirigami.Icon {
+                            source: "dialog-information"
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                            Layout.alignment: Qt.AlignTop
+                        }
+                        PlasmaComponents3.Label {
+                            Layout.fillWidth: true
+                            text: i18n("This process has no desktop entry, so it is shown by executable name.")
+                            font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.1
+                            wrapMode: Text.Wrap
+                        }
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: Kirigami.Units.largeSpacing
+                        rowSpacing: 2
+                        KeyLabel { text: i18n("Executable") }
+                        ValueLabel { text: page.a.exe || page.a.comm || "—"; mono: true }
+                        KeyLabel { text: i18n("Command") }
+                        ValueLabel { text: page.a.cmd || "—"; mono: true; elide: Text.ElideRight }
+                        KeyLabel { text: i18n("User") }
+                        ValueLabel { text: page.a.user || "—" }
+                        KeyLabel { text: i18n("Started") }
+                        ValueLabel { text: page.a.started ? (new Date(page.a.started * 1000)).toLocaleString(Qt.locale(), Locale.ShortFormat) : "—" }
+                    }
+                }
             }
 
             GridLayout {
@@ -205,14 +229,10 @@ ColumnLayout {
                                     textFormat: Text.PlainText
                                     color: Kirigami.Theme.textColor
                                 }
-                                PlasmaComponents3.Label {
+                                AddressLine {
                                     Layout.fillWidth: true
-                                    text: Fmt.ipPort(crow.modelData.ip, crow.modelData.port) + " · " + crow.modelData.proto + " · " + crow.modelData.state
-                                    font.family: "monospace"
-                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                    opacity: 0.7
-                                    elide: Text.ElideRight
-                                    color: Kirigami.Theme.textColor
+                                    address: Fmt.ipPort(crow.modelData.ip, crow.modelData.port)
+                                    details: " · " + crow.modelData.proto + " · " + crow.modelData.state
                                 }
                             }
                             PlasmaComponents3.Label {

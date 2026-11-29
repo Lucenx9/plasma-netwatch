@@ -20,7 +20,9 @@ PlasmoidItem {
 
     Plasmoid.icon: backend.unavailable ? "network-disconnect" : "network-workgroup"
     Plasmoid.status: {
-        if (backend.unavailable || (backend.history && backend.history.limit && backend.history.limit.warn))
+        // The data limit warning is a one-off notification; only a broken
+        // service keeps asking for attention.
+        if (backend.unavailable)
             return PlasmaCore.Types.NeedsAttentionStatus;
         if (Plasmoid.configuration.hideWhenIdle && idle && !root.expanded)
             return PlasmaCore.Types.PassiveStatus;

@@ -1074,6 +1074,9 @@ class Daemon:
                 pa[2] += g["ul"]
             infos = sorted(g["infos"], key=lambda i: i["started"])
             main = infos[0]
+            # remembered for when the app only has closed connections left
+            meta["last"] = {"pid": main["pid"], "exe": main.get("exe"), "cmd": main.get("cmd"),
+                            "comm": main["comm"], "user": self.procs.user(main["uid"]), "started": main["started"]}
             doms = sorted(self.host_today[akey].items(), key=lambda kv: -kv[1])[:5]
             apps.append({
                 "id": akey, "name": meta["name"], "icon": meta["icon"], "unknown": meta["unknown"],
@@ -1093,12 +1096,13 @@ class Daemon:
                 self.app_hist[akey].append((0, 0))
                 meta = self.app_meta[akey]
                 t = self.app_today.get(akey, [0, 0])
-                apps.append({"id": akey, "name": meta["name"], "icon": meta["icon"], "unknown": meta["unknown"],
+                apps.append(dict(meta.get("last", {}), **{
+                             "id": akey, "name": meta["name"], "icon": meta["icon"], "unknown": meta["unknown"],
                              "flatpak": meta["flatpak"], "group": meta.get("group", False), "dl": 0, "ul": 0,
                              "todayRx": t[0], "todayTx": t[1], "conns": 0, "procs": 0, "idle": True,
                              "hist": self._hist_list(akey),
                              "domains": [[d, b] for d, b in sorted(self.host_today[akey].items(),
-                                                                    key=lambda kv: -kv[1])[:5]]})
+                                                                    key=lambda kv: -kv[1])[:5]]}))
             elif now - self.app_seen.get(akey, 0) > max(keep, 60):
                 del self.app_hist[akey]
                 self.app_meta.pop(akey, None)

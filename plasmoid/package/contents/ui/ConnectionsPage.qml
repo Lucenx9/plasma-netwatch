@@ -164,15 +164,11 @@ ColumnLayout {
                                 textFormat: Text.PlainText
                                 color: Kirigami.Theme.textColor
                             }
-                            PlasmaComponents3.Label {
+                            AddressLine {
                                 Layout.fillWidth: true
-                                text: Fmt.ipPort(card.c.ip, card.c.port) + " · " + card.c.proto + " · "
-                                      + (card.c.appName || (card.c.user ? i18n("user %1", card.c.user) : i18n("Unknown process")))
-                                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                opacity: 0.7
-                                elide: Text.ElideRight
-                                textFormat: Text.PlainText
-                                color: Kirigami.Theme.textColor
+                                address: Fmt.ipPort(card.c.ip, card.c.port)
+                                details: " · " + card.c.proto + " · "
+                                         + (card.c.appName || (card.c.user ? i18n("user %1", card.c.user) : i18n("Unknown process")))
                             }
                         }
                         PlasmaComponents3.Label {
@@ -241,7 +237,10 @@ ColumnLayout {
                         }
                         PlasmaComponents3.Button {
                             visible: !!card.c.app
-                            icon.name: card.c.icon || "application-x-executable"
+                            readonly property string appIcon: card.c.icon || "application-x-executable"
+                            // .desktop files may give an absolute path instead of a theme name
+                            icon.name: appIcon.startsWith("/") ? "" : appIcon
+                            icon.source: appIcon.startsWith("/") ? "file://" + appIcon : ""
                             text: i18n("Show %1", card.c.appName || "")
                             onClicked: page.openApp(card.c.app)
                         }
