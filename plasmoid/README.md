@@ -63,20 +63,20 @@ Enable **Track per application** to save daily totals for each application. To s
 - **Unavailable.** After startup, the widget checks the age of the latest snapshot. The timeout is five sampling intervals or six seconds, whichever is longer. The widget requests attention when the daemon is unavailable. Select **Details** to read the daemon log. Select **Restart Service** to restart the daemon.
 - **Data limit.** If notifications are active, NetWatch sends one notification per billing cycle when usage reaches the warning threshold.
 
-## Design and source files
+## QML source files
 
-The identifiers in this table refer to the [NetWatch v2 design](../docs/design/Plasma%20NetWatch%20v2.dc.html). The QML files are in `package/contents/ui/`.
+The QML files are in [`package/contents/ui/`](package/contents/ui/).
 
-| Design | View | QML files |
-| --- | --- | --- |
-| 2a | Panel modes A–E and status indicators | `CompactRepresentation.qml` |
-| 2b | Main popup with header 1b and tabs 1c | `FullRepresentation.qml`, `OverviewPage.qml` |
-| 2c | Details for applications and unknown processes | `AppsPage.qml`, `AppDetailPage.qml` |
-| 2d | Connection details and recently closed connections | `ConnectionsPage.qml` |
-| 2e | Day, week, month, and year charts and the data limit | `HistoryPage.qml`, `BarChart.qml` |
-| 2f | Unavailable and limited coverage states | `UnavailablePage.qml`, `ApplicationCoverage.qml` |
-| 2g | Configuration dialog | `ConfigAppearance.qml`, `ConfigHistory.qml`, `ConfigMonitoring.qml` |
-| 2h | Advanced view from design 1d | `AdvancedView.qml` |
+| View | QML files |
+| --- | --- |
+| Panel modes and status indicators | `CompactRepresentation.qml` |
+| Main popup, tabs, and overview | `FullRepresentation.qml`, `NavigationTabs.qml`, `OverviewPage.qml` |
+| Details for applications and unknown processes | `AppsPage.qml`, `AppDetailPage.qml` |
+| Connection details and recently closed connections | `ConnectionsPage.qml` |
+| Day, week, month, and year charts and the data limit | `HistoryPage.qml`, `BarChart.qml` |
+| Unavailable and limited coverage states | `UnavailablePage.qml`, `ApplicationCoverage.qml` |
+| Configuration dialog | `ConfigAppearance.qml`, `ConfigHistory.qml`, `ConfigMonitoring.qml` |
+| Advanced view | `AdvancedView.qml` |
 
 ## Development
 
