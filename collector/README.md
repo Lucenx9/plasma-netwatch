@@ -8,38 +8,60 @@ Linux uses control groups (cgroups) to group processes. The collector attaches e
 
 The collector requires Linux with cgroup v2, systemd, and cgroup eBPF support. The project tested the collector on Linux 6.12.
 
-Install these tools on the system where you will run the collector:
+### Get the package
 
-- Rust 1.87 or later and Cargo
-- A C toolchain and Clang with the BPF target
-- Linux UAPI headers and libbpf development headers. On Debian, the packages are `linux-libc-dev` and `libbpf-dev`.
+To download from GitHub, use an account with access to this repository. Your administrator can also give you the archive and checksum.
 
-1. Open a shell in the repository root as the desktop user.
-2. Build the collector.
+1. Run `uname -m` to find your CPU architecture. NetWatch builds packages for `x86_64` and `aarch64`.
+2. If a [GitHub release](https://github.com/Lucenx9/plasma-netwatch/releases) includes the package, download the matching `.tar.gz` file and its `.sha256` file.
+   For a development build, open a successful [build from the main branch](https://github.com/Lucenx9/plasma-netwatch/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush). Select a revision you trust. Download the artifact for your architecture and extract the ZIP file.
+3. Open a shell in the directory that contains both files. Check the archive and extract it.
 
    ```sh
-   cargo build --locked --release --manifest-path collector/Cargo.toml
+   name="netwatch-collector-linux-$(uname -m)"
+   sha256sum -c "$name.tar.gz.sha256" && tar -xzf "$name.tar.gz"
+   cd "$name"
+   binary=./netwatch-collector
    ```
 
-3. Install the collector and the systemd units with administrator privileges.
+If there is no package for your system, [build the collector from source](#build-from-source).
+
+### Install and enable the socket
+
+1. From the same shell, install the binary and its systemd units.
 
    ```sh
-   sudo install -Dm755 collector/target/release/netwatch-collector /usr/local/libexec/netwatch-collector
-   sudo install -m644 collector/netwatch-collector@.socket collector/netwatch-collector@.service /etc/systemd/system/
+   sudo install -Dm755 "$binary" /usr/local/libexec/netwatch-collector
+   sudo install -m644 netwatch-collector@.socket netwatch-collector@.service /etc/systemd/system/
    sudo systemctl daemon-reload
    ```
 
-4. Enable the socket for the desktop user. If you use another account, replace `$(id -u)` with the desktop user's numeric user ID (UID).
+2. From the desktop user's account, enable the socket. From another account, substitute the desktop user's numeric user ID (UID).
 
    ```sh
    sudo systemctl enable --now "netwatch-collector@$(id -u).socket"
    ```
 
-5. In the NetWatch monitoring settings, select **Per application**.
+3. In the NetWatch settings, open **Monitoring**. Select **Per application** and apply the change.
+
+### Build from source
+
+Install Rust 1.87 or later, Cargo, a C toolchain, and Clang with the BPF target.
+Install the Linux UAPI and libbpf development headers. On Debian, use the `linux-libc-dev` and `libbpf-dev` packages.
+
+From the repository root, run these commands.
+
+```sh
+cd collector
+cargo build --locked --release
+binary=./target/release/netwatch-collector
+```
+
+Continue with [Install and enable the socket](#install-and-enable-the-socket).
 
 ## Check the active source
 
-The daemon connects to the collector automatically. If the socket is missing or the connection fails, the daemon tries again after 30 seconds. Move the pointer over the status text in the popup to see the active source.
+The daemon connects to the collector automatically. If the socket is missing or the connection fails, the daemon tries again after 30 seconds. In **Monitoring**, check **Current source**. You can also move the pointer over the status text in the popup.
 
 You can also read the `appCollector` field in `$XDG_RUNTIME_DIR/netwatch/live.json`.
 

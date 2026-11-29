@@ -20,14 +20,13 @@ kpackagetool6 -t Plasma/Applet -u plasmoid/package
 
 ## Measure UDP traffic and short connections
 
-By default, a Python daemon reads network interface totals and uses TCP socket counters to estimate traffic by application. The optional Linux collector counts IP bytes for recognized desktop application groups. These counts include UDP traffic, such as QUIC, and traffic from connections that close between samples.
+The Python daemon measures interface totals and uses TCP socket counters to estimate traffic by application. For per-application monitoring, we recommend the optional Linux IP collector. It also counts UDP traffic, including QUIC, and connections that close between samples in recognized application groups.
 
-1. Follow the [collector installation guide](collector/README.md) to install the collector with administrator privileges.
-2. Enable the collector's systemd socket for your desktop user as described in the guide.
-3. In the NetWatch settings, open **Monitoring**.
-4. Under **Attribute traffic**, select **Per application**.
+1. Open **Monitoring** in the NetWatch settings.
+2. Select **Per application** and apply the change.
+3. Check **Current source**. If NetWatch uses the fallback, select **Configure UDP/QUIC monitoring…** to open the installation guide.
 
-The daemon connects to the collector automatically. If the collector is unavailable, the daemon uses TCP socket counters. To see which source is active, move the pointer over the status text in the popup.
+The installation guide explains how to get a prebuilt package for Linux on x86-64 or ARM64. An administrator installs the collector and enables its socket for your desktop user. NetWatch then connects automatically. If the collector becomes unavailable, NetWatch uses TCP socket counters. [Collector installation guide](collector/README.md#install-the-collector-for-one-user)
 
 ## Repository layout
 
