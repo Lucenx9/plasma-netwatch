@@ -143,6 +143,7 @@ PlasmaComponents3.ScrollView {
             }
             PlasmaComponents3.ComboBox {
                 id: ifaceBox
+                implicitWidth: implicitContentWidth + leftPadding + rightPadding
                 Layout.fillWidth: controlsGrid.narrow
                 Layout.maximumWidth: controlsGrid.width
                 Layout.alignment: controlsGrid.narrow ? Qt.AlignLeft : Qt.AlignRight
