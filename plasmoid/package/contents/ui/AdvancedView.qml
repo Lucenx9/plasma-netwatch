@@ -12,6 +12,7 @@ import "Fmt.js" as Fmt
 RowLayout {
     id: adv
     required property var backend
+    required property bool updating
     property string search: ""
     property string selected: "all"
     property string sortKey: "down"   // process | host | proto | state | down | up
@@ -37,7 +38,7 @@ RowLayout {
         function onPerAppChanged() { adv._reconcileSelection(); }
     }
 
-    readonly property var rows: {
+    function connectionRows() {
         if (!backend.perApp)
             return [];
         const f = search.trim().toLowerCase();
@@ -61,15 +62,20 @@ RowLayout {
         return r.filter(c => !c.closedAt).concat(r.filter(c => !!c.closedAt));
     }
 
-    readonly property var sideModel: {
+    function sidebarRows() {
         const m = [{ id: "all", name: i18n("All traffic"), icon: "network-workgroup",
-                     meta: i18np("%1 connection", "%1 connections", backend.activeConnections.length) },
+                     meta: i18np("%1 connection", "%1 connections", backend.activeConnectionCount) },
                    { label: i18n("Applications") }];
         for (const a of backend.apps)
             if (!a.unattributed)
                 m.push({ id: a.id, name: a.name, icon: a.icon,
                          meta: Fmt.directionPair(Fmt.rate(a.dl, units), Fmt.rate(a.ul, units), backend.dlColor, backend.ulColor) });
         return m;
+    }
+
+    ConnectionListModel {
+        id: rowModel
+        rows: adv.updating ? adv.connectionRows() : null
     }
 
     readonly property var chartHist: selectedApp ? selectedApp.hist : (backend.live ? backend.live.hist : null)
@@ -164,7 +170,8 @@ RowLayout {
             QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
             anchors.fill: parent
             ListView {
-                model: adv.sideModel
+                readonly property var nextRows: adv.updating ? adv.sidebarRows() : null
+                onNextRowsChanged: if (nextRows !== null) model = nextRows
                 clip: true
                 topMargin: Kirigami.Units.smallSpacing
                 leftMargin: Kirigami.Units.smallSpacing
@@ -372,14 +379,15 @@ RowLayout {
             Layout.fillHeight: true
             ListView {
                 id: table
-                model: adv.rows
+                model: rowModel
                 clip: true
                 reuseItems: true
                 snapMode: ListView.SnapToItem
                 delegate: PlasmaComponents3.ItemDelegate {
                     id: trow
                     Accessible.name: [modelData.appName, modelData.host || modelData.ip, modelData.proto].filter(Boolean).join(", ")
-                    required property var modelData
+                    required property string payload
+                    readonly property var modelData: JSON.parse(payload)
                     readonly property bool cellTipActive: processCell.elidedHovered || hostCell.elidedHovered
                         || addrCell.elidedHovered || protoCell.elidedHovered
                         || stateCell.elidedHovered || downCell.elidedHovered || upCell.elidedHovered
