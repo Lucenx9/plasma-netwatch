@@ -13,7 +13,6 @@ PlasmaComponents3.ScrollView {
     required property var backend
     signal openApp(string id)
     signal showApps()
-    signal configure()
 
     readonly property int gutter: Kirigami.Units.smallSpacing * 3
     readonly property string units: backend.units
@@ -27,22 +26,10 @@ PlasmaComponents3.ScrollView {
         width: page.availableWidth
         spacing: page.height < Kirigami.Units.gridUnit * 20 ? Kirigami.Units.smallSpacing : Kirigami.Units.largeSpacing
 
-        LimitedBanner {
-            id: coverageBanner
-            Layout.fillWidth: true
-            Layout.leftMargin: page.gutter
-            Layout.rightMargin: page.gutter
-            Layout.topMargin: page.gutter
-            backend: page.backend
-            visible: page.backend.limited
-            onConfigure: page.configure()
-        }
-
         GridLayout {
             Layout.fillWidth: true
             Layout.margins: page.gutter
             Layout.bottomMargin: 0
-            Layout.topMargin: page.backend.limited ? 0 : page.gutter
             columns: 2
             columnSpacing: page.gutter
 
@@ -107,7 +94,7 @@ PlasmaComponents3.ScrollView {
             sampleEnd: page.backend.live?.hist?.sampleEnd ?? 0
             sampleOffsets: page.backend.live?.hist?.sampleOffsets ?? []
             plotHeight: Math.max(Kirigami.Units.gridUnit * 4.4, Math.min(Kirigami.Units.gridUnit * 6.5,
-                                 (page.height - (coverageBanner.visible ? coverageBanner.height : 0)) * 0.24))
+                                 page.height * 0.24))
             dl: page.backend.dlHist
             ul: page.backend.ulHist
             dlColor: page.backend.dlColor

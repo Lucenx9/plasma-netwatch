@@ -257,14 +257,6 @@ RowLayout {
         Layout.minimumWidth: 0
         spacing: 0
 
-        LimitedBanner {
-            Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.smallSpacing * 2
-            backend: adv.backend
-            visible: adv.backend.limited
-            onConfigure: adv.configure()
-        }
-
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: adv.contentInset

@@ -178,6 +178,9 @@ Item {
             compact.width = Qt.binding(() => compact.Layout.preferredWidth);
             verify(waitForPolish(compact.Window.window));
             const initialWidth = compact.width;
+            monitor.limited = true;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.width, initialWidth);
             for (const dl of [5000, 123e6, 999.99e6]) {
                 monitor.dl = dl;
                 verify(waitForPolish(compact.Window.window));

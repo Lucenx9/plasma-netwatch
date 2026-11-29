@@ -40,8 +40,6 @@ PlasmoidItem {
             s += "\n" + (net.name ? net.name + " · " : "") + net.iface;
         if (monitor.paused)
             s += "\n" + i18n("Updates paused");
-        else if (monitor.limited)
-            s += "\n" + i18n("Limited monitoring coverage");
         return s;
     }
 

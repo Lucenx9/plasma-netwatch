@@ -45,7 +45,7 @@ Coverage is the share of monitored traffic that NetWatch can attribute to applic
 
 The [optional Linux collector](../collector/README.md) counts IP bytes for recognized application scopes. These totals include UDP, QUIC, and connections that close between samples. The individual connection rows still use socket diagnostics.
 
-NetWatch lists the remaining traffic as **Unattributed traffic**. In **Per application** mode, a badge and a popup banner indicate limited coverage. NetWatch checks the last 30 samples and warns when coverage falls below 80%. It treats totals below 200 KiB over that window as full coverage when it can calculate coverage.
+NetWatch lists the remaining traffic as **Unattributed traffic**. In **Per application** mode, the **Applications** tab shows the share of traffic matched to apps when coverage over the last 30 samples falls below 80%. NetWatch treats totals below 200 KiB over that window as full coverage when it can calculate coverage. Open the coverage details beside the list to see why some traffic could not be matched.
 
 When excluded interfaces carry traffic at the same time as attributed traffic, NetWatch omits the percentage. It also omits the percentage during a change of accounting source.
 
@@ -72,7 +72,7 @@ The identifiers in this table refer to the [NetWatch v2 design](../docs/design/P
 | 2c | Details for applications and unknown processes | `AppsPage.qml`, `AppDetailPage.qml` |
 | 2d | Connection details and recently closed connections | `ConnectionsPage.qml` |
 | 2e | Day, week, month, and year charts and the data limit | `HistoryPage.qml`, `BarChart.qml` |
-| 2f | Unavailable and limited coverage states | `UnavailablePage.qml`, `LimitedBanner.qml` |
+| 2f | Unavailable and limited coverage states | `UnavailablePage.qml`, `ApplicationCoverage.qml` |
 | 2g | Configuration dialog | `ConfigAppearance.qml`, `ConfigHistory.qml`, `ConfigMonitoring.qml` |
 | 2h | Advanced view from design 1d | `AdvancedView.qml` |
 
