@@ -65,13 +65,13 @@ ColumnLayout {
             Layout.fillHeight: true
             implicitWidth: Math.ceil(chart.scale.ticks.reduce((w, v) => Math.max(w, fm.advanceWidth(chart.tickText(v))), 0))
             Repeater {
-                model: chart.scale.ticks
+                model: chart.scale.ticks.length ? [0].concat(chart.scale.ticks) : []
                 PlasmaComponents3.Label {
                     required property real modelData
                     width: axis.width
                     y: Math.round(axis.height * (1 - modelData / chart.maxValue)) - height / 2
                     horizontalAlignment: Text.AlignRight
-                    text: chart.tickText(modelData)
+                    text: modelData === 0 ? (0).toLocaleString(Qt.locale(), "f", 0) : chart.tickText(modelData)
                     font: Kirigami.Theme.smallFont
                     opacity: 0.7
                 }

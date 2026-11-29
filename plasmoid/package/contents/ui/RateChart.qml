@@ -19,6 +19,7 @@ ColumnLayout {
     required property string units
     property real sampleStart: 0
     property real sampleEnd: 0
+    property var sampleOffsets: []
     property bool showLegend: true
     property real fixedMaximum: Plasmoid.configuration.autoScale ? 0 : Plasmoid.configuration.fixedMaximumMB * 1e6
     property real plotHeight: Kirigami.Units.gridUnit * 4
@@ -72,9 +73,21 @@ ColumnLayout {
         return rates.length === 1 ? [rates[0], rates[0]] : rates;
     }
 
-    function hoverRateLabel(rates, fraction) {
-        const rate = rates[Math.round(fraction * (rates.length - 1))];
+    function sampleRateLabel(rates, index) {
+        const rate = rates[index];
         return rateLabel(rate, displayUnit(rate));
+    }
+
+    function sampleTimeLabel(index) {
+        if (index < 0 || !Number.isFinite(sampleEnd) || sampleEnd <= 0)
+            return i18n("Time unavailable");
+        // Older snapshots only know the last interval's end.
+        const offset = index === sampleCount - 1 ? 0
+            : sampleOffsets?.length === sampleCount ? sampleOffsets[index] : undefined;
+        if (!Number.isSafeInteger(offset))
+            return i18n("Time unavailable");
+        const endMs = Math.trunc(sampleEnd * 1000);
+        return Qt.formatTime(new Date(endMs + offset), "HH:mm:ss.zzz");
     }
 
     spacing: Kirigami.Units.smallSpacing
@@ -93,6 +106,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: chart.plotHeight
         Layout.minimumHeight: 2 * (maximum.implicitHeight + Kirigami.Units.smallSpacing)
+        border.color: graph.activeFocus && chart.sampleCount > 0
+            ? Kirigami.Theme.focusColor : Qt.alpha(Kirigami.Theme.textColor, 0.12)
 
         // The plot always runs from oldest on the left to newest on the right.
         LayoutMirroring.enabled: false
@@ -106,6 +121,7 @@ ColumnLayout {
 
         TrafficGraph {
             id: graph
+            z: 1
             anchors {
                 left: parent.left
                 right: parent.right
@@ -124,35 +140,67 @@ ColumnLayout {
             gridLines: midpoint.visible ? 1 : 0
             lineWidth: 2
             fillOpacity: 0.17
+            activeFocusOnTab: chart.sampleCount > 0
 
             Accessible.role: Accessible.Chart
             Accessible.name: i18n("Recent download and upload rates")
-            Accessible.description: chart.hasWindow
-                ? i18n("Samples from %1 to %2. Scale from zero to %3.",
-                       chart.clockLabel(chart.sampleStart), chart.clockLabel(chart.sampleEnd), maximum.text)
-                : i18n("Oldest samples on the left, latest on the right. Scale from zero to %1.", maximum.text)
+            Accessible.focusable: activeFocusOnTab
+            Accessible.description: {
+                if (inspecting)
+                    return readout.fullText;
+                if (chart.hasWindow)
+                    return i18n("Samples from %1 to %2. Scale from zero to %3.",
+                        chart.clockLabel(chart.sampleStart), chart.clockLabel(chart.sampleEnd), maximum.text);
+                return i18n("Oldest samples on the left, latest on the right. Scale from zero to %1.", maximum.text);
+            }
 
+            property int keyboardIndex: -1
+            readonly property int lastIndex: chart.sampleCount - 1
             readonly property real hoverFraction: Math.max(0, Math.min(1, hover.point.position.x / Math.max(1, width)))
-            readonly property int hoverIndex: Math.round(hoverFraction * (chart.sampleCount - 1))
-            readonly property real hoverSample: chart.sampleCount > 1 ? hoverIndex / (chart.sampleCount - 1) : hoverFraction
-            readonly property bool inspecting: hover.hovered && chart.sampleCount > 0
+            readonly property int selectedIndex: activeFocus && keyboardIndex >= 0 ? Math.min(keyboardIndex, lastIndex)
+                : hover.hovered ? Math.round(hoverFraction * lastIndex) : lastIndex
+            readonly property bool inspecting: chart.sampleCount > 0 && (hover.hovered || activeFocus)
 
-            HoverHandler { id: hover }
+            function selectSample(index) {
+                keyboardIndex = Math.max(0, Math.min(index, lastIndex));
+            }
+
+            Keys.onLeftPressed: graph.selectSample(graph.selectedIndex - 1)
+            Keys.onRightPressed: graph.selectSample(graph.selectedIndex + 1)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                    graph.selectSample(event.key === Qt.Key_Home ? 0 : graph.lastIndex);
+                    event.accepted = true;
+                }
+            }
+            onActiveFocusChanged: if (!activeFocus) keyboardIndex = -1
+
+            HoverHandler {
+                id: hover
+                onPointChanged: graph.keyboardIndex = -1
+            }
 
             Rectangle {
+                id: crosshair
                 visible: graph.inspecting
-                x: Math.min(graph.width - width, Math.round(graph.hoverSample * graph.width))
+                readonly property real fraction: graph.lastIndex > 0 ? graph.selectedIndex / graph.lastIndex : 1
+                x: Math.min(graph.width - width, Math.round(fraction * graph.width))
                 width: 1
                 height: graph.height
                 color: Qt.alpha(Kirigami.Theme.textColor, 0.45)
             }
 
-            PlasmaComponents3.ToolTip {
-                visible: graph.inspecting
-                x: Math.max(0, Math.min(graph.width - implicitWidth, graph.hoverSample * graph.width - implicitWidth / 2))
-                text: i18n("Download %1\nUpload %2",
-                    chart.hoverRateLabel(chart.downloadRates, graph.hoverSample),
-                    chart.hoverRateLabel(chart.uploadRates, graph.hoverSample))
+            SampleMarker {
+                rate: chart.uploadRates[graph.selectedIndex]
+                color: chart.ulColor
+                width: 9
+            }
+
+            SampleMarker {
+                rate: chart.downloadRates[graph.selectedIndex]
+                color: chart.dlColor
+                width: 7
+                radius: width / 2
             }
         }
 
@@ -191,20 +239,21 @@ ColumnLayout {
 
     Item {
         Layout.fillWidth: true
-        implicitHeight: timeLabels.implicitHeight
+        implicitHeight: oldest.implicitHeight
         visible: chart.sampleCount > 0
         LayoutMirroring.enabled: false
         LayoutMirroring.childrenInherit: true
 
         RowLayout {
-            id: timeLabels
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: frame.labelWidth + frame.inset * 2
             anchors.rightMargin: frame.inset
             layoutDirection: Qt.LeftToRight
+            visible: !graph.inspecting
 
             ChartLabel {
+                id: oldest
                 text: chart.hasWindow ? chart.clockLabel(chart.sampleStart)
                     : i18nc("Oldest sample on the network rate chart", "Oldest")
                 font.features: { "tnum": 1 }
@@ -214,6 +263,32 @@ ColumnLayout {
                 text: chart.hasWindow ? chart.clockLabel(chart.sampleEnd)
                     : i18nc("Latest sample on the network rate chart", "Latest")
                 font.features: { "tnum": 1 }
+            }
+        }
+
+        ChartLabel {
+            id: readout
+            anchors.fill: parent
+            anchors.leftMargin: frame.inset
+            anchors.rightMargin: frame.inset
+            visible: graph.inspecting
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            font.features: { "tnum": 1 }
+            Accessible.ignored: true
+
+            readonly property string time: chart.sampleTimeLabel(graph.selectedIndex)
+            readonly property string download: chart.sampleRateLabel(chart.downloadRates, graph.selectedIndex)
+            readonly property string upload: chart.sampleRateLabel(chart.uploadRates, graph.selectedIndex)
+            readonly property string fullText: i18n("%1 · Download %2 · Upload %3", time, download, upload)
+            text: fullMetrics.advanceWidth <= width ? fullText
+                : i18nc("Chart sample time and rates, with arrows for download and upload", "%1 · ↓ %2 · ↑ %3",
+                    time, download, upload)
+
+            TextMetrics {
+                id: fullMetrics
+                font: readout.font
+                text: readout.fullText
             }
         }
     }
@@ -227,6 +302,19 @@ ColumnLayout {
         anchors.right: graph.left
         anchors.rightMargin: frame.inset
         font.features: { "tnum": 1 }
+    }
+
+    component SampleMarker: Rectangle {
+        required property var rate
+
+        visible: graph.inspecting && Number.isFinite(rate)
+        anchors.horizontalCenter: crosshair.horizontalCenter
+        // Match TrafficGraph's vertical scale and line inset.
+        y: visible ? graph.height - Math.min(1, rate / graph.maxValue) * (graph.height - graph.lineWidth)
+            - (graph.lineWidth + height) / 2 : 0
+        height: width
+        border.width: 1
+        border.color: Kirigami.Theme.textColor
     }
 
     component SeriesKey: RowLayout {

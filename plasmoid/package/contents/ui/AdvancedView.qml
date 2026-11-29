@@ -68,7 +68,7 @@ RowLayout {
         for (const a of backend.apps)
             if (!a.unattributed)
                 m.push({ id: a.id, name: a.name, icon: a.icon,
-                         meta: "↓ " + Fmt.rate(a.dl, units) + " · ↑ " + Fmt.rate(a.ul, units) });
+                         meta: Fmt.directionPair(Fmt.rate(a.dl, units), Fmt.rate(a.ul, units), backend.dlColor, backend.ulColor) });
         return m;
     }
 
@@ -110,7 +110,7 @@ RowLayout {
     )) + Kirigami.Units.smallSpacing
     readonly property real addressColWidth: Math.ceil(Math.max(
         smallFontMetrics.advanceWidth(i18n("Address")),
-        monoCellMetrics.advanceWidth("000.000.000.0:443")
+        Math.min(monoCellMetrics.averageCharacterWidth * 18, (width - sidebarWidth) * 0.155)
     )) + Kirigami.Units.smallSpacing
     readonly property real protoColWidth: Math.ceil(Math.max(
         smallFontMetrics.advanceWidth(i18n("Proto") + " ▾"),
@@ -227,6 +227,7 @@ RowLayout {
                     PlasmaComponents3.Label {
                         id: sideMeta
                         Layout.fillWidth: true
+                        textFormat: Text.StyledText
                         text: row.meta
                         font: Kirigami.Theme.smallFont
                         opacity: 0.75
@@ -332,6 +333,7 @@ RowLayout {
             ul: adv.chartUl
             sampleStart: adv.chartHist && adv.chartHist.sampleStart ? adv.chartHist.sampleStart : 0
             sampleEnd: adv.chartHist && adv.chartHist.sampleEnd ? adv.chartHist.sampleEnd : 0
+            sampleOffsets: adv.chartHist?.sampleOffsets ?? []
             dlColor: adv.backend.dlColor
             ulColor: adv.backend.ulColor
             units: adv.units
@@ -590,6 +592,15 @@ RowLayout {
                             color: Kirigami.Theme.textColor
                             opacity: 0.045
                         }
+                        PlasmaComponents3.Label {
+                            anchors.horizontalCenter: futureShade.horizontalCenter
+                            anchors.top: futureShade.top
+                            anchors.topMargin: Kirigami.Units.smallSpacing
+                            visible: futureShade.visible && futureShade.width >= implicitWidth + adv.contentInset * 2
+                            text: i18n("Later today")
+                            font: Kirigami.Theme.smallFont
+                            opacity: 0.75
+                        }
                         Rectangle {
                             visible: strip.firstFutureIndex > 0
                             x: futureShade.x
@@ -704,7 +715,7 @@ RowLayout {
                 columns: 3
                 columnSpacing: Kirigami.Units.smallSpacing * 2.5
                 rowSpacing: 3
-                Layout.alignment: Qt.AlignBottom
+                Layout.alignment: Qt.AlignVCenter
                 readonly property var t: dayRow.totals
                 PlasmaComponents3.Label { text: i18n("Today"); opacity: 0.75 }
                 PlasmaComponents3.Label {

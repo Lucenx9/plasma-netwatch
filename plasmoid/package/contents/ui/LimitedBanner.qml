@@ -12,7 +12,7 @@ Kirigami.InlineMessage {
     required property var backend
     signal configure()
 
-    property bool expanded: false
+    readonly property bool expanded: detailsAction.checked
     readonly property bool narrow: width < Kirigami.Units.gridUnit * 30
 
     type: Kirigami.MessageType.Warning
@@ -60,12 +60,13 @@ Kirigami.InlineMessage {
 
     actions: [
         Kirigami.Action {
+            id: detailsAction
+            checkable: true
             text: banner.expanded ? i18n("Hide Details") : i18n("Details")
             tooltip: text
             icon.name: "documentinfo"
             visible: !!banner.reasonText
             displayHint: banner.narrow ? Kirigami.DisplayHint.IconOnly : Kirigami.DisplayHint.NoPreference
-            onTriggered: banner.expanded = !banner.expanded
         },
         Kirigami.Action {
             text: i18n("Configure…")

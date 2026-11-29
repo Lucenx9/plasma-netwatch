@@ -38,6 +38,12 @@ function rate(bytesPerSec, units) {
     return txt + " " + s.names[i] + "/s";
 }
 
+// Both values are numeric labels produced by rate() or bytes().
+function directionPair(received, sent, dlColor, ulColor) {
+    return "<font color='" + dlColor + "'>↓</font> " + received
+        + " · <font color='" + ulColor + "'>↑</font> " + sent;
+}
+
 // Short rate for the panel, e.g. "2.4M", "318K"
 function short(bytesPerSec, units) {
     if (bytesPerSec === undefined || bytesPerSec === null || isNaN(bytesPerSec))

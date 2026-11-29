@@ -158,16 +158,15 @@ ColumnLayout {
                             iconName: card.c.icon || "network-workgroup"
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                            opacity: card.closed ? 0.6 : 1
+                            opacity: card.closed ? 0.8 : 1
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 0
-                            opacity: card.closed ? 0.6 : 1
                             PlasmaComponents3.Label {
                                 Layout.fillWidth: true
                                 text: card.c.host || i18n("No reverse DNS")
-                                opacity: card.c.host ? 1 : 0.7
+                                opacity: card.closed || !card.c.host ? 0.75 : 1
                                 elide: Text.ElideRight
                                 textFormat: Text.PlainText
                                 color: Kirigami.Theme.textColor
@@ -223,8 +222,10 @@ ColumnLayout {
                         }
                         Key { text: i18n("Transferred") }
                         Val {
+                            textFormat: card.c.rx === null ? Text.PlainText : Text.StyledText
                             text: card.c.rx === null ? i18n("Not available for %1", card.c.proto)
-                                                     : "↓ " + Fmt.bytes(card.c.rx, page.units) + " · ↑ " + Fmt.bytes(card.c.tx, page.units)
+                                 : Fmt.directionPair(Fmt.bytes(card.c.rx, page.units), Fmt.bytes(card.c.tx, page.units),
+                                                     page.backend.dlColor, page.backend.ulColor)
                         }
                         Key { text: i18n("Process") }
                         Val {

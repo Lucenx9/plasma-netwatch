@@ -203,6 +203,7 @@ ColumnLayout {
                 showLegend: false
                 sampleStart: page.a.hist?.sampleStart ?? 0
                 sampleEnd: page.a.hist?.sampleEnd ?? 0
+                sampleOffsets: page.a.hist?.sampleOffsets ?? []
                 plotHeight: Math.min(Kirigami.Units.gridUnit * 5.5, scroll.height * 0.20)
                 fixedMaximum: 0
                 dl: page.a.hist ? page.a.hist.dl : []

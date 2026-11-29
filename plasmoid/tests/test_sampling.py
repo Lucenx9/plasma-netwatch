@@ -96,22 +96,24 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(self.live()["hist"], empty)
         self.assertEqual(self.live()["apps"][0]["hist"], empty)
 
-        self.now += 2
-        self.ifaces = {"eth0": (400, 240)}
-        self.sockets = [self.sock(300)]
+        self.now += 1.75
+        self.ifaces = {"eth0": (380, 235)}
+        self.sockets = [self.sock(275)]
         daemon.tick()
-        self.now += 3
-        self.ifaces = {"eth0": (400, 300)}
-        self.sockets = [self.sock(300)]
+        self.now += 3.125
+        self.ifaces = {"eth0": (380, 298)}
+        self.sockets = [self.sock(275)]
         self.reload(daemon, interval=5)
 
         live = self.live()
         self.assertEqual(live["hist"], {
-            "dl": [150, 0], "ul": [20, 20], "sampleStart": started, "sampleEnd": self.now,
+            "dl": [160, 0], "ul": [20, 20], "sampleStart": started, "sampleEnd": self.now,
+            "sampleOffsets": [-3125, 0],
         })
         app = next(app for app in live["apps"] if not app.get("unattributed"))
         self.assertEqual(app["hist"], {
             "dl": [100, 0], "ul": [0, 0], "sampleStart": started, "sampleEnd": self.now,
+            "sampleOffsets": [-3125, 0],
         })
 
     def test_rate_history_start_moves_when_old_sample_expires(self):
@@ -126,6 +128,7 @@ class SamplingTest(unittest.TestCase):
 
         self.assertEqual(self.live()["hist"], {
             "dl": [0] * 60, "ul": [0] * 60, "sampleStart": started + 3, "sampleEnd": self.now,
+            "sampleOffsets": list(range(-59000, 1, 1000)),
         })
 
     def test_coverage_is_unknown_when_excluded_interfaces_carry_traffic(self):
@@ -340,25 +343,34 @@ class SamplingTest(unittest.TestCase):
 
     def test_netlink_recovery_baselines_counters_before_resuming(self):
         daemon = self.daemon()
-        self.netlink.side_effect = [OSError("transient"), [self.sock(500)], [self.sock(510)]]
+        self.netlink.side_effect = [
+            [self.sock(100)], [self.sock(120)], OSError("transient"), [self.sock(500)], [self.sock(510)],
+        ]
         with patch.object(nw, "proc_sockets", return_value=[self.sock(None)]):
+            daemon.tick()
+            started = self.now
+            self.now += 1
+            daemon.tick()
+            self.assertEqual(self.live()["apps"][0]["hist"]["sampleOffsets"], [0])
+
+            self.now += 1
             daemon.tick()
             self.assertIn("nocounters", self.live()["limitedReasons"])
             self.now += 1
             daemon.tick()
-            self.assertEqual(self.netlink.call_count, 1)
+            self.assertEqual(self.netlink.call_count, 3)
 
             self.now += 31
             daemon.tick()
             self.assertNotIn("nocounters", self.live()["limitedReasons"])
             self.assertEqual(self.live()["connections"][0]["dl"], 0)
-            self.assertEqual(self.live()["apps"][0]["hist"]["dl"], [])
-            resumed = self.now
+            self.assertEqual(self.live()["apps"][0]["hist"]["dl"], [20])
 
             self.now += 1
             daemon.tick()
             self.assertEqual(self.live()["connections"][0]["dl"], 10)
-            self.assertEqual(self.live()["apps"][0]["todayRx"], 10)
+            self.assertEqual(self.live()["apps"][0]["todayRx"], 30)
             self.assertEqual(self.live()["apps"][0]["hist"], {
-                "dl": [10], "ul": [0], "sampleStart": resumed, "sampleEnd": self.now,
+                "dl": [20, 10], "ul": [0, 0], "sampleStart": started, "sampleEnd": self.now,
+                "sampleOffsets": [-34000, 0],
             })

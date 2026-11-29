@@ -1004,9 +1004,13 @@ class Daemon:
 
     @staticmethod
     def _rate_history(history):
+        if not history:
+            return {"dl": [], "ul": [], "sampleStart": None, "sampleEnd": None}
+        end = history[-1][1]
+        end_ms = int(end * 1000)
         return {"dl": [sample[2] for sample in history], "ul": [sample[3] for sample in history],
-                "sampleStart": history[0][0] if history else None,
-                "sampleEnd": history[-1][1] if history else None}
+                "sampleStart": history[0][0], "sampleEnd": end,
+                "sampleOffsets": [int(sample[1] * 1000) - end_ms for sample in history]}
 
     def sample_sockets(self, start, now, dt):
         cfg = self.cfg

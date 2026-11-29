@@ -28,6 +28,7 @@ PlasmaComponents3.ScrollView {
         spacing: Kirigami.Units.largeSpacing
 
         LimitedBanner {
+            id: coverageBanner
             Layout.fillWidth: true
             Layout.leftMargin: page.gutter
             Layout.rightMargin: page.gutter
@@ -104,7 +105,9 @@ PlasmaComponents3.ScrollView {
             showLegend: false
             sampleStart: page.backend.live?.hist?.sampleStart ?? 0
             sampleEnd: page.backend.live?.hist?.sampleEnd ?? 0
-            plotHeight: Math.min(Kirigami.Units.gridUnit * 6.5, page.height * 0.24)
+            sampleOffsets: page.backend.live?.hist?.sampleOffsets ?? []
+            plotHeight: Math.min(Kirigami.Units.gridUnit * 6.5,
+                                 (page.height - (coverageBanner.visible ? coverageBanner.height : 0)) * 0.24)
             dl: page.backend.dlHist
             ul: page.backend.ulHist
             dlColor: page.backend.dlColor
@@ -158,7 +161,9 @@ PlasmaComponents3.ScrollView {
                                     color: Kirigami.Theme.textColor
                                 }
                                 PlasmaComponents3.Label {
-                                    text: "↓ " + Fmt.rate(row.modelData.dl, page.units) + "   ↑ " + Fmt.rate(row.modelData.ul, page.units)
+                                    textFormat: Text.StyledText
+                                    text: Fmt.directionPair(Fmt.rate(row.modelData.dl, page.units), Fmt.rate(row.modelData.ul, page.units),
+                                                            page.backend.dlColor, page.backend.ulColor)
                                     font: Kirigami.Theme.smallFont
                                     opacity: 0.75
                                     color: Kirigami.Theme.textColor
