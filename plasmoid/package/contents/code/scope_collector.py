@@ -17,7 +17,6 @@ class ScopeCollector:
         self.endpoint = "/run/netwatch-collector/%d.sock" % uid
         self.root = "/sys/fs/cgroup/user.slice/user-%d.slice" % uid
         self.client = None
-        self.primed = False
         self.paths = {}
         self.retry = 0
         self.unresolved = set()
@@ -27,7 +26,6 @@ class ScopeCollector:
         if self.client is not None:
             self.client.close()
             self.client = None
-        self.primed = False
         self.paths.clear()
         self.unresolved = set()
         self.next_scan = 0
@@ -56,7 +54,7 @@ class ScopeCollector:
         self.paths = paths
         self.unresolved = retained - paths.keys()
 
-    def sample(self):
+    def read_window(self, *, timeout):
         now = time.monotonic()
         if now < self.retry:
             return None
@@ -65,13 +63,11 @@ class ScopeCollector:
                 self.client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                 self.client.settimeout(0.5)
                 self.client.connect(self.endpoint)
-            timeout = 0.4 if self.primed else 1.0
             deadline = now + timeout
             self.client.settimeout(timeout)
             self.client.sendall(b"S")
             magic, count = HEADER.unpack(self._read(HEADER.size, deadline))
             if magic == b"NWL1" and count == 0:
-                self.primed = False
                 return None
             if magic != b"NWD1" or count >= MAX_ROWS:
                 raise ValueError("invalid collector window")
@@ -87,9 +83,6 @@ class ScopeCollector:
             if now >= self.next_scan or ids - self.paths.keys() - self.unresolved:
                 self._scan(ids)
                 self.next_scan = now + 5
-            if not self.primed:
-                self.primed = True
-                return None
             return deltas
         except (OSError, EOFError, ValueError):
             self.close()

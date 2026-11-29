@@ -35,13 +35,13 @@ def main():
     scope = Path("/sys/fs/cgroup") / relative.lstrip("/")
     collector = ScopeCollector()
     try:
-        collector.sample()
-        if not collector.primed:
+        # Discard traffic from before the first exchange.
+        if collector.read_window(timeout=1.0) is None:
             sys.exit("Collector unavailable. Enable its socket for UID %d in a test account." % os.getuid())
         for family, ip in [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")]:
             for kind in (socket.SOCK_DGRAM, socket.SOCK_STREAM):
                 size = exchange(family, ip, kind)
-                rows = collector.sample()
+                rows = collector.read_window(timeout=1.0)
                 assert rows is not None, "collector lost the sample"
                 assert any(cg == scope.stat().st_ino and addr == ip and rx >= size and tx >= size
                            for cg, addr, rx, tx in rows), (family, kind, rows)

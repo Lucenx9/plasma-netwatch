@@ -35,5 +35,9 @@ The daemon connects to the collector automatically. If the collector is unavaila
 | --- | --- |
 | [plasmoid/](plasmoid/README.md) | The installable widget in `package/`, its QML views, the Python daemon, and tests. The daemon stores traffic history in SQLite. |
 | [collector/](collector/) | The optional Rust collector, its eBPF accounting code, and systemd units. |
-| [project/](project/) | The original HTML design prototypes and their assets. |
-| [chats/](chats/) | The design conversation that accompanied the prototypes. |
+| [docs/design/](docs/design/) | The original HTML design prototypes and their assets. |
+| [docs/design/chats/](docs/design/chats/) | The design conversation that accompanied the prototypes. |
+
+## License
+
+NetWatch uses the [GNU General Public License](LICENSE), version 2 or any later version.
