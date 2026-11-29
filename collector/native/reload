@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+if [ -d /run/systemd/system ] && ! /usr/bin/systemd-detect-virt --chroot --quiet; then
+    /usr/bin/systemctl daemon-reload
+fi

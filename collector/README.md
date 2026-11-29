@@ -8,7 +8,15 @@ Linux uses control groups (cgroups) to group processes. The collector attaches e
 
 The collector requires Linux with cgroup v2, systemd, and cgroup eBPF support. The project tested the collector on Linux 6.12.
 
-### Get the package
+### Arch Linux, CachyOS, Fedora KDE and Ubuntu/Kubuntu
+
+Open **NetWatch Settings → Monitoring → Optional IP collector**. If a configured system repository provides a trusted collector package, **Install and enable…** installs it system-wide, then enables the socket for the desktop account that requested it. Plasma can ask for administrator authorization for each step. Cancelling the second prompt leaves the package installed, ready to enable later. Installing the package alone leaves every account disabled. With an existing package, each user can choose **Enable for this account**.
+
+The widget follows the system's repository configuration and package selection. Arch/CachyOS requires trusted pacman package signatures. Fedora uses DNF5 and RPM signatures. It checks cached metadata when Settings opens. Use **Check repositories for the collector** to refresh it. Ubuntu 24.04 LTS and later use APT's authenticated archive metadata and the system Python APT bindings (`python3-apt`). Fedora Atomic desktops use the guide. An administrator manages signing keys and repositories outside the widget.
+
+Administrators can [build and distribute native packages](#publish-native-packages). Systems without a suitable repository, including other distributions, show the setup guide. For an existing manual installation, use the manual instructions below.
+
+### Manual installation
 
 To download from GitHub, use an account with access to this repository. Your administrator can also give you the archive and checksum.
 
@@ -24,7 +32,7 @@ To download from GitHub, use an account with access to this repository. Your adm
    binary=./netwatch-collector
    ```
 
-If there is no package for your system, [build the collector from source](#build-from-source).
+If there is no archive for your system, [build the collector from source](#build-from-source).
 
 ### Install and enable the socket
 
@@ -71,7 +79,13 @@ You can also read the `appCollector` field in `$XDG_RUNTIME_DIR/netwatch/live.js
 | `socket` | The daemon uses TCP socket counters when available. |
 | `off` | The daemon monitors interface totals only. |
 
-## Stop the collector
+## Disable or uninstall
+
+For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. The widget uses RPM or dpkg for exact removal, so a dependent package can block the operation. Updates use the usual system package manager and preserve enabled accounts.
+
+Removing a widget from the panel leaves other widgets and accounts alone. Traffic history belongs to the user. To erase it, use **NetWatch Settings → History → Clear History…**.
+
+### Stop a manually installed collector
 
 From the desktop user's account, disable the socket and stop the collector. From another account, substitute the desktop user's numeric UID in both commands.
 
@@ -79,6 +93,38 @@ From the desktop user's account, disable the socket and stop the collector. From
 sudo systemctl disable --now "netwatch-collector@$(id -u).socket"
 sudo systemctl stop "netwatch-collector@$(id -u).service"
 ```
+
+To uninstall a **manual** installation, repeat the stop commands for every enabled UID first. Check `systemctl list-unit-files 'netwatch-collector@*.socket'` and `systemctl list-units --all 'netwatch-collector@*'` for instances. Then remove the three files installed by this guide and reload systemd.
+
+```sh
+sudo rm -f /etc/systemd/system/netwatch-collector@.socket /etc/systemd/system/netwatch-collector@.service /usr/local/libexec/netwatch-collector
+sudo systemctl daemon-reload
+```
+
+To migrate from a manual installation, complete these steps before installing the native package, then enable the desired accounts again.
+
+## Publish native packages
+
+CI builds Ubuntu DEB and Fedora RPM artifacts for x86-64 and ARM64 from the static release binary. To reproduce a package, run the matching command in the target distribution on the target architecture. Ubuntu needs `dpkg-deb`. Fedora needs `rpm-build` and `systemd-rpm-macros`.
+
+```sh
+collector/native/build deb /path/to/netwatch-collector ./dist
+collector/native/build rpm /path/to/netwatch-collector ./dist
+```
+
+For Ubuntu, import the DEB into the distribution repository or your signed APT archive and publish its signed Release metadata. For Fedora, sign the RPM with your repository key and publish it with the repository metadata. The graphical installer becomes available once the desktop's package manager knows about that package and trusts the publisher. CI uses disposable test keys to verify the lifecycle. Release artifacts need production repository signing before distribution to users.
+
+### Arch package
+
+From a trusted release checkout on the target architecture, use an Arch build environment with `base-devel`, Rust/Cargo, Clang and libbpf. As the package builder, set `GPGKEY` to your repository signing key fingerprint and run:
+
+```sh
+cd collector/arch
+makepkg --cleanbuild --sign --key "$GPGKEY"
+repo-add --sign --key "$GPGKEY" netwatch.db.tar.gz ./*.pkg.tar.zst
+```
+
+Publish the package, repository database and signatures through the distribution's existing pacman repository process. Clients must already trust the signing key and require trusted package signatures. The widget uses the system keyring and configured repositories. CI packages are build artifacts. For production, a repository maintainer must sign and publish the package and bump its package version or release for updates.
 
 ## What the counts mean
 

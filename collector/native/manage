@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# pkexec supplies the original real UID even if another administrator authenticates.
+set -eu
+case "${PKEXEC_UID:-}" in ''|0|*[!0-9]*) exit 2 ;; esac
+[ "$#" -eq 1 ] || exit 2
+socket="netwatch-collector@${PKEXEC_UID}.socket"
+case "$1" in
+    enable)  exec /usr/bin/systemctl --system enable --now "$socket" ;;
+    disable) /usr/bin/systemctl --system disable --now "$socket"
+             exec /usr/bin/systemctl --system stop "netwatch-collector@${PKEXEC_UID}.service" ;;
+    *) exit 2 ;;
+esac

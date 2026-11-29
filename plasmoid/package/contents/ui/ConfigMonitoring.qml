@@ -20,7 +20,6 @@ KCM.SimpleKCM {
     property alias cfg_storeDomains: domains.checked
 
     property string liveSource: ""
-    readonly property bool socketFallback: liveSource === "socket" || liveSource === "nocounters"
 
     function sourceFromSnapshot(snapshot) {
         if (!Number.isFinite(snapshot?.ts) || !Number.isFinite(snapshot.interval) || snapshot.interval <= 0)
@@ -100,23 +99,11 @@ KCM.SimpleKCM {
                     }
                 }
             }
-            QQC2.Label {
-                visible: page.socketFallback
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 22
-                wrapMode: Text.Wrap
-                font: Kirigami.Theme.smallFont
-                opacity: 0.7
-                text: i18n("Enable the recommended Linux IP collector to count UDP, QUIC and short-lived connections.")
-            }
-            QQC2.Button {
-                visible: page.socketFallback
-                icon.name: "help-contents"
-                text: i18n("Configure UDP/QUIC monitoring…")
-                QQC2.ToolTip.text: i18n("Opens the setup guide on GitHub. Repository access is required.")
-                QQC2.ToolTip.visible: hovered || visualFocus
-                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                onClicked: Qt.openUrlExternally("https://github.com/Lucenx9/plasma-netwatch/blob/main/collector/README.md#install-the-collector-for-one-user")
-            }
+        }
+
+        CollectorSettings {
+            Kirigami.FormData.label: i18n("Optional IP collector:")
+            receiving: page.liveSource === "cgroup"
         }
 
         ColumnLayout {

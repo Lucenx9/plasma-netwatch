@@ -1,0 +1,40 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+units=/usr/lib/systemd/system
+
+remove_links() {
+    for link in "$1"/sockets.target.wants/netwatch-collector@*.socket; do
+        [ -L "$link" ] || continue
+        [ "$(readlink -f -- "$link")" = "$units/netwatch-collector@.socket" ] || continue
+        rm -- "$link"
+    done
+}
+
+stop_instances() {
+    kind=$1
+    instances=$(/usr/bin/systemctl list-units --all --plain --no-legend "netwatch-collector@*.$kind")
+    while read -r unit _; do
+        [ -n "$unit" ] || continue
+        fragment=$(/usr/bin/systemctl show --property=FragmentPath --value -- "$unit")
+        [ -n "$fragment" ] || continue
+        [ "$(readlink -f -- "$fragment")" = "$units/netwatch-collector@.$kind" ] || continue
+        /usr/bin/systemctl stop "$unit"
+    done <<EOF
+$instances
+EOF
+}
+
+if [ ! -d /run/systemd/system ] || /usr/bin/systemd-detect-virt --chroot --quiet; then
+    remove_links /etc/systemd/system
+    exit 0
+fi
+
+stop_instances socket
+stop_instances service
+remove_links /etc/systemd/system
+remove_links /run/systemd/system
+/usr/bin/systemctl daemon-reload
+if [ -d /run/netwatch-collector ]; then
+    rmdir --ignore-fail-on-non-empty /run/netwatch-collector
+fi

@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+dest=$2
+install -Dm755 "$1" "$dest/usr/lib/netwatch-collector/collector"
+install -Dm755 "$here/manage" "$here/pre-remove" -t "$dest/usr/lib/netwatch-collector"
+install -Dm644 "$here/org.kde.plasma.netwatch.collector.policy" -t "$dest/usr/share/polkit-1/actions"
+units="$dest/usr/lib/systemd/system"
+install -Dm644 "$here/../netwatch-collector@.socket" -t "$units"
+sed 's|/usr/local/libexec/netwatch-collector|/usr/lib/netwatch-collector/collector|' \
+    "$here/../netwatch-collector@.service" > "$units/netwatch-collector@.service"
