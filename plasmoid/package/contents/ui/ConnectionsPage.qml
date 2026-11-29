@@ -12,6 +12,7 @@ import "Fmt.js" as Fmt
 ColumnLayout {
     id: page
     required property var backend
+    required property bool updating
     property string filter: ""
     property string expandedId: ""
     signal filterEdited(string text)
@@ -20,28 +21,31 @@ ColumnLayout {
     readonly property bool showClosed: Plasmoid.configuration.showClosed && Plasmoid.configuration.keepClosed
     readonly property string units: backend.units
 
-    function matches(c) {
+    function connectionRows() {
         const f = filter.trim().toLowerCase();
-        if (!f)
-            return true;
-        return [c.host, c.ip, c.appName, c.svc, c.proto, String(c.port)].some(x => x && String(x).toLowerCase().indexOf(f) >= 0);
-    }
-
-    readonly property var active: backend.activeConnections.filter(matches)
-    readonly property var closed: backend.closedConnections.filter(matches)
-    readonly property var rows: {
-        if (!active.length && (!showClosed || !closed.length))
+        const matches = c => !f || [c.host, c.ip, c.appName, c.svc, c.proto, String(c.port)]
+            .some(x => x && String(x).toLowerCase().indexOf(f) >= 0);
+        const connections = backend.connections;
+        const allActive = connections.filter(c => !c.closedAt);
+        const active = allActive.filter(matches);
+        const closed = showClosed ? connections.filter(c => c.closedAt && matches(c)) : [];
+        if (!active.length && !closed.length)
             return [];
-        const r = [{ isHeader: true, title: i18n("Active"),
-                     note: filter ? i18n("%1 of %2", active.length, backend.activeConnections.length)
+        const r = [{ id: "active-header", isHeader: true, title: i18n("Active"),
+                     note: filter ? i18n("%1 of %2", active.length, allActive.length)
                                   : i18np("%1 connection", "%1 connections", active.length) }];
         for (const c of active) r.push(c);
-        if (showClosed && closed.length) {
-            r.push({ isHeader: true, title: i18n("Recently closed"),
+        if (closed.length) {
+            r.push({ id: "closed-header", isHeader: true, title: i18n("Recently closed"),
                      note: i18np("kept for %1 min", "kept for %1 min", Plasmoid.configuration.keepClosedMinutes) });
             for (const c of closed) r.push(c);
         }
         return r;
+    }
+
+    ConnectionListModel {
+        id: rowModel
+        rows: page.updating ? page.connectionRows() : null
     }
 
     spacing: Kirigami.Units.smallSpacing
@@ -74,7 +78,7 @@ ColumnLayout {
 
         ListView {
             id: list
-            model: page.rows
+            model: rowModel
             clip: true
             leftMargin: Kirigami.Units.smallSpacing * 3
             rightMargin: Kirigami.Units.smallSpacing * 3
@@ -82,16 +86,16 @@ ColumnLayout {
             spacing: 1
 
             delegate: Loader {
-                required property var modelData
+                required property string payload
                 width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
-                sourceComponent: modelData.isHeader ? headerComp : connComp
-                property var row: modelData
+                sourceComponent: row.isHeader ? headerComp : connComp
+                readonly property var row: JSON.parse(payload)
             }
 
             PlasmaExtras.PlaceholderMessage {
                 anchors.centerIn: parent
                 width: parent.width - Kirigami.Units.gridUnit * 4
-                visible: page.active.length === 0 && (!page.showClosed || page.closed.length === 0)
+                visible: list.count === 0
                 iconName: page.filter ? "edit-none" : "network-disconnect"
                 text: page.filter ? i18n("No connections match “%1”", page.filter) : i18n("No open connections")
             }

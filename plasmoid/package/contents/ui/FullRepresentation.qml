@@ -245,6 +245,7 @@ PlasmaExtras.Representation {
         AdvancedView {
             anchors.fill: parent
             visible: full.advanced && full.backend.available
+            updating: full.plasmoidItem.expanded && visible
             backend: full.backend
             search: advSearch.text
             onOpenApp: id => full.openApp(id)
@@ -289,6 +290,7 @@ PlasmaExtras.Representation {
                 }
                 ConnectionsPage {
                     objectName: "connectionsPage"
+                    updating: full.plasmoidItem.expanded && visible
                     backend: full.backend
                     filter: full.connFilter
                     onFilterEdited: text => full.connFilter = text
@@ -327,7 +329,7 @@ PlasmaExtras.Representation {
                     if (showCoverage)
                         return b.live.coverage == null ? i18n("Limited coverage")
                              : i18n("%1% coverage", Math.round(b.live.coverage * 100));
-                    return i18np("%1 active connection", "%1 active connections", b.activeConnections.length);
+                    return i18np("%1 active connection", "%1 active connections", b.activeConnectionCount);
                 }
                 FontMetrics { id: footerMetrics; font: statusLabel.font }
                 text: footerMetrics.advanceWidth(detail) <= width ? detail : shortStatus
@@ -355,12 +357,12 @@ PlasmaExtras.Representation {
                     if (!b.live)
                         return i18n("Starting…");
                     if (b.paused)
-                        return i18np("Updates paused · %1 active connection", "Updates paused · %1 active connections", b.activeConnections.length);
+                        return i18np("Updates paused · %1 active connection", "Updates paused · %1 active connections", b.activeConnectionCount);
                     if (showCoverage && b.live.coverage == null)
                         return i18n("Limited monitoring coverage");
                     if (showCoverage)
                         return i18n("Partial coverage · %1% of traffic attributed", Math.round(b.live.coverage * 100));
-                    return i18np("%1 active connection · since %2", "%1 active connections · since %2", b.activeConnections.length,
+                    return i18np("%1 active connection · since %2", "%1 active connections · since %2", b.activeConnectionCount,
                                 (new Date(b.live.monitoringSince * 1000)).toLocaleTimeString(Qt.locale(), Locale.ShortFormat));
                 }
             }

@@ -19,11 +19,12 @@ Item {
     property string lastError: ""
     property string statusLog: ""
     property real now: Date.now() / 1000
+    property bool detailsVisible: true
 
     readonly property var cfg: Plasmoid.configuration
     readonly property string units: cfg.units
     readonly property real interval: _latest ? _latest.interval : Math.max(0.5, cfg.updateInterval)
-    readonly property bool available: _latest !== null && (now - _latest.ts) < Math.max(6, interval * 5)
+    readonly property bool available: _latest !== null && (_now - _latest.ts) < Math.max(6, interval * 5)
     readonly property bool unavailable: !available && !starting
     readonly property bool limited: available && live !== null && live.limited === true
     readonly property bool perApp: (live ? live.attribution : cfg.attribution) === "app"
@@ -37,12 +38,22 @@ Item {
     readonly property var dlHist: live && live.hist ? live.hist.dl : []
     readonly property var ulHist: live && live.hist ? live.hist.ul : []
 
-    readonly property var apps: live && live.apps ? live.apps : []
-    readonly property var connections: live && live.connections ? live.connections : []
-    readonly property var activeConnections: connections.filter(c => !c.closedAt)
-    readonly property var closedConnections: connections.filter(c => !!c.closedAt)
+    readonly property var apps: _details?.apps ?? []
+    readonly property var connections: _details?.connections ?? []
+    readonly property int activeConnectionCount: connections.reduce((count, c) => count + (c.closedAt ? 0 : 1), 0)
 
     property var _latest: null
+    property var _details: null
+    property real _now: Date.now() / 1000
+
+    // Publish popup data on demand while the panel continues to use live.
+    onLiveChanged: if (detailsVisible) _details = live
+    onDetailsVisibleChanged: {
+        if (detailsVisible) {
+            _details = live;
+            now = _now;
+        }
+    }
 
     // ---- helpers ----------------------------------------------------------
     readonly property string script: decodeURIComponent(Qt.resolvedUrl("../code/netwatchd.py").toString().replace(/^file:\/\//, ""))
@@ -119,7 +130,9 @@ Item {
 
     function poll() {
         run("cat " + runDir + "/live.json", function (out) {
-            backend.now = Date.now() / 1000;
+            backend._now = Date.now() / 1000;
+            if (detailsVisible)
+                backend.now = backend._now;
             if (!out)
                 return;
             let d;
