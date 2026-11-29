@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Unit tests for netwatchd's pure helpers. Run: python3 -m unittest discover plasmoid/tests"""
+"""Test the daemon helpers. Run `python3 -m unittest discover plasmoid/tests` from the repository root."""
 import importlib.util
 import os
 import sys

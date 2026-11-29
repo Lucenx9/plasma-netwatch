@@ -22,7 +22,7 @@ def _addr(family, raw):
 
 
 def netlink_sockets():
-    """Dump TCP and UDP sockets through NETLINK_SOCK_DIAG."""
+    """Read TCP and UDP socket records through NETLINK_SOCK_DIAG."""
     out = []
     nl = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4)
     nl.settimeout(2)
@@ -76,7 +76,7 @@ def netlink_sockets():
 
 
 def proc_sockets():
-    """Fallback without byte counters: /proc/net/{tcp,udp}{,6}."""
+    """Read TCP and UDP socket records from /proc/net. These records contain no byte counters."""
     out = []
     for proto in ("tcp", "udp"):
         for fam, suffix in ((socket.AF_INET, ""), (socket.AF_INET6, "6")):
