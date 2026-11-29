@@ -1,27 +1,26 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""netwatchd - unprivileged data collector for the Plasma NetWatch widget.
+"""Collect network traffic statistics for Plasma NetWatch as the desktop user.
 
-The widget starts this script with `ensure`, which launches a small per-user
-daemon (if one is not already running) and hands it the widget configuration.
-The daemon samples once per interval and writes two JSON snapshots into
-$XDG_RUNTIME_DIR/netwatch/:
+The widget calls `ensure` to start the daemon if necessary.
+All widgets for the same user share the daemon and its monitoring settings.
+The daemon writes snapshots in $XDG_RUNTIME_DIR/netwatch/:
 
-  live.json     interface rates, per-application rates, connections
-  history.json  aggregated traffic history (day/week/month/year), data limit
+  live.json     interface rates, application rates, and connections
+  history.json  traffic by day, week, month, and year, plus the data limit
 
-History is stored in $XDG_DATA_HOME/netwatch/history.sqlite.
+The daemon saves history in $XDG_DATA_HOME/netwatch/history.sqlite.
 
-Data sources (no root required):
-  * /proc/net/dev                  interface byte counters
-  * NETLINK_SOCK_DIAG              every TCP/UDP socket, with tcp_info byte
-                                   counters (bytes_received / bytes_acked)
-  * /proc/<pid>/fd                 socket inode -> process (own processes only)
-  * /proc/<pid>/cgroup             systemd app scope -> desktop entry
+The daemon reads the following sources with the desktop user's permissions:
 
-An optional system-installed cgroup collector reports per-app IP bytes,
-including UDP and connections between polls. Other traffic falls back to
-socket diagnostics or is reported as unattributed.
+- /proc/net/dev supplies interface byte counters.
+- NETLINK_SOCK_DIAG lists TCP and UDP sockets. TCP counters record bytes received and acknowledged.
+- /proc/<pid>/fd identifies sockets that belong to a process.
+- /proc/<pid>/cgroup identifies the application scope for a process.
+
+An optional collector counts IP bytes for recognized application scopes.
+These counts include UDP and connections that close between samples.
+The daemon uses socket diagnostics for other traffic. It reports any remaining bytes as unattributed.
 """
 
 import argparse
@@ -201,7 +200,7 @@ def iface_ipv4(name):
 
 
 class NetName:
-    """Connection name from NetworkManager, looked up in the background."""
+    """Read and cache NetworkManager connection names in the background."""
 
     def __init__(self):
         self.cache = {}
@@ -265,7 +264,7 @@ def service_name(port, proto):
 
 
 class Resolver:
-    """Reverse DNS with a cache, worked off by background threads."""
+    """Resolve IP addresses in background threads and cache the host names."""
 
     def __init__(self):
         self.cache = {}
@@ -309,7 +308,7 @@ HZ = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
 def scan_socket_owners(wanted, unreadable):
-    """Map socket inode -> pid for the processes we are allowed to inspect."""
+    """Match socket inodes to process IDs for processes the daemon can inspect."""
     owners = {}
     for ent in os.scandir("/proc"):
         if not ent.name.isdigit():
@@ -427,7 +426,7 @@ def unescape_unit(s):
 
 
 def scope_app_id(cgroup_text):
-    """Application ID from a systemd app unit (app-<id>-<rand>.scope etc.)."""
+    """Read the application ID and Flatpak status from the systemd cgroup path."""
     flatpak = False
     for line in cgroup_text.splitlines():
         path = line.split(":", 2)[-1]
@@ -1324,7 +1323,7 @@ class Daemon:
 # Command line
 
 def daemon_pid():
-    """PID of the running daemon, or None."""
+    """Return the process ID of the running daemon, or None."""
     try:
         fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
     except OSError:

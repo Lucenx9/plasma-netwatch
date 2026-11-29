@@ -1,6 +1,6 @@
 # Plasma NetWatch
 
-NetWatch shows live download and upload rates in your KDE Plasma 6 panel. Open the widget to see traffic by application, inspect active and recently closed connections, or check usage against your monthly data limit.
+NetWatch shows live download and upload rates in your KDE Plasma 6 panel. The widget lists traffic by application and shows active and recently closed connections. You can also compare usage with your monthly data limit.
 
 ## Install the widget
 
@@ -10,7 +10,7 @@ NetWatch requires Linux, KDE Plasma 6, and Python 3. From the repository root, r
 kpackagetool6 -t Plasma/Applet -i plasmoid/package
 ```
 
-In Plasma, open **Add Widgets…**. Search for **NetWatch** and add it to your panel. You can also enable NetWatch in **System Tray Settings**.
+In Plasma, open **Add Widgets…**. Search for **NetWatch**. Add the widget to your panel. You can also enable NetWatch in **System Tray Settings**.
 
 To update an existing installation, run this command from the repository root.
 

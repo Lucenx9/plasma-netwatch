@@ -1,73 +1,91 @@
 # Optional Linux IP collector
 
-NetWatch can count IPv4 and IPv6 bytes for desktop application cgroups, including
-unconnected UDP, QUIC over UDP and TCP connections that close between samples.
-The collector uses cgroup socket-buffer hooks on one user's systemd slice. It
-counts IP bytes in both directions and exports counters by socket cgroup and
-peer address. It never stores packet contents. The unprivileged Python daemon
-owns app naming, filters, history and the fallback to TCP socket counters.
+The collector counts incoming and outgoing IPv4 and IPv6 bytes for desktop applications. It can count unconnected UDP traffic, QUIC over UDP, and TCP connections that close between samples.
 
-## Install for one user
+Linux uses control groups (cgroups) to group processes. The collector attaches eBPF programs to one user's systemd slice, the cgroup that contains that user's processes. It reports byte counts by socket cgroup and peer IP address. It does not store packet contents. The Python daemon identifies applications, applies filters, and stores history.
 
-Use a Linux system with cgroup v2, systemd and cgroup eBPF support. The collector
-was tested on Linux 6.12. To build natively, install Rust and Cargo (Rust 1.87 or newer), a C toolchain, Clang with its
-BPF target and the Linux UAPI and libbpf development headers (on Debian the
-header packages are `linux-libc-dev` and `libbpf-dev`). From the repository root,
-build as the desktop user. Use administrator privileges only for installation.
+## Install the collector for one user
 
-```sh
-cargo build --locked --release --manifest-path collector/Cargo.toml
-sudo install -Dm755 collector/target/release/netwatch-collector /usr/local/libexec/netwatch-collector
-sudo install -m644 collector/netwatch-collector@.{socket,service} /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now "netwatch-collector@$(id -u).socket"
-```
+The collector requires Linux with cgroup v2, systemd, and cgroup eBPF support. The project tested the collector on Linux 6.12.
 
-Use the numerical UID of the intended desktop user if installing from another
-account. The daemon connects automatically in **Per application** mode and
-retries after 30 seconds if the socket is missing or a sample fails. Inspect
-`appCollector` in `$XDG_RUNTIME_DIR/netwatch/live.json`: `cgroup` indicates
-active IP accounting, `socket` indicates TCP socket accounting, and `off`
-indicates interface-only mode. The popup status tooltip also identifies the active source. To disable the collector, stop and disable the
-socket and stop any active service instance.
+Install these tools on the system where you will run the collector:
+
+- Rust 1.87 or later and Cargo
+- A C toolchain and Clang with the BPF target
+- Linux UAPI headers and libbpf development headers. On Debian, the packages are `linux-libc-dev` and `libbpf-dev`.
+
+1. Open a shell in the repository root as the desktop user.
+2. Build the collector.
+
+   ```sh
+   cargo build --locked --release --manifest-path collector/Cargo.toml
+   ```
+
+3. Install the collector and the systemd units with administrator privileges.
+
+   ```sh
+   sudo install -Dm755 collector/target/release/netwatch-collector /usr/local/libexec/netwatch-collector
+   sudo install -m644 collector/netwatch-collector@.socket collector/netwatch-collector@.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   ```
+
+4. Enable the socket for the desktop user. If you use another account, replace `$(id -u)` with the desktop user's numeric user ID (UID).
+
+   ```sh
+   sudo systemctl enable --now "netwatch-collector@$(id -u).socket"
+   ```
+
+5. In the NetWatch monitoring settings, select **Per application**.
+
+## Check the active source
+
+The daemon connects to the collector automatically. If the socket is missing or the connection fails, the daemon tries again after 30 seconds. Move the pointer over the status text in the popup to see the active source.
+
+You can also read the `appCollector` field in `$XDG_RUNTIME_DIR/netwatch/live.json`.
+
+| Value | Meaning |
+| --- | --- |
+| `cgroup` | The collector supplies IP byte counts for recognized application scopes. |
+| `socket` | The daemon uses TCP socket counters when available. |
+| `off` | The daemon monitors interface totals only. |
+
+## Stop the collector
+
+From the desktop user's account, disable the socket and stop the collector. From another account, substitute the desktop user's numeric UID in both commands.
 
 ```sh
 sudo systemctl disable --now "netwatch-collector@$(id -u).socket"
 sudo systemctl stop "netwatch-collector@$(id -u).service"
 ```
 
-## What the numbers include
+## What the counts mean
 
-* The helper attaches only while a client is using it. The socket file belongs
-  to its configured UID. The service verifies the connecting UID, and the
-  kernel hooks filter by socket UID. The kernel map and links are released
-  when the helper exits. The helper writes no history.
-* For recognized desktop and Flatpak scopes, the app totals include IP headers
-  and retransmissions. The connections list still comes from socket diagnostics.
-  A short connection can add to an app total without appearing in that list.
-  Per-connection TCP figures can differ from IP totals. Unrecognized scopes
-  retain the previous socket-based accounting. A scope which starts and vanishes
-  before its name can be read may remain unattributed.
-* Interface and billing totals always come from interface counters. As with the
-  socket backend, app totals span interfaces. NetWatch omits the coverage
-  percentage if excluded-interface traffic makes the comparison ambiguous.
-  LAN and loopback filters apply to the remote address. Remote-host history
-  follows the existing storage setting.
-* Counters are drained once per sample. A window can contain 4,095 distinct
-  cgroup/peer pairs. If more pairs arrive, the daemon uses socket accounting for
-  that window. After reading the fallback TCP counters, NetWatch starts a fresh
-  IP window. During handoff the two kernel samples can be a few milliseconds
-  apart and use different byte definitions. NetWatch marks coverage unknown for
-  that sample. Interface totals continue throughout.
+**Access.** The configured user owns the socket file. The collector checks the UID of each client. The kernel programs filter traffic by socket UID. The collector attaches the programs only while a client uses them. It releases the kernel maps and links when the client session ends. The collector writes no history.
 
-## Verify the installed collector
+**Application totals.** For recognized desktop and Flatpak scopes, the totals include IP headers and retransmissions. Individual connection rows use socket diagnostics. A short connection can increase an application's total even if the connection never appears in the list. TCP byte counters and IP byte counters can therefore give different totals.
 
-In a disposable desktop account with its collector socket enabled, use a fresh
-scope and leave NetWatch closed while the smoke test acts as its client:
+The daemon uses socket counters for scopes it does not recognize. If a scope ends before the daemon can read its name, the traffic may remain unattributed.
 
-```sh
-systemd-run --user --scope --unit=app-netwatchtest-1.scope python3 collector/tests/smoke-installed.py
-```
+**Interface totals.** Interface counters supply both interface and billing totals. Application totals can include several interfaces. If traffic on excluded interfaces makes coverage uncertain, NetWatch omits the percentage. The daemon applies LAN and loopback filters to the peer address. The remote host history setting controls whether the daemon saves peer addresses.
 
-The test sends local IPv4 and IPv6 datagrams and TCP data. It closes each socket
-before requesting its counters and checks the result against the test scope.
+**Accounting windows.** The collector reads and clears counters once per sample. Each window can contain up to 4,095 distinct pairs of cgroups and peer addresses. If the window exceeds this limit, the daemon uses socket counters for that sample. It reads the TCP counters before it starts a new IP window.
+
+The two kernel reads can occur a few milliseconds apart. They also count different bytes. NetWatch marks coverage as unknown for the sample when the source changes. Interface counters continue to record traffic throughout the change.
+
+## Test the installed collector
+
+1. Use a disposable desktop account with its collector socket active.
+2. Close all NetWatch widgets in the test account.
+3. From the repository root, stop the test account's daemon to release the collector socket.
+
+   ```sh
+   python3 plasmoid/package/contents/code/netwatchd.py stop
+   ```
+
+4. Run the test in a new systemd scope.
+
+   ```sh
+   systemd-run --user --scope --unit=app-netwatchtest-1.scope python3 collector/tests/smoke-installed.py
+   ```
+
+The test sends local TCP and UDP traffic over IPv4 and IPv6. It closes each socket before it reads the counters. It checks that the byte counts belong to the test scope.

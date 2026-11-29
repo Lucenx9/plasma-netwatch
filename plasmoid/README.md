@@ -1,81 +1,89 @@
-# Plasma NetWatch
+# Plasma NetWatch widget
 
-A KDE Plasma 6 widget for network monitoring: live download/upload rates, per-application usage, active and recently closed connections, and traffic history with an optional monthly data limit.
+NetWatch shows live download and upload rates in KDE Plasma 6. The popup shows traffic by application, active and recently closed connections, traffic history, and an optional monthly data limit.
 
-The widget follows the [NetWatch v2 design](../docs/design/Plasma%20NetWatch%20v2.dc.html).
+The widget uses Plasma and Kirigami controls. It uses icon names from the theme. The controls follow your colour scheme, accent colour, fonts, and icon theme.
 
-| Design | Implementation |
-|---|---|
-| 2a: panel modes A–E plus paused/limited/unavailable states | `CompactRepresentation.qml` |
-| 2b: main popup, 1b header over 1c tabs | `FullRepresentation.qml`, `OverviewPage.qml` |
-| 2c: per-app detail, known and unknown process | `AppDetailPage.qml` (from `AppsPage.qml`) |
-| 2d: expandable connections, recently closed | `ConnectionsPage.qml` |
-| 2e: history Day/Week/Month/Year, data limit | `HistoryPage.qml`, `BarChart.qml` |
-| 2f: unavailable and limited-coverage states | `UnavailablePage.qml`, `LimitedBanner.qml` |
-| 2g: configuration dialog | `ConfigAppearance.qml`, `ConfigHistory.qml`, `ConfigMonitoring.qml` |
-| 2h: Advanced view (from 1d) | `AdvancedView.qml` |
+## Install and open the widget
 
-Everything uses Plasma, Kirigami and Breeze theme components and icon names, so it follows the user's colour scheme, accent colour, fonts and icon theme. No icons are bundled.
+The widget requires Linux, Plasma 6, and Python 3. The Python daemon uses only the standard library. Follow the [widget installation instructions](../README.md#install-the-widget) to install or update NetWatch.
 
-## Install
-
-Requires Plasma 6 and `python3` (standard library only). For UDP and short-lived connections, see the [optional Linux IP collector](../collector/README.md).
-
-```sh
-kpackagetool6 -t Plasma/Applet -i plasmoid/package     # first install
-kpackagetool6 -t Plasma/Applet -u plasmoid/package     # update
-```
-
-Then add **NetWatch** from *Add Widgets…*, or turn it on in *System Tray Settings*. To try it in a window:
+To open the widget in a separate window, run this command from the repository root.
 
 ```sh
 plasmoidviewer -a plasmoid/package
 ```
 
-## How it works
+## How the widget receives data
 
-```
- panel / popup (QML)  ──ensure──▶  netwatchd.py (per-user daemon, no root)
-        ▲                                │  /proc/net/dev        interface counters
-        │ cat live.json (every tick)     │  NETLINK_SOCK_DIAG    all TCP/UDP sockets + tcp_info byte counts
-        │ cat history.json (30 s)        │  /proc/<pid>/fd       socket → process (own session)
-        └────────────────────────────────┤  /proc/<pid>/cgroup   systemd app scope → .desktop entry
-                                         ▼
-          $XDG_RUNTIME_DIR/netwatch/{live,history}.json   (tmpfs)
-          $XDG_DATA_HOME/netwatch/history.sqlite          (history)
-```
+NetWatch uses one daemon per user. The widget starts the daemon through the Plasma5Support executable engine. The first widget supplies the initial monitoring settings. A change to the monitoring settings in one widget applies to all widgets for that user. Each widget keeps its own appearance settings.
 
-* The widget starts `contents/code/netwatchd.py ensure --config '{…}'` through the Plasma5Support executable engine. One daemon serves all NetWatch widgets for a user. The first widget supplies the initial monitoring settings. When you change monitoring settings in any widget, they apply to the shared daemon. Each widget keeps its display settings. The daemon stops 15 minutes after the last widget stops checking in.
-* Each interval (1 s by default) the daemon writes `live.json`. The widget reads it with `cat`, which is cheap, instead of starting Python every second.
-* Applications are found from systemd app scopes, which Plasma creates for every launched app, including Flatpaks. Failing that, they are matched by executable name against `.desktop` files. Anything else is an *unknown process*, shown by executable name. Interpreted scripts are named after the script, for example `python3 (backup-sync.py)`.
-* History is saved once a minute. Per-minute rows are rolled up into hourly totals after 48 h (configurable), and hourly into daily after about 60 days. Data older than the retention period is deleted. Per-app daily totals are stored only when *Track per application* is on. Remote hosts are written to disk only when *Store remote hosts in history* is on.
+The daemon writes a live snapshot once per sampling interval. The default interval is one second. The widget uses `cat` to read the live snapshot each interval and the history snapshot every 30 seconds. The daemon stops 15 minutes after the last widget heartbeat.
 
-### Coverage and its limits
+| Path | Contents |
+| --- | --- |
+| `$XDG_RUNTIME_DIR/netwatch/live.json` | Current rates, applications, and connections |
+| `$XDG_RUNTIME_DIR/netwatch/history.json` | Traffic totals, charts, and data limit status |
+| `$XDG_DATA_HOME/netwatch/history.sqlite` | Traffic history on disk |
 
-With the default, unprivileged socket backend, some traffic cannot be credited to an application:
+### Traffic sources
 
-* **UDP and QUIC** sockets have no per-socket byte counters. Their connections are listed, but their bytes count as unattributed.
-* **Other users' and system services'** sockets are listed without a process.
-* **Connections that open and close between two samples** are seen only in the interface totals.
+- The daemon reads interface counters from `/proc/net/dev`.
+- Linux socket diagnostics (`NETLINK_SOCK_DIAG`) provide TCP and UDP socket information. TCP sockets also provide byte counters.
+- The daemon uses `/proc/<pid>/fd` to match sockets to processes it can inspect.
+- The daemon uses `/proc/<pid>/cgroup` to match a systemd application scope to a desktop entry. This also works for Flatpak applications.
 
-If excluded interfaces carry traffic at the same time as monitored applications, NetWatch cannot calculate a reliable coverage percentage. It shows a warning and omits the percentage.
+If the scope does not identify an application, the daemon tries the executable name. The monitoring settings control whether NetWatch lists, groups, or hides unknown processes. NetWatch can include the script name for interpreted programs, for example `python3 (backup-sync.py)`.
 
-Whatever can't be attributed appears as **Unattributed traffic**. If less than 80 % of traffic is attributed over the last 30 samples, the widget shows the *Limited monitoring coverage* state (warning badge in the panel, banner in the popup). When enabled, the optional collector supplies IP byte counts for recognized application scopes, including UDP/QUIC and sockets that close between samples. Individual connection rows still use socket diagnostics.
+### Coverage
 
-### States
+Coverage is the share of monitored traffic that NetWatch can attribute to applications. With the default socket counters, these limits apply:
 
-* **Paused** (pause button, middle-click on the panel, or the context menu): the display freezes while the daemon keeps recording history.
-* **Unavailable**: no fresh snapshot for 5 intervals. The popup offers *Restart Service* and a *Details* view with the daemon log.
-* **Data limit**: when usage in the current billing cycle reaches the warning threshold, a notification is sent once per cycle and the widget asks for attention.
+- Linux does not provide byte counts for individual UDP sockets. NetWatch can list connected UDP sockets, including those it identifies as possible QUIC traffic.
+- NetWatch can list sockets from other users and system processes even when it cannot identify their owners.
+- If a connection opens and closes between samples, only the interface counters record its traffic.
+
+The [optional Linux collector](../collector/README.md) counts IP bytes for recognized application scopes. These totals include UDP, QUIC, and connections that close between samples. The individual connection rows still use socket diagnostics.
+
+NetWatch lists the remaining traffic as **Unattributed traffic**. In **Per application** mode, a badge and a popup banner indicate limited coverage. NetWatch checks the last 30 samples and warns when coverage falls below 80%. It treats totals below 200 KiB over that window as full coverage when it can calculate coverage.
+
+When excluded interfaces carry traffic at the same time as attributed traffic, NetWatch omits the percentage. It also omits the percentage during a change of accounting source.
+
+### History
+
+The daemon saves interface traffic by minute. By default, it combines minute totals into hourly totals after 48 hours. You can change this interval. After about 62 days, the daemon combines hourly totals into daily totals. It deletes records older than the configured retention period if you set one.
+
+Enable **Track per application** to save daily totals for each application. To save remote hosts on disk, also enable **Store remote hosts in history**.
+
+### Widget states
+
+- **Paused.** Use the pause button, middle-click the panel widget, or select the pause action in the context menu. Live values stay on screen while the daemon continues to record history.
+- **Unavailable.** After startup, the widget checks the age of the latest snapshot. The timeout is five sampling intervals or six seconds, whichever is longer. The widget requests attention when the daemon is unavailable. Select **Details** to read the daemon log. Select **Restart Service** to restart the daemon.
+- **Data limit.** If notifications are active, NetWatch sends one notification per billing cycle when usage reaches the warning threshold.
+
+## Design and source files
+
+The identifiers in this table refer to the [NetWatch v2 design](../docs/design/Plasma%20NetWatch%20v2.dc.html). The QML files are in `package/contents/ui/`.
+
+| Design | View | QML files |
+| --- | --- | --- |
+| 2a | Panel modes A–E and status indicators | `CompactRepresentation.qml` |
+| 2b | Main popup with header 1b and tabs 1c | `FullRepresentation.qml`, `OverviewPage.qml` |
+| 2c | Details for applications and unknown processes | `AppsPage.qml`, `AppDetailPage.qml` |
+| 2d | Connection details and recently closed connections | `ConnectionsPage.qml` |
+| 2e | Day, week, month, and year charts and the data limit | `HistoryPage.qml`, `BarChart.qml` |
+| 2f | Unavailable and limited coverage states | `UnavailablePage.qml`, `LimitedBanner.qml` |
+| 2g | Configuration dialog | `ConfigAppearance.qml`, `ConfigHistory.qml`, `ConfigMonitoring.qml` |
+| 2h | Advanced view from design 1d | `AdvancedView.qml` |
 
 ## Development
 
-```sh
-python3 -m unittest discover plasmoid/tests          # daemon tests
-./plasmoid/tests/smoke-plasma.sh                      # native desktop and panel smoke test
-python3 plasmoid/package/contents/code/netwatchd.py status
-```
+Run these commands from the repository root.
 
-`netwatchd.py` also accepts `restart`, `stop` and `clear-history`.
+- Run the daemon tests with `python3 -m unittest discover plasmoid/tests`.
+- Run the Plasma smoke test with `./plasmoid/tests/smoke-plasma.sh`.
+- Check the daemon status with `python3 plasmoid/package/contents/code/netwatchd.py status`.
 
-The native smoke test requires Plasma 6, `plasmoidviewer`, Xvfb, and D-Bus. It loads the applet in a temporary profile and checks both representations for QML errors.
+The smoke test requires Plasma 6, `plasmoidviewer`, Xvfb, and D-Bus. It opens both the desktop and panel views in a temporary profile and checks for QML errors.
+
+The daemon also accepts the commands `restart`, `stop`, and `clear-history`. The last command deletes saved traffic history.
