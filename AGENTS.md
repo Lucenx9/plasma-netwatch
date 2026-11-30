@@ -1,0 +1,31 @@
+# Maintain Plasma NetWatch
+
+Run commands from the repository root.
+
+## Choose the component
+
+- **Widget and daemon.** The Plasma 6 widget reads JSON snapshots from one Python daemon per user. Settings in `daemonConfig()` affect every widget for that user, including the sampling interval. Check [Backend.qml](plasmoid/package/contents/ui/Backend.qml) when changing a setting. For snapshot paths and QML views, see the [widget guide](plasmoid/README.md).
+- **Traffic accounting.** Interface counters supply billing totals. The optional Rust/eBPF collector counts IP bytes for recognized application scopes. Preserve the TCP fallback when the collector is unavailable. For filters, accounting windows, and per-user access, see the [collector guide](collector/README.md#what-the-counts-mean).
+- **Packages and updates.** One release tag covers the widget, daemon, and collector. When changing widget updates, check GitHub downloads, KDE Store installs, and system packages. For version changes, signing, or compatibility tests between releases, follow the [release guide](release/README.md).
+
+## Refresh collector sources in the widget
+
+The widget uses a source archive for local collector builds. When a change affects an input in [the bundle script](collector/bundle-sources.py), use this sequence.
+
+1. Stage additions, removals, and renames of input files. The script selects files with `git ls-files`.
+2. Run `python3 collector/bundle-sources.py`.
+3. Run `python3 collector/bundle-sources.py --check`. Include the updated `plasmoid/package/contents/data/collector-source.tar.gz` in the same commit as its inputs.
+
+## Check the change
+
+For daemon lifecycle or history tests, point `XDG_RUNTIME_DIR` and `XDG_DATA_HOME` to temporary directories. This isolates the test from the desktop user's daemon and traffic history.
+
+| Change | Check |
+| --- | --- |
+| Python daemon or widget helpers | Run `python3 -m unittest discover -s plasmoid/tests -v`. |
+| QML views or settings | Run the Qt 6 tests locally as described in [widget development](plasmoid/README.md#development). Run `./plasmoid/tests/smoke-plasma.sh` to load both the desktop and panel views. CI omits both checks. |
+| Rust or eBPF | Follow the [collector build instructions](collector/README.md#build-from-source). For accounting changes, run the [installed collector test](collector/README.md#test-the-installed-collector) in a disposable desktop account. |
+| Collector protocol | Check the previous client with the current collector and the current client with the previous collector. The [APT upgrade test](release/test-apt-upgrade) exercises both combinations when systemd is running. |
+| Packages, upgrades, or signing | Use the matching job in [NetWatch CI](.github/workflows/ci.yml) for dependencies, test inputs, and commands. Run package installation and removal tests in a disposable container or VM. |
+
+In the pull request, list the checks you ran. If a relevant check needs a missing dependency or test environment, identify it.
