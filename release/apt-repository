@@ -1,0 +1,56 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Update a staging checkout. Publish the completed tree in one commit.
+set -euo pipefail
+umask 022
+tag=$1
+archive=$(realpath "$2")
+packages=$(realpath "$3")
+key=$4
+uri=$5
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected a stable release tag." >&2; exit 1; }
+version=${tag#v}-1
+cd "$archive"
+mkdir -p pool
+if [[ -f netwatch-archive.deb ]]; then
+    dpkg --compare-versions "$version" ge "$(dpkg-deb -f netwatch-archive.deb Version)"
+fi
+gpg --batch --export-options export-minimal --armor --export "$key" > netwatch.asc
+test -s netwatch.asc
+"$here/archive-package" "$version" "$uri" netwatch.asc netwatch-archive.deb
+entry=pool/netwatch-archive_${version}_all.deb
+if [[ -f $entry ]]; then cmp "$entry" netwatch-archive.deb; else cp netwatch-archive.deb "$entry"; fi
+for arch in amd64 arm64; do
+    name=netwatch-collector_${version}_${arch}.deb
+    input=$packages/$name
+    [[ $(dpkg-deb -f "$input" Package) == netwatch-collector ]]
+    [[ $(dpkg-deb -f "$input" Version) == "$version" ]]
+    [[ $(dpkg-deb -f "$input" Architecture) == "$arch" ]]
+    if [[ -f pool/$name ]]; then
+        cmp "pool/$name" "$input"
+    else
+        cp "$input" "pool/$name"
+    fi
+    index=dists/stable/main/binary-$arch
+    mkdir -p "$index/by-hash/SHA256"
+    dpkg-scanpackages --arch "$arch" pool /dev/null > "$index/Packages"
+    gzip -nc "$index/Packages" > "$index/Packages.gz"
+    for file in "$index/Packages" "$index/Packages.gz"; do
+        hash=$(sha256sum "$file")
+        cp "$file" "$index/by-hash/SHA256/${hash%% *}"
+    done
+done
+# Old package files and by-hash indexes remain available to clients with cached lists.
+cd dists/stable
+rm -f Release
+apt-ftparchive -o APT::FTPArchive::Release::Origin=NetWatch \
+    -o APT::FTPArchive::Release::Label=NetWatch \
+    -o APT::FTPArchive::Release::Suite=stable \
+    -o APT::FTPArchive::Release::Codename=stable \
+    -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
+    -o APT::FTPArchive::Release::Components=main \
+    -o APT::FTPArchive::Release::Acquire-By-Hash=yes \
+    -o APT::FTPArchive::SHA512=false release . > Release.tmp
+mv Release.tmp Release
+gpg --batch --yes --local-user "$key" --clearsign -o InRelease Release

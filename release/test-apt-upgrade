@@ -1,0 +1,60 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run on a disposable Ubuntu runner. Containers can test APT without a running systemd.
+set -euo pipefail
+previous=$(realpath "$1")
+old_deb=$(realpath "$2")
+packages=$(realpath "$3")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+chmod 755 "$work"
+export GNUPGHOME="$work/keys"
+mkdir -m700 "$GNUPGHOME"
+gpg --batch --passphrase '' --quick-generate-key 'NetWatch upgrade test' rsa2048 sign 1d
+key=$(gpg --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10; exit}')
+mkdir "$work/archive"
+tag=v$(python3 -c 'import json; print(json.load(open("plasmoid/package/metadata.json"))["KPlugin"]["Version"])')
+release/apt-repository "$tag" "$work/archive" "$packages" "$key" "file:$work/archive"
+gpg --export "$key" > "$work/test-key.gpg"
+gpgv --keyring "$work/test-key.gpg" "$work/archive/dists/stable/InRelease"
+sudo dpkg -i "$work/archive/netwatch-archive.deb"
+sudo apt-get update -qq
+sudo apt-get install -y "$old_deb"
+test "$(dpkg-query -W -f='${Version}' netwatch-collector)" = "$(dpkg-deb -f "$old_deb" Version)"
+PYTHONPATH=plasmoid/package/contents/code /usr/bin/python3 -c 'import collectorctl; assert collectorctl.apt_provider()'
+uid=$(id -u)
+if [[ $uid == 0 ]]; then uid=1000; fi
+other=$((uid + 1))
+unit=netwatch-collector@$uid
+live=false
+if [[ -d /run/systemd/system ]]; then live=true; fi
+if $live; then
+    sudo systemctl enable --now "$unit.socket"
+    # Run each client in the user's slice so the collector can attribute test traffic.
+    smoke() {
+        sudo systemd-run --quiet --scope --slice="user-$uid.slice" \
+            --unit="app-netwatchtest-$RANDOM.scope" sudo -u "#$uid" python3 "$1/collector/tests/smoke-installed.py"
+    }
+    smoke "$PWD" # Current client and previous collector.
+    old_pid=$(systemctl show -p MainPID --value "$unit.service")
+    [[ $old_pid != 0 ]]
+else
+    sudo systemctl --root=/ enable "$unit.socket"
+fi
+
+# Use APT's candidate. The installed local package must upgrade in place.
+# Limit this test transaction to the collector.
+sudo tee /etc/apt/apt.conf.d/99netwatch-test >/dev/null <<'EOF'
+Unattended-Upgrade::Package-Whitelist { "netwatch-collector$"; };
+Unattended-Upgrade::Package-Whitelist-Strict "true";
+EOF
+sudo unattended-upgrade --verbose
+test "$(dpkg-query -W -f='${Version}' netwatch-collector)" = "${tag#v}-1"
+systemctl --root=/ is-enabled "$unit.socket"
+if systemctl --root=/ is-enabled "netwatch-collector@$other.socket"; then exit 1; fi
+if $live; then
+    smoke "$previous" # Previous client and current collector.
+    new_pid=$(systemctl show -p MainPID --value "$unit.service")
+    [[ $new_pid != 0 && $new_pid != "$old_pid" ]]
+    sudo cmp /usr/lib/netwatch-collector/collector "/proc/$new_pid/exe"
+fi

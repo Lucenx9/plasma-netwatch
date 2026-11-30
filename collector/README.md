@@ -8,9 +8,28 @@ Linux uses control groups (cgroups) to group processes. The collector attaches e
 
 The collector requires Linux with cgroup v2, systemd, and cgroup eBPF support. The project tested the collector on Linux 6.12.
 
+### Updates on Ubuntu and Kubuntu
+
+NetWatch publishes its own signed APT repository for Ubuntu 24.04 and later on amd64 and arm64.
+The first stable publication makes this repository available.
+
+1. Download [netwatch-archive.deb](https://raw.githubusercontent.com/Lucenx9/plasma-netwatch/apt-stable/netwatch-archive.deb).
+2. Run `sha256sum netwatch-archive.deb`. Compare the result with the checksum in the [stable release notes](https://github.com/Lucenx9/plasma-netwatch/releases/latest).
+3. Install the repository configuration with `sudo apt install ./netwatch-archive.deb`.
+4. Run `sudo apt update`. Open **Monitoring** again.
+5. For a new collector, select **Install and enable…**. For an existing local DEB, let APT install the next higher version.
+
+The archive package installs a repository-specific key. It allows unattended upgrades from the NetWatch origin.
+Your system controls when unattended upgrades run. A system with automatic installation disabled uses its usual manual updates.
+To keep the repository and select manual updates for this origin, remove `/etc/apt/apt.conf.d/52netwatch-upgrades`.
+To remove the repository configuration, run `sudo apt purge netwatch-archive`.
+
+A package upgrade keeps each account's socket setting. On a running Ubuntu system, the package requests a restart of active collector services.
+The widget uses TCP counters until it receives IP samples again. Traffic history stays in your account.
+
 ### Arch Linux, CachyOS, Fedora KDE and Ubuntu/Kubuntu
 
-Open **NetWatch Settings → Monitoring → Optional IP collector**. **Install and enable…** installs the collector system-wide and enables the socket for the requesting desktop account. On x86-64 and ARM64, if the repositories have no suitable collector package, NetWatch builds one from the sources shipped with the widget. It shows any build tools to install before you start. The local-build option is available to desktop accounts in the system administrator group (`wheel` or `sudo`). You authorize a package built from your copy of the widget. Install the widget from a source you trust. Compilation runs as your desktop user. Cargo can download the dependencies pinned by the bundled lockfile. The temporary build directory is removed when setup finishes or fails. Build tools and Cargo’s dependency cache stay available for later builds. **Cancel setup** stops the compiler. A package transaction already in progress finishes before cleanup. Plasma can ask for administrator authorization for each step. Cancelling the final activation prompt leaves the package installed, ready to enable later. Installing the package alone leaves every account disabled. With an existing package, each user can choose **Enable for this account**.
+Open **NetWatch Settings → Monitoring → Optional IP collector**. **Install and enable…** installs the collector system-wide and enables the socket for the requesting desktop account. On x86-64 and ARM64, select **Build and enable locally…** to compile the bundled sources if the repositories have no suitable package. It shows any build tools to install before you start. The local-build option is available to desktop accounts in the system administrator group (`wheel` or `sudo`). You authorize a package built from your copy of the widget. Install the widget from a source you trust. Compilation runs as your desktop user. Cargo can download the dependencies pinned by the bundled lockfile. The temporary build directory is removed when setup finishes or fails. Build tools and Cargo’s dependency cache stay available for later builds. **Cancel setup** stops the compiler. A package transaction already in progress finishes before cleanup. Plasma can ask for administrator authorization for each step. Cancelling the final activation prompt leaves the package installed, ready to enable later. Installing the package alone leaves every account disabled. With an existing package, each user can choose **Enable for this account**.
 
 The widget follows the system's repository configuration and package selection. Arch/CachyOS requires trusted pacman package signatures. Fedora uses DNF5 and RPM signatures. It checks cached metadata when Settings opens. Local compilation works with an empty collector package cache. Ubuntu 24.04 LTS and later use APT's authenticated archive metadata and the system Python APT bindings (`python3-apt`). Fedora Atomic desktops use the guide. An administrator manages signing keys and repositories outside the widget.
 
@@ -81,7 +100,7 @@ You can also read the `appCollector` field in `$XDG_RUNTIME_DIR/netwatch/live.js
 
 ## Disable or uninstall
 
-For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. The widget uses RPM or dpkg for exact removal, so a dependent package can block the operation. Repository packages receive updates through the system package manager. To rebuild a locally installed collector after updating the widget, uninstall the collector and run setup again, then re-enable the desired accounts.
+For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. The widget uses RPM or dpkg for exact removal, so a dependent package can block the operation. Repository packages receive updates through the system package manager. APT can upgrade a local DEB in place when a repository offers a higher version. On systems without a package source, a local build still requires a manual update.
 
 Removing a widget from the panel leaves other widgets and accounts alone. Traffic history belongs to the user. To erase it, use **NetWatch Settings → History → Clear History…**.
 

@@ -17,6 +17,8 @@ ColumnLayout {
     readonly property bool configured: !!(collectorState?.enabled || collectorState?.active || collectorState?.running)
     readonly property bool ready: !!(collectorState?.enabled && collectorState?.active)
     readonly property bool buildLocally: !!collectorState?.localBuild && !collectorState?.provider
+    readonly property bool aptArchiveGuide: !!collectorState?.aptArchiveSupported && !collectorState.aptUpdates
+        && !collectorState.legacy && !collectorState.incomplete && !collectorState.needsReinstall
     readonly property bool guideNeeded: collectorState ? !collectorState.manageable && !collectorState.provider && !buildLocally : !pending
 
     function request(verb) {
@@ -107,10 +109,23 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: visible ? i18n("Build tools to install: %1", root.collectorState.buildTools.join(", ")) : ""
     }
+    QQC2.Label {
+        visible: !!root.collectorState?.installed && !!root.collectorState?.aptUpdates
+        text: i18n("APT manages collector updates.")
+        Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        wrapMode: Text.Wrap
+    }
+    QQC2.Button {
+        visible: root.aptArchiveGuide
+        text: i18n("Set up the NetWatch update repository…")
+        icon.name: "help-contents"
+        onClicked: Qt.openUrlExternally("https://github.com/Lucenx9/plasma-netwatch/blob/main/collector/README.md#updates-on-ubuntu-and-kubuntu")
+    }
     QQC2.Button {
         visible: !!(root.buildLocally || root.collectorState?.provider || (root.collectorState?.manageable && !root.ready))
         enabled: !root.pending
-        text: root.collectorState?.installed ? i18n("Enable for this account") : i18n("Install and enable…")
+        text: root.collectorState?.installed ? i18n("Enable for this account")
+              : root.buildLocally ? i18n("Build and enable locally…") : i18n("Install and enable…")
         onClicked: root.request(root.buildLocally ? "build" : (root.collectorState.installed ? "enable" : "install"))
     }
     QQC2.Button {
@@ -133,7 +148,7 @@ ColumnLayout {
         onClicked: root.request("refresh")
     }
     QQC2.Button {
-        visible: root.guideNeeded
+        visible: root.guideNeeded && !root.aptArchiveGuide
         text: i18n("Open collector setup guide")
         icon.name: "help-contents"
         onClicked: Qt.openUrlExternally("https://github.com/Lucenx9/plasma-netwatch/blob/main/collector/README.md#install-the-collector-for-one-user")

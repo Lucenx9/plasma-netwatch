@@ -1,0 +1,73 @@
+name: Publish the stable APT repository
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netwatch-apt-stable
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    environment: apt-release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+      - name: Download both packages from the published release
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          gh release download "$TAG" --pattern '*.deb' --dir "$RUNNER_TEMP/debs"
+      - name: Prepare the repository checkout
+        run: |
+          if git ls-remote --exit-code origin refs/heads/apt-stable; then
+            git fetch --depth=1 origin refs/heads/apt-stable
+            git worktree add --detach "$RUNNER_TEMP/archive" FETCH_HEAD
+          else
+            test "$?" = 2
+            git worktree add --orphan -b apt-stable "$RUNNER_TEMP/archive"
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apt-utils dpkg-dev
+      - name: Sign the package indexes
+        env:
+          SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+          FINGERPRINT: ${{ vars.APT_SIGNING_FINGERPRINT }}
+        run: |
+          [[ $FINGERPRINT =~ ^[A-F0-9]{40}$ ]]
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          release/apt-repository "$TAG" "$RUNNER_TEMP/archive" "$RUNNER_TEMP/debs" "$FINGERPRINT" \
+            "https://raw.githubusercontent.com/$GH_REPO/apt-stable"
+          (cd "$RUNNER_TEMP/archive" && sha256sum netwatch-archive.deb) >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the signed repository
+        working-directory: ${{ runner.temp }}/archive
+        run: |
+          git add --all
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=github-actions@github.com commit -m "Publish APT packages for $TAG"
+            commit=$(git rev-parse HEAD)
+            git -C "$GITHUB_WORKSPACE" push origin "$commit:refs/heads/apt-stable"
+          fi
