@@ -22,7 +22,15 @@ sudo dpkg -i "$work/archive/netwatch-archive.deb"
 sudo apt-get update -qq
 sudo apt-get install -y "$old_widget"
 if dpkg-query -W -f='${db:Status-Status}' netwatch-collector 2>/dev/null | grep -qx installed; then exit 1; fi
+check_bundle_version() {
+    PYTHONPATH=plasmoid/package/contents/code /usr/bin/python3 - "$1" "$packages"/netwatch-collector*_amd64.deb <<'PYTHON'
+from pathlib import Path
+import collectorctl, sys
+assert collectorctl.newer_bundle("apt", Path(sys.argv[2])) == (sys.argv[1] == "older")
+PYTHON
+}
 sudo apt-get install -y "$old_deb"
+check_bundle_version older
 test "$(dpkg-query -W -f='${Version}' netwatch-collector)" = "$(dpkg-deb -f "$old_deb" Version)"
 PYTHONPATH=plasmoid/package/contents/code /usr/bin/python3 -c 'import collectorctl; assert collectorctl.apt_provider()'
 uid=$(id -u)
@@ -52,6 +60,7 @@ Unattended-Upgrade::Package-Whitelist { "netwatch-collector$"; "plasma-netwatch$
 Unattended-Upgrade::Package-Whitelist-Strict "true";
 EOF
 sudo unattended-upgrade --verbose
+check_bundle_version current
 test "$(dpkg-query -W -f='${Version}' netwatch-collector)" = "${tag#v}-1"
 test "$(dpkg-query -W -f='${Version}' plasma-netwatch)" = "${tag#v}-1"
 systemctl --root=/ is-enabled "$unit.socket"

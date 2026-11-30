@@ -17,9 +17,8 @@ ColumnLayout {
     readonly property bool configured: !!(collectorState?.enabled || collectorState?.active || collectorState?.running)
     readonly property bool ready: !!(collectorState?.enabled && collectorState?.active)
     readonly property bool buildLocally: !!collectorState?.localBuild && !collectorState?.provider
-    readonly property bool repositoryGuide: !!collectorState?.repositorySupported && !collectorState.repositoryUpdates
-        && !collectorState.legacy && !collectorState.incomplete && !collectorState.needsReinstall
-    readonly property bool guideNeeded: collectorState ? !collectorState.manageable && !collectorState.provider && !buildLocally : !pending
+    readonly property bool guideNeeded: collectorState ? !collectorState.manageable && !collectorState.provider
+        && !collectorState.bundleInstall && !buildLocally : !pending
 
     function request(verb) {
         if (pending)
@@ -97,7 +96,7 @@ ColumnLayout {
                 return root.configured ? i18n("Activation is incomplete for this account.") : i18n("Installed. Enable it for this account to count UDP and QUIC traffic.")
             if (root.buildLocally)
                 return i18n("Compile the sources included with this widget. Cargo may download dependencies. You will authorize a locally built system package from your account and enable it for this account.")
-            if (root.collectorState.provider)
+            if (root.collectorState.provider || root.collectorState.bundleInstall)
                 return i18n("Count UDP, QUIC and short-lived connections. Installation requires administrator authorization.")
             return root.collectorState.installed ? i18n("The installed package needs attention.") : i18n("Use the setup guide to install the collector on this system.")
         }
@@ -116,17 +115,18 @@ ColumnLayout {
         wrapMode: Text.Wrap
     }
     QQC2.Button {
-        visible: root.repositoryGuide
-        text: i18n("Set up the NetWatch update repository…")
-        icon.name: "help-contents"
-        onClicked: Qt.openUrlExternally("https://github.com/Lucenx9/plasma-netwatch/blob/main/release/install.md")
+        visible: !!root.collectorState?.bundleUpdate
+        enabled: !root.pending
+        text: i18n("Install collector update…")
+        icon.name: "system-software-update"
+        onClicked: root.request("upgrade-bundle")
     }
     QQC2.Button {
-        visible: !!(root.buildLocally || root.collectorState?.provider || (root.collectorState?.manageable && !root.ready))
+        visible: !!(root.buildLocally || root.collectorState?.bundleInstall || root.collectorState?.provider || (root.collectorState?.manageable && !root.ready))
         enabled: !root.pending
         text: root.collectorState?.installed ? i18n("Enable for this account")
               : root.buildLocally ? i18n("Build and enable locally…") : i18n("Install and enable…")
-        onClicked: root.request(root.buildLocally ? "build" : (root.collectorState.installed ? "enable" : "install"))
+        onClicked: root.request(root.collectorState?.bundleInstall ? "install-bundle" : root.buildLocally ? "build" : (root.collectorState.installed ? "enable" : "install"))
     }
     QQC2.Button {
         visible: !!root.collectorState?.manageable && root.configured
@@ -142,13 +142,13 @@ ColumnLayout {
     }
     QQC2.Button {
         visible: root.collectorState?.manager === "dnf" && !root.collectorState.installed
-                 && !root.collectorState.legacy && !root.collectorState.provider
+                 && !root.collectorState.legacy && !root.collectorState.provider && !root.collectorState.bundleInstall
         enabled: !root.pending
         text: i18n("Check repositories for the collector")
         onClicked: root.request("refresh")
     }
     QQC2.Button {
-        visible: root.guideNeeded && !root.repositoryGuide
+        visible: root.guideNeeded
         text: i18n("Open collector setup guide")
         icon.name: "help-contents"
         onClicked: Qt.openUrlExternally("https://github.com/Lucenx9/plasma-netwatch/blob/main/collector/README.md#install-the-collector-for-one-user")

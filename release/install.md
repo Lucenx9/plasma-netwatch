@@ -1,8 +1,27 @@
 # Install NetWatch from GitHub
 
-Use the NetWatch package repository for your distribution. The first stable publication makes the repository available.
-The widget requires a Plasma 6 session. The `plasma-netwatch` package includes the Python daemon.
-The `netwatch-collector` package is optional. You can enable the collector for your account later in **NetWatch Settings → Monitoring**.
+1. Download the `.plasmoid` file from the project's [stable GitHub release](https://github.com/Lucenx9/plasma-netwatch/releases/latest).
+   For independent verification before the first installation, download `netwatch-release.gpg` and the matching `.plasmoid.sig`.
+   Compare the output of `gpg --show-keys --with-fingerprint netwatch-release.gpg` with the maintainer's published fingerprint.
+   In a directory containing one release, run `gpgv --keyring ./netwatch-release.gpg ./*.plasmoid.sig ./*.plasmoid`.
+2. In Plasma 6, open **Add Widgets… → Get New Widgets… → Install Widget From Local File…**.
+3. Select the file. Add **NetWatch** to your panel.
+
+The widget runs under your desktop account. It checks GitHub once a day and verifies the release signature before installation.
+To pause automatic updates or check immediately, open **NetWatch Settings → Updates**.
+Plasma loads the updated widget at your next sign-in. Your panel settings and traffic history stay in place.
+For an older GitHub copy without an **Updates** page, install the first signed release manually as your desktop user.
+To upgrade the existing copy, run `kpackagetool6 -t Plasma/Applet -u ./org.kde.plasma.netwatch-VERSION.plasmoid` with the downloaded filename.
+
+For per-application IP counts, open **NetWatch Settings → Monitoring**. Select **Per application**, then **Install and enable…**.
+The widget supplies the collector package for your distribution and architecture. Approve the system prompts to install and enable it.
+The same panel offers **Install collector update…** when a newer package is ready.
+If the system already manages the collector through a trusted repository, use system updates for that package.
+
+## Optional system packages
+
+Administrators can enroll machines in the project repository after the maintainer publishes it.
+The `plasma-netwatch` package includes the widget and the Python daemon. The `netwatch-collector` package is optional.
 
 | Desktop | Project repository |
 | --- | --- |

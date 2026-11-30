@@ -1,17 +1,20 @@
 # Publish a stable release
 
 One tag identifies the widget, its Python daemon, and the optional collector.
-GitHub hosts the signed NetWatch repositories for APT, DNF, and pacman. The KDE Store is an optional channel for the widget.
+The GitHub Release supplies the per-user widget and its collector packages. The KDE Store and native repositories are optional channels.
 
-## Configure repository signing once
+## Configure release signing once
 
 1. Create the GitHub environment `package-release`. Restrict deployment to release tags and the default branch.
 2. Set its variable `PACKAGE_SIGNING_FINGERPRINT` to the uppercase fingerprint of the primary OpenPGP key.
 3. Set its secret `PACKAGE_SIGNING_KEY` to an ASCII-armored export with a signing subkey that CI can use without interaction.
 4. Keep the primary secret key offline. Publish the primary fingerprint through your normal release channel.
 
-The publication job needs write access to the `packages-stable` branch.
-GitHub serves that branch as static files. The project can publish without GitHub Pages or a distribution sponsor.
+The widget takes its initial verification key from the GitHub Release that the user installs.
+For later updates, the installed widget checks the new archive against that key. Keep the same primary fingerprint when renewing signing subkeys.
+Installations need a new trusted key export before they can check a signature from a new subkey.
+For a key change, sign a transition release with the old signing key. Include the new verification key in that release.
+Users who miss the transition must install the new trusted archive manually.
 
 ## Publish an update
 
@@ -19,18 +22,21 @@ GitHub serves that branch as static files. The project can publish without GitHu
 2. Run `python3 collector/bundle-sources.py`. Commit the updated bundle with the version change.
 3. Tag the tested commit as `vMAJOR.MINOR.PATCH`. Push the tag.
 4. Review the draft GitHub Release after CI completes. Check the version, the release notes, and the package files.
-5. Publish the stable release. The workflow signs the native repositories and publishes them in one commit.
-6. Check the release notes for the primary fingerprint and setup checksums. The workflow adds these after publication.
+5. Check the direct-download `.plasmoid`, its `.sig`, and the exported `netwatch-release.gpg` key. Include the primary fingerprint in the release notes. The widget contains the signed collector manifest and five native packages.
+6. Publish the release as the latest stable version. Running GitHub widgets check it on their next daily update.
 
-For optional KDE Store distribution, upload the tested `.plasmoid` to the same Store entry. Set the Store version to match the tag.
+For KDE Store distribution, upload the `.plasmoid` from the **netwatch-widget** CI artifact to the existing Store entry.
+This artifact leaves updates to Discover. Set the Store version to match the tag.
 
 For a prerelease, keep the files outside the stable repositories and Store entry.
-To retry publication, run **Publish the stable NetWatch repositories** from `main`. Select the published tag.
+To publish optional native repositories, run **Publish the stable NetWatch repositories** from `main`. Select the published tag.
+This job needs write access to the `packages-stable` branch. It adds enrollment checksums to the release notes.
 Use a new version if a published package needs a correction. Existing clients can still fetch older packages by filename.
 
 ## Check compatibility
 
-CI installs the widget over the previous package in an isolated Plasma profile.
+CI installs the widget over the previous package in an isolated Plasma profile. It checks the automatic update with a disposable signing key.
+It also checks a damaged signature, the pause setting, concurrent checks, and collector authorization.
 CI also tests package upgrades from signed test repositories on Ubuntu, Fedora, and Arch. The test uses an enabled account and a disabled account.
 It checks the old client with the new collector and the new client with the old collector.
 When you change the compatibility baseline, update the pinned checkouts and version assertions in CI.

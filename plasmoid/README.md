@@ -75,7 +75,7 @@ The QML files are in [`package/contents/ui/`](package/contents/ui/).
 | Connection details and recently closed connections | `ConnectionsPage.qml` |
 | Day, week, month, and year charts and the data limit | `HistoryPage.qml`, `BarChart.qml` |
 | Unavailable and limited coverage states | `UnavailablePage.qml`, `ApplicationCoverage.qml` |
-| Configuration dialog | `ConfigAppearance.qml`, `ConfigHistory.qml`, `ConfigMonitoring.qml` |
+| Configuration dialog | `ConfigAppearance.qml`, `ConfigHistory.qml`, `ConfigMonitoring.qml`, `ConfigUpdates.qml` |
 | Advanced view | `AdvancedView.qml` |
 
 ## Development

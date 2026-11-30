@@ -8,19 +8,28 @@ Linux uses control groups (cgroups) to group processes. The collector attaches e
 
 The collector requires Linux with cgroup v2, systemd, and cgroup eBPF support. The project tested the collector on Linux 6.12.
 
-### Project package repositories
+### Install from the widget
 
-Configure the [NetWatch repository for your distribution](../release/install.md). The first stable publication makes the repositories available.
-APT, DNF, and pacman can upgrade an installed collector in place. A package upgrade preserves each account's socket setting.
-On a running system, the package requests a restart of active collector services. The widget uses TCP counters until it receives IP samples again.
+Open **NetWatch Settings → Monitoring**. Select **Per application**. Under **Optional IP collector**, select **Install and enable…**.
+The GitHub widget includes collector packages for Ubuntu/Kubuntu and Fedora KDE on x86-64 and ARM64, and Arch/CachyOS on x86-64.
+Fedora Atomic desktops use the manual setup guide.
+The widget verifies the package before it requests administrator authorization. Local package installation requires an account in `wheel` or `sudo`.
 
-### Arch Linux, CachyOS, Fedora KDE and Ubuntu/Kubuntu
+Installation adds the system package. A separate approval enables the socket for your account.
+If you cancel activation, you can select **Enable for this account** later.
+When the widget includes a newer collector, select **Install collector update…**. The upgrade preserves each account's socket setting.
+The widget uses TCP counters while an active collector restarts.
 
-Open **NetWatch Settings → Monitoring → Optional IP collector**. **Install and enable…** installs the collector system-wide and enables the socket for the requesting desktop account. On x86-64 and ARM64, select **Build and enable locally…** to compile the bundled sources if the repositories have no suitable package. It shows any build tools to install before you start. The local-build option is available to desktop accounts in the system administrator group (`wheel` or `sudo`). You authorize a package built from your copy of the widget. Install the widget from a source you trust. Compilation runs as your desktop user. Cargo can download the dependencies pinned by the bundled lockfile. The temporary build directory is removed when setup finishes or fails. Build tools and Cargo’s dependency cache stay available for later builds. **Cancel setup** stops the compiler. A package transaction already in progress finishes before cleanup. Plasma can ask for administrator authorization for each step. Cancelling the final activation prompt leaves the package installed, ready to enable later. Installing the package alone leaves every account disabled. With an existing package, each user can choose **Enable for this account**.
+If your system already has a trusted package repository for the collector, the widget uses its package. System updates then include the collector.
+Administrators can [configure a project repository](../release/install.md#optional-system-packages) for their machines.
 
-The widget follows the system's repository configuration and package selection. Arch/CachyOS requires trusted pacman package signatures. Fedora uses DNF5 and RPM signatures. It checks cached metadata when Settings opens. Local compilation works with an empty collector package cache. Ubuntu 24.04 LTS and later use APT's authenticated archive metadata and the system Python APT bindings (`python3-apt`). Fedora Atomic desktops use the guide. An administrator manages signing keys and repositories outside the widget.
+### Build from the widget
 
-Administrators can [build and distribute native packages](#publish-native-packages). Other distributions and unsupported architectures can use the setup guide. For an existing manual installation, use the manual instructions below.
+If a package is unavailable, **Build and enable locally…** compiles the included sources on supported systems.
+The widget lists any missing build tools before you start. Compilation runs as your desktop user.
+Cargo can download the dependencies pinned by the lockfile. **Cancel setup** stops the compiler.
+A package transaction already in progress finishes before cleanup. Build tools and Cargo's dependency cache remain available.
+Other systems and existing manual installations can use the instructions below.
 
 ### Manual installation
 
