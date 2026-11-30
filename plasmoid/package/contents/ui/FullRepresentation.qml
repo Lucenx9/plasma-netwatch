@@ -95,7 +95,7 @@ PlasmaExtras.Representation {
     }
 
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape && view === "app") {
+        if (event.key === Qt.Key_Escape && view === "app" && appDetail.visible) {
             backToApps();
             event.accepted = true;
         }
@@ -237,6 +237,7 @@ PlasmaExtras.Representation {
     contentItem: Item {
         clip: true
         UnavailablePage {
+            objectName: "unavailablePage"
             anchors.fill: parent
             visible: full.backend.unavailable
             backend: full.backend

@@ -6,12 +6,58 @@ import "../../package/contents/ui" as NetWatch
 TestCase {
     name: "SnapshotClock"
 
+    function i18n(message, value) { return message.arg(value); }
+
     NetWatch.Backend {
         id: monitor
         property real nextTimestamp: Math.floor(Date.now() / 1000) - 5
+        property var nextHistory: null
+        property string restartError: ""
         function run(cmd, callback) {
             if (cmd.endsWith("/live.json"))
-                callback(JSON.stringify({ ts: nextTimestamp, interval: 60, dl: 0, ul: 0 }));
+                callback(JSON.stringify({ ts: nextTimestamp, interval: 60, dl: 0, ul: 0, historyTs: nextHistory?.ts }));
+            else if (cmd.endsWith("/history.json") && nextHistory)
+                callback(JSON.stringify(nextHistory), "", 0);
+            else if (cmd.endsWith(" restart"))
+                callback("", restartError, 1);
+        }
+    }
+
+    function test_failedRestartReturnsToUnavailableImmediately_data() {
+        return [{ tag: "error", message: "The daemon did not start." }, { tag: "no-output", message: "" }];
+    }
+
+    function test_failedRestartReturnsToUnavailableImmediately(data) {
+        const previous = monitor.nextTimestamp;
+        monitor.nextTimestamp = previous - 600;
+        monitor.restartError = data.message;
+        try {
+            monitor.poll();
+            monitor.restart();
+            compare(monitor.starting, false);
+            compare(monitor.unavailable, true);
+            if (data.message)
+                compare(monitor.lastError, data.message);
+            else
+                verify(monitor.lastError.includes("1"));
+        } finally {
+            monitor.nextTimestamp = previous;
+            monitor.poll();
+        }
+    }
+
+    function test_latestSampleRefreshesHistoryWhenDaemonWritesIt() {
+        monitor.history = { ts: 100, limit: { enabled: false } };
+        monitor.nextHistory = { ts: 102, limit: { enabled: true } };
+        const previous = monitor.nextTimestamp;
+        ++monitor.nextTimestamp;
+        try {
+            monitor.poll();
+            compare(monitor.history.ts, 102);
+            compare(monitor.history.limit.enabled, true);
+        } finally {
+            monitor.nextTimestamp = previous;
+            monitor.nextHistory = null;
         }
     }
 

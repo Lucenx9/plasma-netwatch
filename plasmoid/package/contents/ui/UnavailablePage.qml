@@ -11,6 +11,8 @@ PlasmaComponents3.ScrollView {
     id: page
     required property var backend
     property bool showDetails: false
+    readonly property bool detailsDisplayed: visible && showDetails
+    onDetailsDisplayedChanged: if (detailsDisplayed) backend.fetchStatus()
 
     contentWidth: availableWidth
     contentHeight: message.implicitHeight + 2 * Kirigami.Units.largeSpacing
@@ -48,11 +50,7 @@ PlasmaComponents3.ScrollView {
                     text: i18n("Details")
                     checkable: true
                     checked: page.showDetails
-                    onToggled: {
-                        page.showDetails = checked;
-                        if (checked)
-                            page.backend.fetchStatus();
-                    }
+                    onToggled: page.showDetails = checked
                 }
             }
 

@@ -18,7 +18,7 @@ plasmoidviewer -a plasmoid/package
 
 NetWatch uses one daemon per user. The widget starts the daemon through the Plasma5Support executable engine. The first widget supplies the initial monitoring settings. A change to the monitoring settings in one widget applies to all widgets for that user. Each widget keeps its own appearance settings.
 
-The daemon writes a live snapshot once per sampling interval. The default interval is one second. The widget uses `cat` to read the live snapshot each interval and the history snapshot every 30 seconds. The daemon stops 15 minutes after the last widget heartbeat.
+The daemon writes a live snapshot once per sampling interval. The default interval is one second. The widget uses `cat` to read the live snapshot each interval. It reads the history snapshot when the live snapshot reports an update and every 30 seconds as a fallback. The daemon stops 15 minutes after the last widget heartbeat.
 
 | Path | Contents |
 | --- | --- |

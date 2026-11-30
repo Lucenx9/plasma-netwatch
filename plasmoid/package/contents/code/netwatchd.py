@@ -938,7 +938,8 @@ class Daemon:
             reasons = sorted(set(reasons + ["nocounters"]))
 
         live = {
-            "version": VERSION, "ts": now, "interval": cfg["interval"], "monitoringSince": self.started,
+            "version": VERSION, "ts": now, "interval": cfg["interval"],
+            "monitoringSince": self.started, "historyTs": self.last_history,
             "attribution": cfg["attribution"],
             "appCollector": ("cgroup" if self.sources.cgroup_active else "socket") if cfg["attribution"] == "app" else "off",
             "network": {"iface": primary, "kind": pk, "name": self.netname.get(primary) if primary else None,
@@ -1257,7 +1258,6 @@ class Daemon:
         self.pend_host.clear()
 
     def write_history(self, now):
-        self.last_history = now
         cfg = self.cfg
         today = local_midnight(now)
         tomorrow = add_days(today, 1)
@@ -1341,6 +1341,7 @@ class Daemon:
                 "interfaces": [{"name": n, "kind": kinds[n]} for n in counted],
                 "data": data, "limit": limit, "db": {"size": size, "since": self.hist.first()}}
         write_atomic(HISTORY, json.dumps(hist, separators=(",", ":")))
+        self.last_history = now
 
     # ---- main loop --------------------------------------------------------
     def run(self):

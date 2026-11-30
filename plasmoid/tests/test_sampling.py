@@ -553,6 +553,22 @@ class SamplingTest(unittest.TestCase):
         self.assertFalse(Path(nw.HISTORY).exists())
         self.assertFalse(Path(nw.LIVE).exists())
 
+    def test_live_snapshot_identifies_history_published_after_config_reload(self):
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"eth0": (0, 0)}
+        daemon.tick()
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["historyTs"], self.history()["ts"])
+        self.assertFalse(self.history()["limit"]["enabled"])
+
+        self.now += 1
+        self.reload(daemon, limitEnabled=True)
+
+        self.assertEqual(self.live()["historyTs"], self.now)
+        self.assertEqual(self.history()["ts"], self.now)
+        self.assertTrue(self.history()["limit"]["enabled"])
+
     def test_boundary_samples_share_minute_and_day_of_measurement(self):
         self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))
         self.now = timestamp(2026, 11, 29, 23, 58, 58)

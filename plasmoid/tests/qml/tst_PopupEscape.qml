@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import QtQuick
+import QtTest
+import org.kde.plasma.plasmoid
+import "../../package/contents/ui" as NetWatch
+
+Item {
+    id: host
+    width: 900
+    height: 620
+    property bool escapeReachedHost: false
+    Keys.onEscapePressed: escapeReachedHost = true
+
+    QtObject {
+        id: applet
+        property bool expanded: true
+        property bool hideOnWindowDeactivate: true
+    }
+
+    NetWatch.Backend {
+        id: monitor
+        property int statusRequests: 0
+        function run(cmd, callback) {
+            if (cmd.endsWith(" status"))
+                ++statusRequests;
+        }
+    }
+
+    NetWatch.FullRepresentation {
+        id: popup
+        anchors.fill: parent
+        backend: monitor
+        plasmoidItem: applet
+    }
+
+    TestCase {
+        name: "PopupEscape"
+        when: windowShown
+
+        function test_escapeOnlyReturnsFromVisibleAppDetails_data() {
+            return [
+                { tag: "app-details", advanced: false, available: true, closesPopup: false },
+                { tag: "advanced", advanced: true, available: true, closesPopup: true },
+                { tag: "unavailable", advanced: false, available: false, closesPopup: true }
+            ];
+        }
+
+        function test_escapeOnlyReturnsFromVisibleAppDetails(data) {
+            host.escapeReachedHost = false;
+            monitor._latest = data.available ? { ts: monitor._now, interval: 1 } : null;
+            monitor.starting = false;
+            Plasmoid.configuration.advancedView = data.advanced;
+            popup.view = "app";
+            if (data.advanced)
+                tryVerify(() => findChild(popup, "sidebar-all") !== null);
+            const target = data.advanced ? findChild(popup, "sidebar-all") : popup;
+            target.forceActiveFocus();
+            keyClick(Qt.Key_Escape);
+            compare(host.escapeReachedHost, data.closesPopup);
+            compare(popup.view, data.closesPopup ? "app" : "apps");
+            if (data.closesPopup)
+                verify(target.activeFocus);
+        }
+
+        function test_reopenedServiceDetailsRefreshLog() {
+            const page = findChild(popup, "unavailablePage");
+            monitor._latest = null;
+            monitor.starting = false;
+            monitor.statusRequests = 0;
+            page.showDetails = true;
+            compare(monitor.statusRequests, 1);
+            monitor.starting = true;
+            monitor.starting = false;
+            compare(monitor.statusRequests, 2);
+            page.showDetails = false;
+        }
+    }
+}

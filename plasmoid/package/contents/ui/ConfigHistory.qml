@@ -24,9 +24,14 @@ KCM.SimpleKCM {
 
     property var interfaces: []
     property var db: null
+    property bool clearingHistory: false
+    property string clearError: ""
 
     readonly property string script: decodeURIComponent(Qt.resolvedUrl("../code/netwatchd.py").toString().replace(/^file:\/\//, ""))
     readonly property string runDir: '"${XDG_RUNTIME_DIR:-/tmp/netwatch-$(id -u)}/netwatch"'
+    readonly property string liveCommand: "cat " + runDir + "/live.json"
+    readonly property string historyCommand: "cat " + runDir + "/history.json"
+    readonly property string clearCommand: "python3 '" + script.replace(/'/g, "'\\''") + "' clear-history"
     readonly property real hintWidth: Math.min(Kirigami.Units.gridUnit * 20,
                                                Math.max(0, (flickable ? flickable.width : width) - leftPadding - rightPadding))
 
@@ -68,23 +73,40 @@ KCM.SimpleKCM {
 
     P5Support.DataSource {
         id: exec
+        objectName: "historyCommands"
         engine: "executable"
         connectedSources: []
         onNewData: (source, data) => {
             disconnectSource(source);
             const out = data["stdout"] || "";
+            if (source === page.clearCommand) {
+                page.clearingHistory = false;
+                if (data["exit code"] === 0) {
+                    disconnectSource(page.historyCommand);
+                    page.db = null;
+                    refreshTimer.restart();
+                } else {
+                    const detail = (data["stderr"] || out).trim().split("\n").pop();
+                    page.clearError = [i18n("Could not clear history."), detail].filter(Boolean).join("\n");
+                }
+                return;
+            }
+            if (source === page.historyCommand && data["exit code"] !== 0) {
+                page.db = null;
+                return;
+            }
             try {
-                if (source.indexOf("live.json") >= 0)
+                if (source === page.liveCommand)
                     page.interfaces = JSON.parse(out).interfaces.filter(i => i.kind !== "loopback");
-                else if (source.indexOf("history.json") >= 0)
+                else if (source === page.historyCommand)
                     page.db = JSON.parse(out).db;
             } catch (e) {}
         }
     }
 
     function refresh() {
-        exec.connectSource("cat " + runDir + "/live.json");
-        exec.connectSource("cat " + runDir + "/history.json");
+        exec.connectSource(liveCommand);
+        exec.connectSource(historyCommand);
     }
 
     Component.onCompleted: refresh()
@@ -239,8 +261,17 @@ KCM.SimpleKCM {
             QQC2.Button {
                 icon.name: "edit-delete"
                 text: i18n("Clear History…")
+                enabled: !page.clearingHistory
                 onClicked: confirmClear.open()
             }
+        }
+        QQC2.Label {
+            objectName: "clearHistoryFeedback"
+            visible: text.length > 0
+            text: page.clearError
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            Layout.maximumWidth: page.hintWidth
         }
     }
 
@@ -254,9 +285,10 @@ KCM.SimpleKCM {
                 text: i18n("Clear History")
                 icon.name: "edit-delete"
                 onTriggered: {
-                    exec.connectSource("python3 '" + page.script.replace(/'/g, "'\\''") + "' clear-history");
+                    page.clearError = "";
+                    page.clearingHistory = true;
+                    exec.connectSource(page.clearCommand);
                     confirmClear.close();
-                    refreshTimer.start();
                 }
             },
             Kirigami.Action {
