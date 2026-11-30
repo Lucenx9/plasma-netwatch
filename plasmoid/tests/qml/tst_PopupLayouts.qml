@@ -161,6 +161,46 @@ Item {
             tryCompare(findChild(advanced, "sidebar-browser"), "activeFocus", true);
         }
 
+        function test_advancedDownContinuesFromFocusedConnection() {
+            historyPage.visible = false;
+            advanced.visible = true;
+            monitor.connections = Array.from({ length: 3 }, (_, i) => ({
+                id: "row" + i, app: "browser", appName: "Browser", ip: "192.0.2.1",
+                proto: "TCP", state: "Established", port: 443, dl: 3 - i, ul: 0, rx: 100
+            }));
+            try {
+                tryVerify(() => findChild(advanced, "advanced-connection-row1") !== null);
+                findChild(advanced, "advanced-connection-row1").forceActiveFocus(Qt.TabFocusReason);
+                keyClick(Qt.Key_Down);
+                compare(advanced.Window.window.activeFocusItem.objectName, "advanced-connection-row2");
+                keyClick(Qt.Key_Up);
+                compare(advanced.Window.window.activeFocusItem.objectName, "advanced-connection-row1");
+            } finally {
+                monitor.connections = [];
+            }
+        }
+
+        function test_removedFocusedConnectionCannotOpenApplication() {
+            historyPage.visible = false;
+            advanced.visible = true;
+            openApp.clear();
+            monitor.connections = [{
+                id: "browser", app: "browser", appName: "Browser", ip: "192.0.2.1",
+                proto: "TCP", state: "Established", port: 443, dl: 1, ul: 0, rx: 100
+            }];
+            tryVerify(() => findChild(advanced, "advanced-connection-browser") !== null);
+            const row = findChild(advanced, "advanced-connection-browser");
+            row.forceActiveFocus(Qt.TabFocusReason);
+            const list = row.ListView.view;
+            monitor.connections = [];
+            tryCompare(list, "count", 0);
+            verify(waitForPolish(advanced.Window.window));
+            keyClick(Qt.Key_Return);
+            compare(openApp.count, 0);
+            const focused = advanced.Window.window.activeFocusItem;
+            verify(focused && focused !== row && focused.visible);
+        }
+
         function test_hourlyTimelineInMirroredPopup() {
             const history = monitor.history;
             const bars = Array.from({ length: 24 }, (_, i) => ({

@@ -152,6 +152,10 @@ def read_ifaces():
     return out
 
 
+def interface_counter_delta(current, previous):
+    return current - previous if current >= previous else current
+
+
 def iface_kind(name):
     if name == "lo":
         return "loopback"
@@ -477,7 +481,7 @@ class ProcInfo:
 
     def get(self, pid):
         try:
-            with open("/proc/%d/stat" % pid) as f:
+            with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as f:
                 stat = f.read()
         except OSError:
             self.cache.pop(pid, None)
@@ -861,7 +865,7 @@ class Daemon:
             drx = dtx = 0
             if self.prev_if and name in self.prev_if:
                 prx, ptx = self.prev_if[name]
-                drx, dtx = max(0, rx - prx), max(0, tx - ptx)
+                drx, dtx = interface_counter_delta(rx, prx), interface_counter_delta(tx, ptx)
             counted = self.counted(name, kind)
             if kind != "loopback":
                 p = self.pend_if[name]
@@ -1346,8 +1350,18 @@ class Daemon:
         self.last_history = now
 
     # ---- main loop --------------------------------------------------------
+    def _heartbeat_expired(self, clock):
+        observed_mtime = self._mtime(HEARTBEAT)
+        if observed_mtime != self.heartbeat_mtime:
+            self.heartbeat_mtime = observed_mtime
+            self.heartbeat_seen = clock
+        return not observed_mtime or clock - self.heartbeat_seen > IDLE_EXIT
+
     def run(self):
         log("netwatchd started (pid %d)" % os.getpid())
+        self.heartbeat_mtime = self._mtime(HEARTBEAT)
+        # Account for an old heartbeat at startup, then exclude time spent suspended.
+        self.heartbeat_seen = time.monotonic() - max(0, time.time() - self.heartbeat_mtime)
         while not self.stop.is_set():
             t0 = time.monotonic()
             m = self._mtime(CONFIG)
@@ -1358,7 +1372,7 @@ class Daemon:
                     self.write_history(time.time())
                 self.cfg_mtime = m
                 log("configuration reloaded")
-            if time.time() - self._mtime(HEARTBEAT) > IDLE_EXIT:
+            if self._heartbeat_expired(t0):
                 log("no widget is using netwatchd any more, exiting")
                 break
             try:

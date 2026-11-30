@@ -123,8 +123,8 @@ class AttributionSampler:
     def reset(self, *, disconnect):
         if disconnect:
             self._collector.close()
+            self.cgroup_active = False
         self._primed = False
-        self.cgroup_active = False
         self.source_changed = False
 
     def _read_sockets(self):

@@ -325,13 +325,13 @@ MouseArea {
                     fillOpacity: 0.35
                     fixedMax: 0
                 }
-            }
-            Kirigami.Icon {
-                visible: compact.statusIcon !== ""
-                Layout.alignment: Qt.AlignHCenter
-                source: compact.statusIcon
-                Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                Kirigami.Icon {
+                    visible: compact.statusIcon !== ""
+                    anchors.centerIn: parent
+                    source: compact.statusIcon
+                    width: Math.min(Kirigami.Units.iconSizes.small, parent.width, parent.height)
+                    height: width
+                }
             }
             VerticalRate { arrow: "↓"; arrowColor: compact.backend.dlColor; rate: compact.dlShort; visible: compact.showDl }
             VerticalRate { arrow: "↑"; arrowColor: compact.backend.ulColor; rate: compact.ulShort; visible: compact.showUl }

@@ -2,11 +2,10 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
-import org.kde.kcmutils as KCM
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as P5Support
 
-KCM.SimpleKCM {
+SettingsPage {
     id: page
     property var state: null
     property string pending: ""
@@ -54,7 +53,7 @@ KCM.SimpleKCM {
             onClicked: page.request("update")
         }
         QQC2.Label {
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
+            Layout.maximumWidth: page.maximumHintWidth(24)
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: {

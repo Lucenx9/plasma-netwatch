@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+import QtQuick
+import QtTest
+import "../../package/contents/ui" as NetWatch
+
+Item {
+    id: host
+    width: 720
+    height: 600
+
+    function i18n(message, ...args) {
+        return args.reduce((text, arg) => text.arg(arg), message);
+    }
+
+    Component { id: appearance; NetWatch.ConfigAppearance {} }
+    Component { id: monitoring; NetWatch.ConfigMonitoring { cfg_attribution: "app" } }
+    Component { id: updates; NetWatch.ConfigUpdates { function request(action) {} } }
+
+    TestCase {
+        name: "SettingsLayout"
+        when: windowShown
+
+        function labelWithText(item, prefix) {
+            if (item.visible && typeof item.text === "string" && item.text.startsWith(prefix))
+                return item;
+            for (const child of item.children) {
+                const match = labelWithText(child, prefix);
+                if (match)
+                    return match;
+            }
+            return null;
+        }
+
+        function test_narrowHelpTextFits_data() {
+            return [
+                { tag: "appearance", component: appearance, prefix: "In the system tray" },
+                { tag: "monitoring", component: monitoring, prefix: "When you turn this off" },
+                { tag: "updates", component: updates, prefix: "Update failed." }
+            ];
+        }
+
+        function test_narrowHelpTextFits(data) {
+            const page = createTemporaryObject(data.component, host, { width: 360, height: host.height });
+            verify(page);
+            if (data.component === updates) {
+                page.state = { direct: true, automatic: true, result: "error",
+                    detail: "The release could not be downloaded. Check your connection and try again." };
+            }
+            const label = labelWithText(page, data.prefix);
+            verify(label);
+            verify(waitForPolish(page.Window.window));
+            tryVerify(() => label.mapToItem(page.flickable, label.width, 0).x <= page.flickable.width,
+                1000, "Help text exceeds viewport");
+        }
+    }
+}

@@ -17,6 +17,8 @@ PlasmaExtras.Representation {
 
     required property var backend
     required property var plasmoidItem
+    // A closed Plasma popup can keep its representation item visible in a hidden window.
+    readonly property bool showing: visible && (Window.window?.visible ?? false)
 
     // overview | apps | app | conns | history
     property string view: "overview"
@@ -42,6 +44,14 @@ PlasmaExtras.Representation {
         const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
         view = "apps";
         if (!appsPage.focusApp(appId, reason))
+            tabs.itemAt(tabs.currentIndex).forceActiveFocus(reason);
+    }
+
+    function showApplications() {
+        const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
+        view = "apps";
+        const first = appsPage.apps.find(app => !app.unattributed);
+        if (!first || !appsPage.focusApp(first.id, reason))
             tabs.itemAt(tabs.currentIndex).forceActiveFocus(reason);
     }
 
@@ -252,7 +262,7 @@ PlasmaExtras.Representation {
         AdvancedView {
             anchors.fill: parent
             visible: full.advanced && full.backend.available
-            updating: full.plasmoidItem.expanded && visible
+            updating: full.showing && visible
             backend: full.backend
             search: advSearch.text
             onOpenApp: id => full.openApp(id)
@@ -267,7 +277,7 @@ PlasmaExtras.Representation {
             OverviewPage {
                 backend: full.backend
                 onOpenApp: id => full.openApp(id)
-                onShowApps: full.view = "apps"
+                onShowApps: full.showApplications()
             }
             AppsPage {
                 id: appsPage
@@ -280,18 +290,22 @@ PlasmaExtras.Representation {
                 backend: full.backend
                 appId: full.appId
                 onBack: full.backToApps()
-                onShowConnections: (filter, applicationId) => full.showConnections(filter, applicationId)
+                onShowConnections: (filter, applicationId) => {
+                    const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
+                    full.showConnections(filter, applicationId);
+                    connectionsPage.focusSearch(reason);
+                }
             }
             ConnectionsPage {
                 id: connectionsPage
                 objectName: "connectionsPage"
-                updating: full.plasmoidItem.expanded && visible
+                updating: full.showing && visible
                 backend: full.backend
                 onOpenApp: id => full.openApp(id)
             }
             HistoryPage {
                 backend: full.backend
-                active: full.view === "history" && full.plasmoidItem.expanded
+                active: full.showing && visible
                 onConfigure: full.configure()
             }
         }

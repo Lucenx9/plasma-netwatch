@@ -3,12 +3,11 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import org.kde.kcmutils as KCM
 import org.kde.plasma.plasma5support as P5Support
 
 import "Fmt.js" as Fmt
 
-KCM.SimpleKCM {
+SettingsPage {
     id: page
 
     property int cfg_historyRetentionDays
@@ -32,8 +31,7 @@ KCM.SimpleKCM {
     readonly property string liveCommand: "cat " + runDir + "/live.json"
     readonly property string historyCommand: "cat " + runDir + "/history.json"
     readonly property string clearCommand: "python3 '" + script.replace(/'/g, "'\\''") + "' clear-history"
-    readonly property real hintWidth: Math.min(Kirigami.Units.gridUnit * 20,
-                                               Math.max(0, (flickable ? flickable.width : width) - leftPadding - rightPadding))
+    readonly property real hintWidth: maximumHintWidth(20)
 
     component LimitSpinBox: QQC2.SpinBox {
         id: control

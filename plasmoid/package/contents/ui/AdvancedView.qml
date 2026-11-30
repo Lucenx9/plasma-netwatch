@@ -399,9 +399,12 @@ RowLayout {
                 snapMode: ListView.SnapToItem
                 delegate: PlasmaComponents3.ItemDelegate {
                     id: trow
+                    objectName: "advanced-connection-" + modelData.id
                     Accessible.name: [modelData.appName, modelData.host || modelData.ip, modelData.proto].filter(Boolean).join(", ")
+                    required property int index
                     required property string payload
                     readonly property var modelData: JSON.parse(payload)
+                    property bool pooled: false
                     readonly property bool cellTipActive: processCell.elidedHovered || hostCell.elidedHovered
                         || addrCell.elidedHovered || protoCell.elidedHovered
                         || stateCell.elidedHovered || downCell.elidedHovered || upCell.elidedHovered
@@ -415,9 +418,19 @@ RowLayout {
                     bottomPadding: 3
                     leftPadding: adv.contentInset
                     rightPadding: adv.contentInset
-                    activeFocusOnTab: !!modelData.app
+                    activeFocusOnTab: !pooled && !!modelData.app
+                    onActiveFocusChanged: if (activeFocus && !pooled && index >= 0) {
+                        table.currentIndex = index;
+                        table.positionViewAtIndex(index, ListView.Contain);
+                    }
+                    ListView.onPooled: {
+                        pooled = true;
+                        if (activeFocus)
+                            sidebar.forceActiveFocus(focusReason);
+                    }
+                    ListView.onReused: pooled = false
                     function openDetails() {
-                        if (modelData.app)
+                        if (!pooled && index >= 0 && modelData.app)
                             adv.openApp(modelData.app);
                     }
                     onDoubleClicked: openDetails()
