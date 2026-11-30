@@ -1,0 +1,76 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Prepare all three repositories in a staging checkout before pushing one commit.
+set -euo pipefail
+umask 022
+tag=$1
+archive=$(realpath "$2")
+packages=$(realpath "$3")
+key=$4
+uri=$5
+here=$(cd "$(dirname "$0")" && pwd)
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+version=${tag#v}
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+# A retry must use the same input bytes, including the unsigned RPMs.
+(cd "$packages" && sha256sum -- *.deb *.rpm *.pkg.tar.zst) > "$scratch/assets"
+mkdir -p "$archive/releases"
+if [[ -f $archive/netwatch-archive.deb ]]; then
+    dpkg --compare-versions "$version-1" ge "$(dpkg-deb -f "$archive/netwatch-archive.deb" Version)"
+fi
+manifest=$archive/releases/$tag.sha256
+if [[ -f $manifest ]]; then
+    cmp "$scratch/assets" "$manifest"
+    exit 0
+fi
+"$here/apt-repository" "$tag" "$archive" "$packages" "$key" "$uri"
+
+rpm_repo=$archive/rpm
+mkdir -p "$rpm_repo"
+for item in plasma-netwatch:noarch netwatch-collector:x86_64 netwatch-collector:aarch64; do
+    package=${item%:*}
+    arch=${item#*:}
+    inputs=("$packages/$package-$version-1"*".$arch.rpm")
+    [[ ${#inputs[@]} == 1 ]]
+    input=${inputs[0]}
+    [[ $(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}' "$input") == "$package $version $arch" ]]
+    signed=$rpm_repo/${input##*/}
+    cp "$input" "$signed"
+    rpmsign --define "_gpg_name $key" --define '__gpg /usr/bin/gpg' --addsign "$signed"
+done
+createrepo_c --update --retain-old-md 2 "$rpm_repo"
+gpg --batch --yes --local-user "$key" --armor --detach-sign "$rpm_repo/repodata/repomd.xml"
+cat > "$archive/netwatch.repo" <<EOF
+[netwatch]
+name=NetWatch stable
+baseurl=$uri/rpm
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/netwatch.asc
+EOF
+
+arch_repo=$archive/pacman/x86_64
+mkdir -p "$arch_repo"
+arch_files=()
+for item in plasma-netwatch:any netwatch-collector:x86_64; do
+    package=${item%:*}
+    arch=${item#*:}
+    name=$package-$version-1-$arch.pkg.tar.zst
+    bsdtar -xOf "$packages/$name" .PKGINFO > "$scratch/pkginfo"
+    grep -Fxq "pkgname = $package" "$scratch/pkginfo"
+    grep -Fxq "pkgver = $version-1" "$scratch/pkginfo"
+    grep -Fxq "arch = $arch" "$scratch/pkginfo"
+    cp "$packages/$name" "$arch_repo/$name"
+    gpg --batch --yes --local-user "$key" --detach-sign "$arch_repo/$name"
+    arch_files+=("$arch_repo/$name")
+done
+repo-add --sign --key "$key" "$scratch/netwatch.db.tar.gz" "${arch_files[@]}"
+# GitHub's raw file endpoint serves the contents of Git symlinks as text.
+for index in db files; do
+    install -m644 "$scratch/netwatch.$index.tar.gz" "$arch_repo/netwatch.$index"
+    install -m644 "$scratch/netwatch.$index.tar.gz.sig" "$arch_repo/netwatch.$index.sig"
+done
+install -m644 "$scratch/assets" "$manifest"

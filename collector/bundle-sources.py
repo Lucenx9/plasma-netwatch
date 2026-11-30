@@ -12,7 +12,7 @@ BUNDLE = ROOT / "plasmoid/package/contents/data/collector-source.tar.gz"
 INPUTS = (
     "LICENSE", "collector/Cargo.toml", "collector/Cargo.lock", "collector/build.rs",
     "collector/src/*", "collector/netwatch-collector@.*", "collector/native/*",
-    "collector/arch/PKGBUILD", "collector/arch/netwatch-collector-remove.hook",
+    "collector/arch/PKGBUILD", "collector/arch/netwatch-collector-*.hook",
 )
 
 

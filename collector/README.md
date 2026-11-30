@@ -8,24 +8,11 @@ Linux uses control groups (cgroups) to group processes. The collector attaches e
 
 The collector requires Linux with cgroup v2, systemd, and cgroup eBPF support. The project tested the collector on Linux 6.12.
 
-### Updates on Ubuntu and Kubuntu
+### Project package repositories
 
-NetWatch publishes its own signed APT repository for Ubuntu 24.04 and later on amd64 and arm64.
-The first stable publication makes this repository available.
-
-1. Download [netwatch-archive.deb](https://raw.githubusercontent.com/Lucenx9/plasma-netwatch/apt-stable/netwatch-archive.deb).
-2. Run `sha256sum netwatch-archive.deb`. Compare the result with the checksum in the [stable release notes](https://github.com/Lucenx9/plasma-netwatch/releases/latest).
-3. Install the repository configuration with `sudo apt install ./netwatch-archive.deb`.
-4. Run `sudo apt update`. Open **Monitoring** again.
-5. For a new collector, select **Install and enable…**. For an existing local DEB, let APT install the next higher version.
-
-The archive package installs a repository-specific key. It allows unattended upgrades from the NetWatch origin.
-Your system controls when unattended upgrades run. A system with automatic installation disabled uses its usual manual updates.
-To keep the repository and select manual updates for this origin, remove `/etc/apt/apt.conf.d/52netwatch-upgrades`.
-To remove the repository configuration, run `sudo apt purge netwatch-archive`.
-
-A package upgrade keeps each account's socket setting. On a running Ubuntu system, the package requests a restart of active collector services.
-The widget uses TCP counters until it receives IP samples again. Traffic history stays in your account.
+Configure the [NetWatch repository for your distribution](../release/install.md). The first stable publication makes the repositories available.
+APT, DNF, and pacman can upgrade an installed collector in place. A package upgrade preserves each account's socket setting.
+On a running system, the package requests a restart of active collector services. The widget uses TCP counters until it receives IP samples again.
 
 ### Arch Linux, CachyOS, Fedora KDE and Ubuntu/Kubuntu
 
@@ -100,7 +87,7 @@ You can also read the `appCollector` field in `$XDG_RUNTIME_DIR/netwatch/live.js
 
 ## Disable or uninstall
 
-For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. The widget uses RPM or dpkg for exact removal, so a dependent package can block the operation. Repository packages receive updates through the system package manager. APT can upgrade a local DEB in place when a repository offers a higher version. On systems without a package source, a local build still requires a manual update.
+For a native package, **Monitoring → Disable for this account** stops the socket and service for your UID. **Uninstall collector…** asks for confirmation and removes the package for all users. The same cleanup runs when an administrator removes `netwatch-collector` with pacman, DNF, or APT. The widget uses RPM or dpkg for exact removal, so a dependent package can block the operation. Repository packages receive updates through the system package manager. The package manager can upgrade a local package when a repository offers a higher version. On systems without a package source, a local build still requires a manual update.
 
 Removing a widget from the panel leaves other widgets and accounts alone. Traffic history belongs to the user. To erase it, use **NetWatch Settings → History → Clear History…**.
 

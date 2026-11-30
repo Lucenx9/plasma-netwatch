@@ -1,0 +1,94 @@
+name: Publish the stable NetWatch repositories
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netwatch-packages-stable
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    environment: package-release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+      - name: Download the native packages from the published release
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          gh release download "$TAG" --pattern '*.deb' --pattern '*.rpm' --pattern '*.pkg.tar.zst' --dir "$RUNNER_TEMP/packages"
+      - name: Prepare the repository checkout
+        run: |
+          if git ls-remote --exit-code origin refs/heads/packages-stable; then
+            git fetch --depth=1 origin refs/heads/packages-stable
+            git worktree add --detach "$RUNNER_TEMP/archive" FETCH_HEAD
+          else
+            test "$?" = 2
+            git worktree add --orphan -b packages-stable "$RUNNER_TEMP/archive"
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends apt-utils dpkg-dev rpm createrepo-c pacman-package-manager makepkg libarchive-tools zstd
+      - name: Sign the package indexes
+        env:
+          SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
+          FINGERPRINT: ${{ vars.PACKAGE_SIGNING_FINGERPRINT }}
+        run: |
+          [[ $FINGERPRINT =~ ^[A-F0-9]{40}$ ]]
+          export GNUPGHOME
+          GNUPGHOME=$(mktemp -d)
+          trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          release/publish-repositories "$TAG" "$RUNNER_TEMP/archive" "$RUNNER_TEMP/packages" "$FINGERPRINT" \
+            "https://raw.githubusercontent.com/$GH_REPO/packages-stable"
+      - name: Publish the signed repositories
+        working-directory: ${{ runner.temp }}/archive
+        run: |
+          git add --all
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=github-actions@github.com commit -m "Publish packages for $TAG"
+            commit=$(git rev-parse HEAD)
+            git -C "$GITHUB_WORKSPACE" push origin "$commit:refs/heads/packages-stable"
+          fi
+      - name: Add the enrollment checksums to the release notes
+        working-directory: ${{ runner.temp }}/archive
+        env:
+          FINGERPRINT: ${{ vars.PACKAGE_SIGNING_FINGERPRINT }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          gh release view "$TAG" --json body --jq '.body // ""' > "$notes"
+          if ! grep -Fxq '<!-- netwatch-repository-setup -->' "$notes"; then
+            {
+              echo
+              echo '<!-- netwatch-repository-setup -->'
+              echo '### Signed package repositories'
+              echo
+              printf 'OpenPGP primary fingerprint: %s\n\n' "$FINGERPRINT"
+              echo 'SHA-256 checksums for the repository setup files:'
+              echo
+              echo '```text'
+              sha256sum netwatch-archive.deb netwatch.repo
+              echo '```'
+            } >> "$notes"
+            gh release edit "$TAG" --notes-file "$notes"
+          fi

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Build the KDE Store package from tracked files."""
+"""Build the release archive from tracked files."""
 import argparse
 import json
 from pathlib import Path

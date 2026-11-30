@@ -1,0 +1,9 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = netwatch-collector
+
+[Action]
+Description = Restarting active NetWatch collectors...
+When = PostTransaction
+Exec = /usr/lib/netwatch-collector/restart-active

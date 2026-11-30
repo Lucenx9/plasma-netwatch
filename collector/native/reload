@@ -1,17 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -eu
+if [ "$1" = configure ] && [ -n "${2:-}" ]; then
+    exec /usr/lib/netwatch-collector/restart-active deb
+fi
 if [ -d /run/systemd/system ] && ! /usr/bin/systemd-detect-virt --chroot --quiet; then
     /usr/bin/systemctl daemon-reload
-    if [ "$1" = configure ] && [ -n "${2:-}" ]; then
-        instances=$(/usr/bin/systemctl list-units --state=active --plain --no-legend 'netwatch-collector@*.service')
-        while read -r unit _; do
-            [ -n "$unit" ] || continue
-            fragment=$(/usr/bin/systemctl show --property=FragmentPath --value -- "$unit")
-            [ "$(readlink -f -- "$fragment")" = /usr/lib/systemd/system/netwatch-collector@.service ] || continue
-            /usr/bin/deb-systemd-invoke try-restart "$unit"
-        done <<EOF
-$instances
-EOF
-    fi
 fi

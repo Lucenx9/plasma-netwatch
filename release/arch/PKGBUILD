@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+pkgname=plasma-netwatch
+pkgver=0
+pkgrel=1
+pkgdesc='Network monitor widget for KDE Plasma 6'
+arch=(any)
+url='https://github.com/Lucenx9/plasma-netwatch'
+license=('GPL-2.0-or-later')
+depends=(python)
+options=(!debug)
+source=(netwatch.plasmoid LICENSE)
+noextract=(netwatch.plasmoid)
+# Both inputs come from the same tested release checkout.
+sha256sums=(SKIP SKIP)
+
+package() {
+    local dest="$pkgdir/usr/share/plasma/plasmoids/org.kde.plasma.netwatch"
+    install -d "$dest"
+    bsdtar -xf "$srcdir/netwatch.plasmoid" -C "$dest"
+    install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

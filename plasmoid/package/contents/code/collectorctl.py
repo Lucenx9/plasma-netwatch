@@ -398,14 +398,15 @@ def status():
     legacy = uses_legacy_unit("socket", socket, package_present) or uses_legacy_unit("service", service, package_present)
     removable = package_present and not (legacy or needs_reinstall)
     can_install = bool(manager and not (package_present or legacy))
-    apt_archive = False
-    if manager == "apt" and platform.machine() in ("x86_64", "aarch64"):
+    arch = platform.machine()
+    repository_supported = ((manager == "pacman" and arch == "x86_64")
+                            or (manager == "dnf" and arch in ("x86_64", "aarch64")))
+    if manager == "apt" and arch in ("x86_64", "aarch64"):
         release = platform.freedesktop_os_release()
         year = release.get("VERSION_ID", "").split(".")[0]
-        apt_archive = release.get("ID") == "ubuntu" and year.isdecimal() and int(year) >= 24
-    check_apt_updates = manager == "apt" and installed and removable
+        repository_supported = release.get("ID") == "ubuntu" and year.isdecimal() and int(year) >= 24
     try:
-        provider = provider_for(manager) if can_install or check_apt_updates else ""
+        provider = provider_for(manager) if can_install or (installed and removable) else ""
     except (OSError, RuntimeError, SystemError, subprocess.TimeoutExpired):
         provider = ""
     local_build = can_install and platform.machine() in ("x86_64", "aarch64") and SOURCE_BUNDLE.is_file() and desktop_admin()
@@ -417,8 +418,8 @@ def status():
         "buildTools": tools,
         "localBuild": local_build, "manager": manager, "installed": installed, "legacy": legacy,
         "provider": provider if can_install else "",
-        "aptUpdates": bool(manager == "apt" and provider),
-        "aptArchiveSupported": apt_archive,
+        "repositoryUpdates": bool(provider),
+        "repositorySupported": repository_supported,
         "incomplete": incomplete,
         "needsReinstall": needs_reinstall,
         "removable": removable,

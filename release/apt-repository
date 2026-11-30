@@ -21,10 +21,12 @@ test -s netwatch.asc
 "$here/archive-package" "$version" "$uri" netwatch.asc netwatch-archive.deb
 entry=pool/netwatch-archive_${version}_all.deb
 if [[ -f $entry ]]; then cmp "$entry" netwatch-archive.deb; else cp netwatch-archive.deb "$entry"; fi
-for arch in amd64 arm64; do
-    name=netwatch-collector_${version}_${arch}.deb
+for item in plasma-netwatch:all netwatch-collector:amd64 netwatch-collector:arm64; do
+    package=${item%:*}
+    arch=${item#*:}
+    name=${package}_${version}_${arch}.deb
     input=$packages/$name
-    [[ $(dpkg-deb -f "$input" Package) == netwatch-collector ]]
+    [[ $(dpkg-deb -f "$input" Package) == "$package" ]]
     [[ $(dpkg-deb -f "$input" Version) == "$version" ]]
     [[ $(dpkg-deb -f "$input" Architecture) == "$arch" ]]
     if [[ -f pool/$name ]]; then
@@ -32,6 +34,8 @@ for arch in amd64 arm64; do
     else
         cp "$input" "pool/$name"
     fi
+done
+for arch in amd64 arm64; do
     index=dists/stable/main/binary-$arch
     mkdir -p "$index/by-hash/SHA256"
     dpkg-scanpackages --arch "$arch" pool /dev/null > "$index/Packages"

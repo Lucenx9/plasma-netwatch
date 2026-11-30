@@ -1,0 +1,50 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Wrap the tested KPackage in the distribution's native package.
+set -euo pipefail
+umask 022
+format=$1
+widget=$(realpath "$2")
+mkdir -p "$3"
+out=$(realpath "$3")
+here=$(cd "$(dirname "$0")" && pwd)
+version=$(unzip -p "$widget" metadata.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["KPlugin"]["Version"])')
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+cd "$stage"
+case $format in
+    deb)
+        dest=root/usr/share/plasma/plasmoids/org.kde.plasma.netwatch
+        mkdir -p "$dest" root/DEBIAN
+        unzip -q "$widget" -d "$dest"
+        install -Dm644 "$here/../LICENSE" root/usr/share/doc/plasma-netwatch/copyright
+        cat > root/DEBIAN/control <<EOF
+Package: plasma-netwatch
+Version: $version-1
+Section: kde
+Priority: optional
+Architecture: all
+Depends: python3
+Enhances: plasma-workspace
+Maintainer: Plasma NetWatch contributors <noreply@github.com>
+Description: Network monitor widget for KDE Plasma 6
+ Shows interface rates, application traffic and connection history.
+EOF
+        dpkg-deb --root-owner-group --build root "$out/plasma-netwatch_${version}-1_all.deb"
+        ;;
+    rpm)
+        mkdir SOURCES
+        cp "$widget" SOURCES/netwatch.plasmoid
+        cp "$here/../LICENSE" SOURCES/
+        rpmbuild -bb --define "_topdir $stage" --define "widget_version $version" "$here/widget.spec"
+        cp RPMS/noarch/*.rpm "$out/"
+        ;;
+    arch)
+        cp "$widget" netwatch.plasmoid
+        cp "$here/../LICENSE" .
+        sed "s/^pkgver=.*/pkgver=$version/" "$here/arch/PKGBUILD" > PKGBUILD
+        PKGDEST="$out" makepkg --cleanbuild
+        ;;
+    *) exit 2 ;;
+esac

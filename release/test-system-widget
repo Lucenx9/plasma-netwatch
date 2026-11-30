@@ -1,0 +1,15 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Exercise the system widget's daemon with no collector in a disposable profile.
+set -euo pipefail
+daemon=/usr/share/plasma/plasmoids/org.kde.plasma.netwatch/contents/code/netwatchd.py
+profile=$(mktemp -d)
+export XDG_RUNTIME_DIR="$profile/run" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config"
+mkdir -m700 "$XDG_RUNTIME_DIR"
+trap 'python3 "$daemon" stop; rm -rf -- "$profile"' EXIT
+python3 "$daemon" ensure --config '{"attribution":"totals"}'
+for _ in {1..40}; do
+    if [[ -s $XDG_RUNTIME_DIR/netwatch/live.json ]]; then exit 0; fi
+    sleep 0.25
+done
+exit 1

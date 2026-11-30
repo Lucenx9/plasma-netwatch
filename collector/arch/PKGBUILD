@@ -17,5 +17,5 @@ build() {
 
 package() {
     "$startdir/../native/stage" "$srcdir/target/release/$pkgname" "$pkgdir"
-    install -Dm644 "$startdir/netwatch-collector-remove.hook" -t "$pkgdir/usr/share/libalpm/hooks"
+    install -Dm644 "$startdir"/netwatch-collector-*.hook -t "$pkgdir/usr/share/libalpm/hooks"
 }
