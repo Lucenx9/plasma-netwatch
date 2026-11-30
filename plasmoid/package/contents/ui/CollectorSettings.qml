@@ -8,6 +8,7 @@ import org.kde.plasma.plasma5support as P5Support
 ColumnLayout {
     id: root
     required property bool receiving
+    required property real hintWidth
     property var collectorState: null
     property string buildJob: ""
     property bool cancelling: false
@@ -77,7 +78,7 @@ ColumnLayout {
     onVisibleChanged: if (visible && exec) request("status")
 
     QQC2.Label {
-        Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        Layout.maximumWidth: root.hintWidth
         wrapMode: Text.Wrap
         text: {
             if (!root.collectorState)
@@ -104,14 +105,14 @@ ColumnLayout {
 
     QQC2.Label {
         visible: root.buildLocally && (root.collectorState?.buildTools?.length ?? 0) > 0
-        Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        Layout.maximumWidth: root.hintWidth
         wrapMode: Text.Wrap
         text: visible ? i18n("Build tools to install: %1", root.collectorState.buildTools.join(", ")) : ""
     }
     QQC2.Label {
         visible: !!root.collectorState?.installed && !!root.collectorState?.repositoryUpdates
         text: i18n("Your system manages collector updates.")
-        Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        Layout.maximumWidth: root.hintWidth
         wrapMode: Text.Wrap
     }
     QQC2.Button {
@@ -159,7 +160,7 @@ ColumnLayout {
               : root.pending && root.pending !== "status" ? i18n("Waiting for the system…") : root.feedback
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
-        Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        Layout.maximumWidth: root.hintWidth
     }
     QQC2.Button {
         visible: root.pending === "build"

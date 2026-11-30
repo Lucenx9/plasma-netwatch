@@ -3,10 +3,9 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import org.kde.kcmutils as KCM
 import org.kde.kquickcontrols as KQuickControls
 
-KCM.SimpleKCM {
+SettingsPage {
     id: page
 
     property string cfg_panelDisplay
@@ -64,7 +63,7 @@ KCM.SimpleKCM {
             font: Kirigami.Theme.smallFont
             opacity: 0.7
             wrapMode: Text.Wrap
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 20
+            Layout.maximumWidth: page.maximumHintWidth(20)
         }
 
         Item { Kirigami.FormData.isSection: true }

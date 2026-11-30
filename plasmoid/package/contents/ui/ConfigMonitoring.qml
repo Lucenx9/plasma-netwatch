@@ -3,10 +3,9 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import org.kde.kcmutils as KCM
 import org.kde.plasma.plasma5support as P5Support
 
-KCM.SimpleKCM {
+SettingsPage {
     id: page
 
     property string cfg_attribution
@@ -20,6 +19,7 @@ KCM.SimpleKCM {
     property alias cfg_storeDomains: domains.checked
 
     property string liveSource: ""
+    readonly property real hintWidth: maximumHintWidth(22)
 
     function sourceFromSnapshot(snapshot) {
         if (!Number.isFinite(snapshot?.ts) || !Number.isFinite(snapshot.interval) || snapshot.interval <= 0)
@@ -80,7 +80,7 @@ KCM.SimpleKCM {
             visible: page.cfg_attribution === "app"
             QQC2.Label {
                 id: sourceLabel
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+                Layout.maximumWidth: page.hintWidth
                 wrapMode: Text.Wrap
                 text: {
                     switch (page.liveSource) {
@@ -104,6 +104,7 @@ KCM.SimpleKCM {
         CollectorSettings {
             Kirigami.FormData.label: i18n("Optional IP collector:")
             receiving: page.liveSource === "cgroup"
+            hintWidth: page.hintWidth
         }
 
         ColumnLayout {
@@ -117,6 +118,8 @@ KCM.SimpleKCM {
             }
             QQC2.Label {
                 text: i18n("Processes without a desktop entry, such as scripts.")
+                Layout.maximumWidth: page.hintWidth
+                wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7
             }
@@ -148,7 +151,7 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: i18n("Privacy:")
             QQC2.CheckBox { id: domains; text: i18n("Store remote hosts in history") }
             QQC2.Label {
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+                Layout.maximumWidth: page.hintWidth
                 text: i18n("When you turn this off, NetWatch deletes saved host records. It can still show remote hosts in the live view.")
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7

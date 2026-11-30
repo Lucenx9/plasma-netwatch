@@ -20,9 +20,12 @@ Item {
     NetWatch.Backend {
         id: monitor
         property int statusRequests: 0
+        property int historyRequests: 0
         function run(cmd, callback) {
             if (cmd.endsWith(" status"))
                 ++statusRequests;
+            if (cmd.endsWith("/history.json"))
+                ++historyRequests;
         }
     }
 
@@ -36,6 +39,15 @@ Item {
     TestCase {
         name: "PopupEscape"
         when: windowShown
+
+        function activateViewAll(start) {
+            let link = start.nextItemInFocusChain();
+            while (link !== start && link.text !== "View all")
+                link = link.nextItemInFocusChain();
+            compare(link.text, "View all");
+            link.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Space);
+        }
 
         function test_escapeOnlyReturnsFromVisibleAppDetails_data() {
             return [
@@ -87,19 +99,62 @@ Item {
             monitor.live = monitor._latest;
             try {
                 popup.openApp("browser");
-                const back = host.Window.window.activeFocusItem;
-                let link = back.nextItemInFocusChain();
-                while (link !== back && link.text !== "View all")
-                    link = link.nextItemInFocusChain();
-                compare(link.text, "View all");
-                link.forceActiveFocus(Qt.TabFocusReason);
-                keyClick(Qt.Key_Space);
+                activateViewAll(host.Window.window.activeFocusItem);
                 compare(popup.view, "conns");
                 const search = findChild(popup, "connectionSearch");
                 compare(search.text, "Browser");
                 verify(search.activeFocus);
             } finally {
                 popup.view = "overview";
+                monitor._latest = previous;
+                monitor.live = previousLive;
+            }
+        }
+
+        function test_viewAllApplicationsMovesKeyboardFocusToApplications() {
+            Plasmoid.configuration.advancedView = false;
+            const previous = monitor._latest;
+            const previousLive = monitor.live;
+            monitor._latest = {
+                ts: monitor._now, interval: 1, attribution: "app",
+                apps: [{ id: "browser", name: "Browser", dl: 0, ul: 0 }]
+            };
+            monitor.live = monitor._latest;
+            try {
+                popup.view = "overview";
+                popup.forceActiveFocus();
+                activateViewAll(popup);
+                compare(popup.view, "apps");
+                const focused = host.Window.window.activeFocusItem;
+                verify(focused && focused.visible);
+                compare(focused.objectName, "app-browser");
+            } finally {
+                popup.view = "overview";
+                monitor._latest = previous;
+                monitor.live = previousLive;
+            }
+        }
+
+        function test_shownFullViewUsesConnectionsAndFetchesHistory() {
+            Plasmoid.configuration.advancedView = false;
+            const previous = monitor._latest;
+            const previousLive = monitor.live;
+            monitor._latest = { ts: monitor._now, interval: 1, attribution: "app", connections: [] };
+            monitor.live = monitor._latest;
+            applet.expanded = false;
+            try {
+                popup.view = "conns";
+                verify(findChild(popup, "connectionsPage").updating);
+                const requests = monitor.historyRequests;
+                popup.view = "history";
+                compare(monitor.historyRequests, requests + 1);
+                popup.visible = false;
+                popup.view = "conns";
+                verify(!findChild(popup, "connectionsPage").updating);
+            } finally {
+                popup.visible = true;
+                popup.view = "overview";
+                applet.expanded = true;
                 monitor._latest = previous;
                 monitor.live = previousLive;
             }

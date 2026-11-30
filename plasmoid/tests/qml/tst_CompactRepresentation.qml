@@ -178,6 +178,27 @@ Item {
             verifyBounds();
         }
 
+        function test_verticalStatusKeepsPanelHeight() {
+            applet.containmentDisplayHints = 0;
+            applet.formFactor = PlasmaCore.Types.Vertical;
+            compact.width = 48;
+            compact.height = Qt.binding(() => compact.Layout.preferredHeight);
+            try {
+                verify(waitForPolish(compact.Window.window));
+                const height = compact.height;
+                monitor.paused = true;
+                verify(waitForPolish(compact.Window.window));
+                compare(compact.height, height);
+                monitor.paused = false;
+                monitor.unavailable = true;
+                verify(waitForPolish(compact.Window.window));
+                compare(compact.height, height);
+            } finally {
+                monitor.paused = false;
+                monitor.unavailable = false;
+            }
+        }
+
         function test_clickClosesPopupAfterFocusChanges() {
             compact.plasmoidItem.expanded = true;
             mousePress(compact);

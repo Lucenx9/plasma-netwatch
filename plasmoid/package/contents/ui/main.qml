@@ -14,7 +14,7 @@ PlasmoidItem {
     Backend {
         id: monitor
         accent: Kirigami.Theme.highlightColor
-        detailsVisible: root.expanded
+        detailsVisible: root.fullRepresentationItem?.showing ?? false
     }
 
     readonly property bool idle: monitor.available && monitor.dl + monitor.ul < 1000
