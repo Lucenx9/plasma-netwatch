@@ -82,7 +82,7 @@ def metadata(root):
     return plugin["Version"]
 
 
-def apply(directory, tag, automatic):
+def stage_release(directory, tag):
     asset = f"{PLUGIN}-{tag[1:]}.plasmoid"
     package = directory / asset
     signature = directory / "widget.sig"
@@ -98,6 +98,11 @@ def apply(directory, tag, automatic):
     candidate = staging / PLUGIN
     if metadata(candidate) != tag[1:] or not (candidate / "contents/data/github/release.gpg").is_file():
         raise ValueError("The widget does not match the signed release.")
+    return candidate
+
+
+def apply(directory, tag, automatic):
+    candidate = stage_release(directory, tag)
     if not user_install() or version(metadata(ROOT)) >= version(tag[1:]):
         return "current"
     if automatic and not read(paths()[0]).get("automatic", True):
@@ -109,46 +114,63 @@ def apply(directory, tag, automatic):
     return "updated"
 
 
-def action(verb):
-    config, state = paths()
-    managed = user_install()
-    if not managed:
-        return {"direct": False, "version": metadata(ROOT)}
-    automatic = read(config).get("automatic", True)
-    if verb in ("on", "off"):
-        automatic = verb == "on"
-        write(config, {"automatic": automatic})
-    reply = {"direct": managed, "automatic": automatic, "version": metadata(ROOT)}
-    if verb in ("status", "on", "off"):
-        return {**reply, **read(state)}
-    if verb not in ("tick", "update"):
-        raise ValueError("Unknown update action.")
+def latest_tag(directory):
+    release = directory / "latest.json"
+    download(API, release, 1 << 20)
+    info = read(release)
+    tag = info["tag_name"]
+    if info["draft"] or info["prerelease"]:
+        raise ValueError("Expected a published stable release.")
+    if not tag.startswith("v"):
+        raise ValueError("Expected a stable release tag starting with v.")
+    return tag
+
+
+def check_release(automatic):
+    try:
+        with tempfile.TemporaryDirectory(prefix=".netwatch-update-", dir=ROOT.parent) as temp:
+            directory = Path(temp)
+            tag = latest_tag(directory)
+            if version(tag[1:]) <= version(metadata(ROOT)):
+                return {"result": "current"}
+            return {"result": apply(directory, tag, automatic)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
+        return {"result": "error", "detail": str(error)}
+
+
+def check_updates(state, scheduled, enabled):
     state.parent.mkdir(parents=True, exist_ok=True)
     with state.with_suffix(".lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return {**reply, "result": "busy"}
+            return {"result": "busy"}
         last = read(state)
         now = int(time.time())
-        if verb == "tick" and (not automatic or 0 <= now - last.get("checked", 0) < INTERVAL):
-            return {**reply, **last}
-        result = {"checked": now}
-        try:
-            with tempfile.TemporaryDirectory(prefix=".netwatch-update-", dir=ROOT.parent) as temp:
-                directory = Path(temp)
-                release = directory / "latest.json"
-                download(API, release, 1 << 20)
-                info = read(release)
-                tag = info["tag_name"]
-                if info["draft"] or info["prerelease"] or not tag.startswith("v"):
-                    raise ValueError("Expected a published stable release.")
-                result["result"] = (apply(directory, tag, verb == "tick")
-                                    if version(tag[1:]) > version(metadata(ROOT)) else "current")
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
-            result.update(result="error", detail=str(error))
+        checked_recently = 0 <= now - last.get("checked", 0) < INTERVAL
+        automatic_check_due = enabled and not checked_recently
+        if scheduled and not automatic_check_due:
+            return last
+        result = {"checked": now, **check_release(scheduled)}
         write(state, result)
-        return {**reply, **result, "version": metadata(ROOT)}
+        return result
+
+
+def action(verb):
+    if not user_install():
+        return {"direct": False, "version": metadata(ROOT)}
+    config, state = paths()
+    automatic = read(config).get("automatic", True)
+    if verb in ("on", "off"):
+        automatic = verb == "on"
+        write(config, {"automatic": automatic})
+    if verb in ("status", "on", "off"):
+        result = read(state)
+    elif verb in ("tick", "update"):
+        result = check_updates(state, scheduled=verb == "tick", enabled=automatic)
+    else:
+        raise ValueError("Unknown update action.")
+    return {"direct": True, "automatic": automatic, **result, "version": metadata(ROOT)}
 
 
 if __name__ == "__main__":

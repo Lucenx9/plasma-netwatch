@@ -327,18 +327,19 @@ def local_install_command(manager, package):
 def bundled_package(manager):
     if not widgetupdate.user_install() or not desktop_admin():
         return None
-    version = widgetupdate.metadata(widgetupdate.ROOT)
     arch = platform.machine()
-    if manager == "apt" and arch in ("x86_64", "aarch64"):
-        deb_arch = {"x86_64": "amd64", "aarch64": "arm64"}[arch]
-        pattern = f"{PACKAGE}_{version}-1_{deb_arch}.deb"
-    elif manager == "dnf" and arch in ("x86_64", "aarch64"):
-        pattern = f"{PACKAGE}-{version}-1*.{arch}.rpm"
-    elif manager == "pacman" and arch == "x86_64":
-        pattern = f"{PACKAGE}-{version}-1-{arch}.pkg.tar.zst"
-    else:
+    patterns = {
+        ("apt", "x86_64"): "{name}_{version}-1_amd64.deb",
+        ("apt", "aarch64"): "{name}_{version}-1_arm64.deb",
+        ("dnf", "x86_64"): "{name}-{version}-1*.x86_64.rpm",
+        ("dnf", "aarch64"): "{name}-{version}-1*.aarch64.rpm",
+        ("pacman", "x86_64"): "{name}-{version}-1-x86_64.pkg.tar.zst",
+    }
+    pattern = patterns.get((manager, arch))
+    if not pattern:
         return None
-    packages = list(widgetupdate.RELEASE.glob(pattern))
+    version = widgetupdate.metadata(widgetupdate.ROOT)
+    packages = list(widgetupdate.RELEASE.glob(pattern.format(name=PACKAGE, version=version)))
     return packages[0] if len(packages) == 1 else None
 
 
@@ -356,33 +357,38 @@ def newer_bundle(manager, package):
     return run(PACMAN, "-T", f"{PACKAGE}>={version}").returncode == 127
 
 
+def stage_verified_package(source, stage):
+    # Verify a private snapshot so a simultaneous widget update cannot replace it.
+    package = stage / source.name
+    manifest = stage / "SHA256SUMS"
+    for name in ("SHA256SUMS", "SHA256SUMS.sig", "release.gpg", source.name):
+        shutil.copyfile(source.parent / name, stage / name)
+    widgetupdate.verify(stage / "release.gpg", stage / "SHA256SUMS.sig", manifest)
+    digest = hashlib.sha256(package.read_bytes()).hexdigest()
+    if f"{digest}  {package.name}" not in manifest.read_text().splitlines():
+        raise ValueError("The collector package does not match the signed release.")
+    return package
+
+
 def install_bundle(upgrade):
     state = status()
-    if not state["bundleUpdate" if upgrade else "bundleInstall"]:
+    capability = "bundleUpdate" if upgrade else "bundleInstall"
+    if not state[capability] or os.geteuid() == 0:
         return {"result": "unavailable"}
     manager = state["manager"]
     source = bundled_package(manager)
-    if not source or os.geteuid() == 0:
+    if not source:
         return {"result": "unavailable"}
     with tempfile.TemporaryDirectory(prefix="netwatch-package-") as directory:
-        stage = Path(directory)
-        package = stage / source.name
-        manifest = stage / "SHA256SUMS"
-        # Verify a private snapshot so a simultaneous widget update cannot replace it.
-        for name in ("SHA256SUMS", "SHA256SUMS.sig", "release.gpg", source.name):
-            shutil.copyfile(widgetupdate.RELEASE / name, stage / name)
-        widgetupdate.verify(stage / "release.gpg", stage / "SHA256SUMS.sig", manifest)
-        digest = hashlib.sha256(package.read_bytes()).hexdigest()
-        if f"{digest}  {package.name}" not in manifest.read_text().splitlines():
-            raise ValueError("The collector package does not match the signed release.")
-        if not status()["bundleUpdate" if upgrade else "bundleInstall"]:
+        package = stage_verified_package(source, Path(directory))
+        if not status()[capability]:
             return {"result": "unavailable"}
         if upgrade and not newer_bundle(manager, package):
             return {"result": "unavailable"}
         result = authorize(*local_install_command(manager, package))
-    if upgrade or result["result"] != "ok":
+    if upgrade:
         return result
-    return authorize(MANAGE, "enable") if status()["manageable"] else {"result": "unavailable"}
+    return enable_after_install(result)
 
 
 def install_from_source(job=None, client_pid=None):
@@ -453,43 +459,78 @@ def uses_legacy_unit(kind, unit, package_present):
     return not package_present or os.path.realpath(unit.get("FragmentPath", "")) != vendor_path
 
 
+def available_provider(manager):
+    try:
+        return provider_for(manager)
+    except (OSError, RuntimeError, SystemError, subprocess.TimeoutExpired):
+        return ""
+
+
+def build_tool_status(manager):
+    try:
+        return missing_tools(manager)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        return []  # The build action retries the tool check and reports its error.
+
+
+def install_options(manager, can_install, can_upgrade):
+    options = {"provider": "", "repositoryUpdates": False, "bundleInstall": False,
+               "bundleUpdate": False, "localBuild": False, "buildTools": []}
+    if not (can_install or can_upgrade):
+        return options
+
+    provider = available_provider(manager)
+    options["repositoryUpdates"] = bool(provider)
+    package = None if provider else bundled_package(manager)
+    if can_upgrade:
+        options["bundleUpdate"] = bool(package and newer_bundle(manager, package))
+        return options
+
+    options["provider"] = provider
+    if package:
+        options["bundleInstall"] = True
+        return options
+
+    options["localBuild"] = source_build_available()
+    if options["localBuild"] and not provider:
+        options["buildTools"] = build_tool_status(manager)
+    return options
+
+
+def source_build_available():
+    return platform.machine() in ("x86_64", "aarch64") and SOURCE_BUNDLE.is_file() and desktop_admin()
+
+
+def systemd_status(package_present):
+    socket = unit_properties("socket")
+    service = unit_properties("service")
+    # Local administrator units override vendor units, including after migration.
+    legacy = uses_legacy_unit("socket", socket, package_present) or uses_legacy_unit("service", service, package_present)
+    return {
+        "legacy": legacy,
+        "enabled": socket.get("UnitFileState") == "enabled",
+        "active": socket.get("ActiveState") == "active",
+        "running": service.get("ActiveState") in ("active", "activating", "deactivating"),
+    }
+
+
 def status():
     manager = package_manager()
     install_state, needs_reinstall = package_state(manager)
     installed = install_state == "installed"
     incomplete = install_state in ("half-installed", "unpacked", "half-configured", "triggers-awaited", "triggers-pending")
     package_present = installed or incomplete or needs_reinstall
-    socket = unit_properties("socket")
-    service = unit_properties("service")
-    # Local administrator units override vendor units, including after migration.
-    legacy = uses_legacy_unit("socket", socket, package_present) or uses_legacy_unit("service", service, package_present)
+    units = systemd_status(package_present)
+    legacy = units["legacy"]
     removable = package_present and not (legacy or needs_reinstall)
     can_install = bool(manager and not (package_present or legacy))
-    try:
-        provider = provider_for(manager) if can_install or (installed and removable) else ""
-    except (OSError, RuntimeError, SystemError, subprocess.TimeoutExpired):
-        provider = ""
-    package = bundled_package(manager) if can_install or (installed and removable and not provider) else None
-    bundle_install = bool(can_install and package and not provider)
-    bundle_update = bool(installed and package and not provider and newer_bundle(manager, package))
-    local_build = can_install and not bundle_install and platform.machine() in ("x86_64", "aarch64") and SOURCE_BUNDLE.is_file() and desktop_admin()
-    try:
-        tools = missing_tools(manager) if local_build and not provider else []
-    except (RuntimeError, OSError, subprocess.TimeoutExpired):
-        tools = []  # The build action retries the tool check and can report its error.
+    can_upgrade = installed and removable
     return {
-        "buildTools": tools,
-        "localBuild": local_build, "manager": manager, "installed": installed, "legacy": legacy,
-        "provider": provider if can_install else "",
-        "repositoryUpdates": bool(provider),
-        "bundleInstall": bundle_install, "bundleUpdate": bundle_update,
-        "incomplete": incomplete,
-        "needsReinstall": needs_reinstall,
-        "removable": removable,
-        "manageable": installed and removable and os.access(MANAGE, os.X_OK),
-        "enabled": socket.get("UnitFileState") == "enabled",
-        "active": socket.get("ActiveState") == "active",
-        "running": service.get("ActiveState") in ("active", "activating", "deactivating"),
+        **install_options(manager, can_install, can_upgrade),
+        **units,
+        "manager": manager, "installed": installed,
+        "incomplete": incomplete, "needsReinstall": needs_reinstall, "removable": removable,
+        "manageable": can_upgrade and os.access(MANAGE, os.X_OK),
     }
 
 
@@ -502,6 +543,48 @@ def authorize(*args):
     return {"result": "ok"}
 
 
+def manage_account(verb, state):
+    if state["manageable"]:
+        return authorize(MANAGE, verb)
+    return {"result": "unavailable"}
+
+
+def enable_after_install(result):
+    if result["result"] != "ok":
+        return result
+    return manage_account("enable", status())
+
+
+def install_from_repository(state):
+    if not state["provider"]:
+        return manage_account("enable", state)
+    result = authorize(*install_command(state["manager"], state["provider"]))
+    return enable_after_install(result)
+
+
+def refresh_repository(manager):
+    if manager != "dnf":
+        return {"result": "unavailable"}
+    result = run(DNF, "-q", "--assumeno", "--refresh", "makecache", timeout=90)
+    if result.returncode:
+        return {"result": "error", "detail": result.stderr.strip()[-1200:]}
+    return {"result": "ok"}
+
+
+def package_action(verb, state):
+    if verb == "status":
+        return {"result": "ok", "state": state}
+    if verb == "refresh":
+        return refresh_repository(state["manager"])
+    if verb == "remove" and state["removable"]:
+        return authorize(*remove_command(state["manager"]))
+    if verb == "install":
+        return install_from_repository(state)
+    if verb in ("enable", "disable"):
+        return manage_account(verb, state)
+    return {"result": "unavailable"}
+
+
 def action(verb, job=None):
     if verb == "cancel-build":
         cancel_build(job or "")
@@ -510,26 +593,7 @@ def action(verb, job=None):
         return install_from_source(job)
     if verb in ("install-bundle", "upgrade-bundle"):
         return install_bundle(verb == "upgrade-bundle")
-    state = status()
-    if verb == "status":
-        return {"result": "ok", "state": state}
-    if verb == "refresh" and state["manager"] == "dnf":
-        result = run(DNF, "-q", "--assumeno", "--refresh", "makecache", timeout=90)
-        if result.returncode:
-            return {"result": "error", "detail": result.stderr.strip()[-1200:]}
-        return {"result": "ok"}
-    if verb == "remove" and state["removable"]:
-        return authorize(*remove_command(state["manager"]))
-    if verb == "install" and state["provider"]:
-        result = authorize(*install_command(state["manager"], state["provider"]))
-        if result["result"] != "ok":
-            return result
-        state = status()
-    if verb == "install":
-        verb = "enable"
-    if verb in ("enable", "disable") and state["manageable"]:
-        return authorize(MANAGE, verb)
-    return {"result": "unavailable"}
+    return package_action(verb, status())
 
 
 if __name__ == "__main__":
