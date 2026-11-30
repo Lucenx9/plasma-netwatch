@@ -742,6 +742,7 @@ class Daemon:
         self.pend_host = collections.defaultdict(lambda: [0, 0])
         self.minute = None
         self.last_history = 0
+        self.last_history_attempt = 0
         self.last_rollup = 0
         self.stop = threading.Event()
         self._load_today(self.started)
@@ -952,7 +953,7 @@ class Daemon:
             "apps": apps, "connections": conns,
         }
         write_atomic(LIVE, json.dumps(live, separators=(",", ":")))
-        if day_changed or now - self.last_history > 60:
+        if day_changed or now - self.last_history_attempt > 60:
             if now - self.last_rollup > 3600:
                 self.hist.rollup(cfg)
                 self.last_rollup = now
@@ -1258,6 +1259,7 @@ class Daemon:
         self.pend_host.clear()
 
     def write_history(self, now):
+        self.last_history_attempt = now
         cfg = self.cfg
         today = local_midnight(now)
         tomorrow = add_days(today, 1)

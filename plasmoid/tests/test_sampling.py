@@ -569,6 +569,28 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(self.history()["ts"], self.now)
         self.assertTrue(self.history()["limit"]["enabled"])
 
+    def test_history_write_failure_keeps_last_snapshot_and_waits_before_retry(self):
+        daemon = self.daemon(attribution="totals")
+        daemon.tick()
+        published_at = self.history()["ts"]
+        self.now += 61
+        with patch.object(nw, "HISTORY", str(self.root / "missing" / "history.json")):
+            with self.assertRaises(FileNotFoundError):
+                daemon.tick()
+            self.now += 1
+            daemon.tick()
+
+        self.assertEqual(self.live()["ts"], self.now)
+        self.assertEqual(self.live()["historyTs"], published_at)
+        self.assertEqual(self.history()["ts"], published_at)
+
+        self.now += 60
+        daemon.tick()
+        self.assertEqual(self.history()["ts"], self.now)
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["historyTs"], self.history()["ts"])
+
     def test_boundary_samples_share_minute_and_day_of_measurement(self):
         self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))
         self.now = timestamp(2026, 11, 29, 23, 58, 58)
