@@ -2,10 +2,12 @@
 """Test the daemon helpers. Run `python3 -m unittest discover plasmoid/tests` from the repository root."""
 import importlib.util
 import os
+from pathlib import Path
 import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "package", "contents", "code", "netwatchd.py")
@@ -43,6 +45,25 @@ class ScopeTest(unittest.TestCase):
 
     def test_no_app(self):
         self.assertEqual(nw.scope_app_id("0::/system.slice/NetworkManager.service"), (None, False))
+
+
+class ProcInfoTest(unittest.TestCase):
+    def test_reads_process_info_when_comm_ends_with_truncated_utf8(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stat = folder / "stat"
+        # Linux stores at most 15 bytes of comm and can split a UTF-8 character.
+        stat.write_bytes(b"42 (" + "é".encode() * 7 + b"\xc3) S 21 " + b"0 " * 17 + b"100 0\n")
+
+        def open_stat(path, *args, **kwargs):
+            if path != "/proc/42/stat":
+                raise FileNotFoundError(path)
+            return stat.open(*args, **kwargs)
+
+        with patch.object(nw, "open", side_effect=open_stat, create=True):
+            info = nw.ProcInfo().get(42)
+        self.assertEqual(info["comm"], "é" * 7 + "�")
+        self.assertEqual(info["ppid"], 21)
+        self.assertEqual(info["started"], nw.BOOT + 100 // nw.HZ)
 
 
 class IdentifyTest(unittest.TestCase):

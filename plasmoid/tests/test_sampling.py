@@ -177,6 +177,47 @@ class SamplingTest(unittest.TestCase):
         daemon.flush()
         self.assertEqual(daemon.hist.app_today(daemon.day), {})
 
+    def test_filter_change_marks_both_collector_handoffs(self):
+        daemon = self.daemon()
+        self.scope_fixture([[], [], [], [], []])
+        daemon.tick()
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["appCollector"], "cgroup")
+
+        daemon.apply_config(dict(daemon.cfg, includeLan=not daemon.cfg["includeLan"]))
+        for source in ("socket", "cgroup"):
+            self.now += 1
+            daemon.tick()
+            live = self.live()
+            self.assertEqual(live["appCollector"], source)
+            self.assertIn("handoff", live["limitedReasons"])
+            self.assertIsNone(live["coverage"])
+
+        self.now += 1
+        daemon.tick()
+        self.assertNotIn("handoff", self.live()["limitedReasons"])
+
+    def test_suspend_keeps_daemon_running_until_heartbeat_is_idle(self):
+        daemon = self.daemon(attribution="totals")
+        Path(nw.HEARTBEAT).touch()
+        os.utime(nw.HEARTBEAT, (self.now, self.now))
+        clock = self.now
+
+        def wait(_):
+            nonlocal clock
+            self.now += nw.IDLE_EXIT + 1
+            if tick.call_count == 2:
+                clock += nw.IDLE_EXIT + 1
+            if tick.call_count == 3:
+                daemon.stop.set()
+
+        with (patch.object(nw.time, "monotonic", side_effect=lambda: clock),
+              patch.object(daemon.stop, "wait", side_effect=wait),
+              patch.object(daemon, "tick", wraps=daemon.tick) as tick):
+            daemon.run()
+        self.assertEqual(tick.call_count, 2)
+
     def test_exited_scope_keeps_its_final_collector_window(self):
         daemon = self.daemon()
         cg = self.scope_fixture([[], [], [("8.8.8.8", 160, 0)], [], []])
@@ -489,6 +530,19 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(self.live()["todayTx"], 20)
         self.assertEqual(self.history()["interfaces"], [{"name": "test-ethernet", "kind": "ethernet"}])
         self.assertEqual(self.history()["limit"]["used"], 30)
+
+    def test_interface_counter_reset_keeps_bytes_from_the_new_counter(self):
+        daemon = self.daemon(attribution="totals", limitEnabled=True)
+        with patch.object(nw, "iface_kind", return_value="mobile"):
+            for rx, tx in ((10_000_000, 1_000), (5_000, 1_200), (6_000, 20)):
+                self.ifaces = {"wwan0": (rx, tx)}
+                daemon.tick()
+                self.now += 1
+        daemon.flush()
+        daemon.write_history(self.now)
+        live = self.live()
+        self.assertEqual((live["todayRx"], live["todayTx"]), (6_000, 220))
+        self.assertEqual(self.history()["limit"]["used"], 6_220)
 
     def test_legacy_unclassified_disconnected_interface_keeps_its_bytes(self):
         with closing(sqlite3.connect(nw.DB)) as legacy, legacy:

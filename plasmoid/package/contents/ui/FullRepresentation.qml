@@ -280,7 +280,11 @@ PlasmaExtras.Representation {
                 backend: full.backend
                 appId: full.appId
                 onBack: full.backToApps()
-                onShowConnections: (filter, applicationId) => full.showConnections(filter, applicationId)
+                onShowConnections: (filter, applicationId) => {
+                    const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
+                    full.showConnections(filter, applicationId);
+                    connectionsPage.focusSearch(reason);
+                }
             }
             ConnectionsPage {
                 id: connectionsPage

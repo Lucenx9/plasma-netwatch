@@ -28,6 +28,10 @@ ColumnLayout {
         applicationId = appId;
     }
 
+    function focusSearch(reason) {
+        search.forceActiveFocus(reason);
+    }
+
     function connectionRows() {
         const f = queryText.toLowerCase();
         const matches = c => {

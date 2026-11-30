@@ -74,5 +74,35 @@ Item {
             compare(monitor.statusRequests, 2);
             page.showDetails = false;
         }
+
+        function test_viewAllConnectionsMovesKeyboardFocusToSearch() {
+            Plasmoid.configuration.advancedView = false;
+            const previous = monitor._latest;
+            const previousLive = monitor.live;
+            monitor._latest = {
+                ts: monitor._now, interval: 1, attribution: "app",
+                apps: [{ id: "browser", name: "Browser", dl: 0, ul: 0 }],
+                connections: [{ id: "one", app: "browser", host: "example.org", since: monitor._now }]
+            };
+            monitor.live = monitor._latest;
+            try {
+                popup.openApp("browser");
+                const back = host.Window.window.activeFocusItem;
+                let link = back.nextItemInFocusChain();
+                while (link !== back && link.text !== "View all")
+                    link = link.nextItemInFocusChain();
+                compare(link.text, "View all");
+                link.forceActiveFocus(Qt.TabFocusReason);
+                keyClick(Qt.Key_Space);
+                compare(popup.view, "conns");
+                const search = findChild(popup, "connectionSearch");
+                compare(search.text, "Browser");
+                verify(search.activeFocus);
+            } finally {
+                popup.view = "overview";
+                monitor._latest = previous;
+                monitor.live = previousLive;
+            }
+        }
     }
 }
