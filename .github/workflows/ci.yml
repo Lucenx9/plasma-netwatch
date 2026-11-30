@@ -310,6 +310,18 @@ jobs:
               -w /src "$image" release/test-native-channel
           done
 
+  ci-gate:
+    name: NetWatch CI gate
+    if: ${{ always() }}
+    needs: [daemon, widget, collector, arch-package, native-package, apt-upgrade, signed-repositories]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Require each CI job to pass
+        env:
+          CI_JOBS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$CI_JOBS"
+
   release:
     name: Attach packages to a draft release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
