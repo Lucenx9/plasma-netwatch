@@ -34,4 +34,10 @@ For daemon lifecycle or history tests, point `XDG_RUNTIME_DIR` and `XDG_DATA_HOM
 | Collector protocol | Check the previous client with the current collector and the current client with the previous collector. The [APT upgrade test](release/test-apt-upgrade) exercises both combinations when systemd is running. |
 | Packages, upgrades, or signing | Use the matching job in [NetWatch CI](.github/workflows/ci.yml) for dependencies, test inputs, and commands. Run package installation and removal tests in a disposable container or VM. |
 
-In the pull request, list the checks you ran. If a relevant check needs a missing dependency or test environment, identify it.
+## Open a pull request
+
+- **Branch.** Name each new branch `type/short-description`. Use lowercase words separated by hyphens, as in `fix/popup-focus`.
+- **Title.** Use `type(scope): description`, as in `fix(widget): restore keyboard focus`. Start the description with an English verb.
+- **Type.** Use the same type in the branch name and the title. Choose `fix`, `feat`, `docs`, `test`, `refactor`, or `chore`.
+- **Scope.** Use `widget`, `daemon`, `collector`, or `release` when one component is the focus. Use `type: description` if no single component is the focus.
+- **Body.** Use the [pull request template](.github/pull_request_template.md) to describe the change and report the checks.
