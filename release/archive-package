@@ -1,0 +1,37 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Build the package that adds the project archive to APT.
+set -eu
+umask 022
+version=$1
+uri=$2
+key=$3
+output=$4
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+root=$(mktemp -d)
+trap 'rm -rf -- "$root"' EXIT
+chmod 755 "$root"
+install -Dm644 "$key" "$root/usr/share/keyrings/netwatch.asc"
+install -Dm644 "$here/52netwatch-upgrades" "$root/etc/apt/apt.conf.d/52netwatch-upgrades"
+mkdir -p "$root/etc/apt/sources.list.d" "$root/DEBIAN"
+cat > "$root/etc/apt/sources.list.d/netwatch.sources" <<EOF
+Types: deb
+URIs: $uri
+Suites: stable
+Components: main
+Architectures: amd64 arm64
+Signed-By: /usr/share/keyrings/netwatch.asc
+EOF
+cat > "$root/DEBIAN/control" <<EOF
+Package: netwatch-archive
+Version: $version
+Architecture: all
+Maintainer: Plasma NetWatch contributors <noreply@github.com>
+Description: Repository and signing key for NetWatch updates
+ Adds the NetWatch origin to the system unattended update policy.
+EOF
+cat > "$root/DEBIAN/conffiles" <<'EOF'
+/etc/apt/sources.list.d/netwatch.sources
+/etc/apt/apt.conf.d/52netwatch-upgrades
+EOF
+SOURCE_DATE_EPOCH=0 dpkg-deb --root-owner-group --build "$root" "$output"

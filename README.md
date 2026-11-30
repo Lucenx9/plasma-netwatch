@@ -4,7 +4,18 @@ NetWatch shows live download and upload rates in your KDE Plasma 6 panel. The wi
 
 ## Install the widget
 
-NetWatch requires Linux, KDE Plasma 6, and Python 3. From the repository root, run the install command as your desktop user.
+NetWatch requires Linux, KDE Plasma 6, and Python 3.
+
+Download the `.plasmoid` file from the [latest stable GitHub release](https://github.com/Lucenx9/plasma-netwatch/releases/latest).
+In Plasma, open **Add Widgets… → Get New Widgets… → Install Widget From Local File…**. Select the downloaded file.
+
+NetWatch checks GitHub once a day while the widget is running. It verifies and installs stable widget updates for your account.
+Plasma loads the new widget at your next sign-in. Open **NetWatch Settings → Updates** to change this preference or check now.
+The same download includes the optional collector for supported systems.
+
+Discover manages copies from the KDE Store. Administrators can also [install system packages](release/install.md#optional-system-packages).
+
+For a development installation, run this command from the repository root as your desktop user.
 
 ```sh
 kpackagetool6 -t Plasma/Applet -i plasmoid/package
@@ -12,7 +23,7 @@ kpackagetool6 -t Plasma/Applet -i plasmoid/package
 
 To show live rates on your panel, open **Add Widgets…**, search for **NetWatch**, and drag it onto the panel. If you prefer the system tray, enable **NetWatch** under **System Tray Settings → Entries**. The tray entry is off by default on a fresh installation.
 
-To update an existing installation, run this command from the repository root.
+To update a development installation, run this command from the repository root.
 
 ```sh
 kpackagetool6 -t Plasma/Applet -u plasmoid/package
@@ -26,10 +37,12 @@ The Python daemon measures interface totals and uses TCP socket counters to esti
 
 1. Open **Monitoring** in the NetWatch settings.
 2. Select **Per application** and apply the change.
-3. Under **Optional IP collector**, select **Install and enable…** and authorize the system prompts. On Arch Linux/CachyOS, Fedora KDE with DNF5, and Ubuntu/Kubuntu, NetWatch can compile the bundled sources and install the resulting native package. If a trusted repository already provides the collector, NetWatch uses that package. Other systems show the setup guide.
+3. Under **Optional IP collector**, select **Install and enable…**. Approve the system prompts. When a widget update includes a newer collector, select **Install collector update…** here.
 4. **Current source** shows **Linux IP collector** once NetWatch receives IP samples. NetWatch uses TCP socket counters while the collector is unavailable.
 
 **Disable for this account** stops collection for your desktop user. **Uninstall collector…** removes the system package for all users. Both keep traffic history. Removing a widget from the panel only removes that widget. [Collector setup and cleanup](collector/README.md#install-the-collector-for-one-user)
+
+[Maintainer instructions for a stable release](release/README.md)
 
 ## Repository layout
 

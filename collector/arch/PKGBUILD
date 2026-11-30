@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # In-tree recipe: run makepkg in the collector/arch directory of a release checkout.
 pkgname=netwatch-collector
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Optional per-user IP traffic accounting for Plasma NetWatch'
 arch=(x86_64 aarch64)
@@ -17,5 +17,5 @@ build() {
 
 package() {
     "$startdir/../native/stage" "$srcdir/target/release/$pkgname" "$pkgdir"
-    install -Dm644 "$startdir/netwatch-collector-remove.hook" -t "$pkgdir/usr/share/libalpm/hooks"
+    install -Dm644 "$startdir"/netwatch-collector-*.hook -t "$pkgdir/usr/share/libalpm/hooks"
 }

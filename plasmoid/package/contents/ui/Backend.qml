@@ -55,6 +55,7 @@ Item {
 
     // ---- helpers ----------------------------------------------------------
     readonly property string script: decodeURIComponent(Qt.resolvedUrl("../code/netwatchd.py").toString().replace(/^file:\/\//, ""))
+    readonly property string updater: decodeURIComponent(Qt.resolvedUrl("../code/widgetupdate.py").toString().replace(/^file:\/\//, ""))
     readonly property string runDir: '"${XDG_RUNTIME_DIR:-/tmp/netwatch-$(id -u)}/netwatch"'
 
     function shq(s) {
@@ -235,6 +236,14 @@ Item {
         running: true
         repeat: true
         onTriggered: backend.ensure()
+    }
+
+    Timer {
+        interval: 3600000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: backend.run("/usr/bin/python3 -I " + backend.shq(backend.updater) + " tick")
     }
 
     Timer {

@@ -1,0 +1,32 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Use a separate Plasma profile for the previous and current package.
+set -eu
+archive=$(realpath "$1")
+old_package=$(realpath "$2")
+profile=$(mktemp -d)
+trap 'rm -rf -- "$profile"' EXIT
+export XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
+export QT_QPA_PLATFORM=offscreen
+id=org.kde.plasma.netwatch
+kpackagetool6 -t Plasma/Applet -i "$old_package"
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME/netwatch"
+printf '[Preferences]\nplugin=%s\n' "$id" > "$XDG_CONFIG_HOME/plasma-org.kde.plasma.desktop-appletsrc"
+python3 - "$XDG_DATA_HOME/netwatch/history.sqlite" <<'PY'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
+    db.execute("INSERT INTO meta VALUES ('saved', 'yes')")
+PY
+kpackagetool6 -t Plasma/Applet -u "$archive"
+installed="$XDG_DATA_HOME/plasma/plasmoids/$id"
+python3 - "$archive" "$installed" "$XDG_DATA_HOME/netwatch/history.sqlite" <<'PY'
+from pathlib import Path
+import sqlite3, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as package:
+    for name in package.namelist():
+        assert (Path(sys.argv[2]) / name).read_bytes() == package.read(name), name
+with sqlite3.connect(sys.argv[3]) as db:
+    assert db.execute("SELECT v FROM meta WHERE k='saved'").fetchone() == ("yes",)
+PY
+grep -Fx "plugin=$id" "$XDG_CONFIG_HOME/plasma-org.kde.plasma.desktop-appletsrc"

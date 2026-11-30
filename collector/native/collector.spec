@@ -18,6 +18,7 @@ tar -xzf %{SOURCE0} -C %{buildroot}
 
 %post
 %systemd_post netwatch-collector@.socket
+if [ "$1" -gt 1 ]; then /usr/lib/netwatch-collector/restart-active; fi
 
 %preun
 if [ "$1" -eq 0 ]; then

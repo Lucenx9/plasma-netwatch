@@ -18,4 +18,9 @@ ConfigModel {
         icon: "view-history"
         source: "ConfigHistory.qml"
     }
+    ConfigCategory {
+        name: i18n("Updates")
+        icon: "system-software-update"
+        source: "ConfigUpdates.qml"
+    }
 }

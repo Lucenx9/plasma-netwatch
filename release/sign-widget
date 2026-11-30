@@ -1,0 +1,33 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Add the verified native collector packages to the direct-download widget.
+set -euo pipefail
+version=${1#v}
+key=$2
+assets=$(realpath "$3")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+name=org.kde.plasma.netwatch-$version.plasmoid
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+cd "$stage"
+bundle=contents/data/github
+mkdir -p "$bundle"
+gpg --batch --export-options export-minimal --export "$key" > "$bundle/release.gpg"
+test -s "$bundle/release.gpg"
+cp "$bundle/release.gpg" "$assets/netwatch-release.gpg"
+for pattern in "netwatch-collector_${version}-1_amd64.deb" "netwatch-collector_${version}-1_arm64.deb" \
+        "netwatch-collector-$version-1*.x86_64.rpm" "netwatch-collector-$version-1*.aarch64.rpm" \
+        "netwatch-collector-$version-1-x86_64.pkg.tar.zst"; do
+    # Expand only the RPM distribution suffix in the release asset directory.
+    # shellcheck disable=SC2206
+    files=("$assets"/$pattern)
+    [[ ${#files[@]} == 1 && -f ${files[0]} ]]
+    package="$bundle/${files[0]##*/}"
+    cp "${files[0]}" "$package"
+    (cd "$bundle" && sha256sum "${package##*/}") >> "$bundle/SHA256SUMS"
+done
+gpg --batch --local-user "$key" --detach-sign "$bundle/SHA256SUMS"
+cp "$assets/$name" widget.zip
+zip -q -r widget.zip "$bundle"
+mv widget.zip "$assets/$name"
+gpg --batch --yes --local-user "$key" --output "$assets/$name.sig" --detach-sign "$assets/$name"

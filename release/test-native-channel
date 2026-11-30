@@ -1,0 +1,61 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run in a disposable Fedora or Arch container with the signed test channel.
+set -euo pipefail
+widget=/usr/share/plasma/plasmoids/org.kde.plasma.netwatch
+fingerprint=$(gpg --show-keys --with-colons /channel/netwatch.asc | awk -F: '$1=="fpr"{print $10;exit}')
+if command -v dnf5 >/dev/null; then
+    bundle=(dnf /channel/rpm/netwatch-collector*.x86_64.rpm)
+    install -Dm644 /channel/netwatch.asc /etc/pki/rpm-gpg/netwatch.asc
+    install -m644 /channel/netwatch.repo /etc/yum.repos.d/netwatch.repo
+    rpmkeys --import /etc/pki/rpm-gpg/netwatch.asc
+    dnf5 -y install /old/plasma-netwatch*.rpm
+    if rpm -q netwatch-collector; then exit 1; fi
+    dnf5 -y install /old/netwatch-collector*.rpm
+    [[ $(rpm -q --qf '%{VERSION}\n' plasma-netwatch netwatch-collector) == $'0.1.0\n0.1.0' ]]
+else
+    bundle=(pacman /channel/pacman/x86_64/netwatch-collector*.pkg.tar.zst)
+    pacman -Syu --noconfirm --needed systemd polkit python
+    pacman-key --init
+    pacman-key --add /channel/netwatch.asc
+    pacman-key --lsign-key "$fingerprint"
+    cat >> /etc/pacman.conf <<'EOF'
+[netwatch]
+SigLevel = Required TrustedOnly
+Server = file:///channel/pacman/$arch
+EOF
+    # Install the unsigned local baseline before the full system upgrade.
+    pacman -U --noconfirm /old/plasma-netwatch*.pkg.tar.zst
+    if pacman -Q netwatch-collector; then exit 1; fi
+    pacman -U --noconfirm /old/netwatch-collector*.pkg.tar.zst
+    [[ $(pacman -Q plasma-netwatch netwatch-collector) == $'plasma-netwatch 0.1.0-1\nnetwatch-collector 0.1.0-1' ]]
+fi
+check_bundle_version() {
+    PYTHONPATH=plasmoid/package/contents/code python3 - "$1" "${bundle[@]}" <<'PYTHON'
+from pathlib import Path
+import collectorctl, sys
+assert collectorctl.newer_bundle(sys.argv[2], Path(sys.argv[3])) == (sys.argv[1] == "older")
+PYTHON
+}
+check_bundle_version older
+systemctl --root=/ enable netwatch-collector@1000.socket
+if command -v dnf5 >/dev/null; then
+    dnf5 -y --refresh upgrade plasma-netwatch netwatch-collector
+    installed=$(rpm -q --qf '%{VERSION}\n' plasma-netwatch netwatch-collector)
+else
+    pacman -Syu --noconfirm
+    installed=$(pacman -Q plasma-netwatch netwatch-collector | awk '{sub(/-[^-]+$/,"",$2); print $2}')
+fi
+check_bundle_version current
+version=$(python3 -c 'import json; print(json.load(open("plasmoid/package/metadata.json"))["KPlugin"]["Version"])')
+[[ $installed == "$version"$'\n'"$version" ]]
+systemctl --root=/ is-enabled netwatch-collector@1000.socket
+if systemctl --root=/ is-enabled netwatch-collector@1001.socket; then exit 1; fi
+cmp "$widget/metadata.json" plasmoid/package/metadata.json
+test -f "$widget/contents/code/netwatchd.py"
+if command -v dnf5 >/dev/null; then
+    dnf5 -y remove netwatch-collector
+else
+    pacman -R --noconfirm netwatch-collector
+fi
+release/test-system-widget
