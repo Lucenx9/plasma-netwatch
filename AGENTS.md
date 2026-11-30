@@ -8,6 +8,12 @@ Run commands from the repository root.
 - **Traffic accounting.** Interface counters supply billing totals. The optional Rust/eBPF collector counts IP bytes for recognized application scopes. Preserve the TCP fallback when the collector is unavailable. For filters, accounting windows, and per-user access, see the [collector guide](collector/README.md#what-the-counts-mean).
 - **Packages and updates.** One release tag covers the widget, daemon, and collector. When changing widget updates, check GitHub downloads, KDE Store installs, and system packages. For version changes, signing, or compatibility tests between releases, follow the [release guide](release/README.md).
 
+## Review widget interactions
+
+- Use Plasma controls, theme icons, and Kirigami fonts, colors, and spacing. Check changed views with a larger system font.
+- For compact layout changes, check horizontal panels, vertical panels, and the system tray. Keep adjacent labels steady when a rate changes digits or units.
+- For popup navigation changes, check that keyboard focus stays visible. Check that Escape returns from application details to the application list.
+
 ## Refresh collector sources in the widget
 
 The widget uses a source archive for local collector builds. When a change affects an input in [the bundle script](collector/bundle-sources.py), use this sequence.
