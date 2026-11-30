@@ -4,6 +4,7 @@
 set -euo pipefail
 version=${1#v}
 key=$2
+archive_key=${4:-$key}
 assets=$(realpath "$3")
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 name=org.kde.plasma.netwatch-$version.plasmoid
@@ -30,4 +31,4 @@ gpg --batch --local-user "$key" --detach-sign "$bundle/SHA256SUMS"
 cp "$assets/$name" widget.zip
 zip -q -r widget.zip "$bundle"
 mv widget.zip "$assets/$name"
-gpg --batch --yes --local-user "$key" --output "$assets/$name.sig" --detach-sign "$assets/$name"
+gpg --batch --yes --local-user "$archive_key" --output "$assets/$name.sig" --detach-sign "$assets/$name"

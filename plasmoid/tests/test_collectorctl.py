@@ -208,6 +208,20 @@ class CollectorSettingsTest(unittest.TestCase):
             self.assertEqual(ctl.action("build"), {"result": "unavailable"})
             auth.assert_not_called()
 
+    def test_cancel_before_worker_start_skips_build_and_authorization(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(ctl, "build_cache", return_value=Path(directory)), \
+             patch.object(ctl, "desktop_admin", return_value=True), \
+             patch.object(ctl.os, "geteuid", return_value=1000), \
+             patch.object(ctl, "status", return_value={"localBuild": True, "manager": "apt", "manageable": True}), \
+             patch.object(ctl, "missing_tools", return_value=[]), \
+             patch.object(ctl, "build_package") as build, \
+             patch.object(ctl, "authorize", return_value={"result": "ok"}) as auth:
+            ctl.cancel_build("ab12")
+            self.assertEqual(ctl.install_from_source("ab12"), {"result": "cancelled"})
+            build.assert_not_called()
+            auth.assert_not_called()
+
     def test_cancel_is_scoped_to_the_requested_build(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(ctl, "build_cache", return_value=Path(directory)):
             first = Path(directory, "build-ab12-session")

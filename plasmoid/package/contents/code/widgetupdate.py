@@ -2,6 +2,7 @@
 """Update only a per-user NetWatch installation from the signed GitHub release."""
 import ctypes
 import fcntl
+import http.client
 import json
 import os
 from pathlib import Path
@@ -134,7 +135,7 @@ def check_release(automatic):
             if version(tag[1:]) <= version(metadata(ROOT)):
                 return {"result": "current"}
             return {"result": apply(directory, tag, automatic)}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
         return {"result": "error", "detail": str(error)}
 
 
