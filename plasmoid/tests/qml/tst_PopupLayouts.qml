@@ -89,6 +89,36 @@ Item {
             }
         }
 
+        function test_lastHourlyTooltipStopsAtEndOfDay() {
+            const previous = monitor.history;
+            const previousRange = historyPage.range;
+            const advancedWasVisible = advanced.visible;
+            const end = new Date(2024, 9, 7).getTime() / 1000;
+            // A 30-minute clock change can leave a short final bucket.
+            const start = end - 5400;
+            monitor.history = { data: { all: { day: {
+                start, end, bars: [
+                    { t: start, rx: 100, tx: 0 },
+                    { t: start + 3600, rx: 25, tx: 0 }
+                ]
+            } } } };
+            historyPage.range = "day";
+            advanced.visible = true;
+            try {
+                const lastStart = Qt.formatTime(new Date((start + 3600) * 1000), "HH:mm");
+                const midnight = Qt.formatTime(new Date(end * 1000), "HH:mm");
+                const expected = lastStart + " – " + midnight;
+                compare(historyPage.bars[1].tip, expected);
+                const strip = findChild(advanced, "hourlyBars");
+                const tooltip = Array.from(strip.children[1].data).find(item => typeof item.text === "string");
+                compare(tooltip.text.split("\n")[0], expected);
+            } finally {
+                advanced.visible = advancedWasVisible;
+                historyPage.range = previousRange;
+                monitor.history = previous;
+            }
+        }
+
         function test_disabledMonitoringClearsCachedApplicationDetails() {
             const previous = monitor.apps;
             const detail = createTemporaryObject(appDetail, historyPage.parent);
@@ -136,7 +166,7 @@ Item {
             const bars = Array.from({ length: 24 }, (_, i) => ({
                 t: 1730000000 + i * 3600, rx: i < 12 ? 100 : 0, tx: 0, future: i >= 12
             }));
-            monitor.history = { interfaces: [], data: { all: { day: { bars } } } };
+            monitor.history = { interfaces: [], data: { all: { day: { end: bars[0].t + 86400, bars } } } };
             advanced.LayoutMirroring.enabled = true;
             advanced.LayoutMirroring.childrenInherit = true;
             advanced.visible = true;

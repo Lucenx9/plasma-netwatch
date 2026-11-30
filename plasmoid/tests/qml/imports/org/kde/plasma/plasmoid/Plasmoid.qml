@@ -4,7 +4,12 @@ import QtQuick
 
 // Plasma supplies this configuration when it hosts the applet.
 QtObject {
+    function internalAction(name) { return ({ text: "Configure", trigger: () => {} }); }
+
     readonly property QtObject configuration: QtObject {
+        property bool advancedView: false
+        property string appSort: "download"
+        property string attribution: "app"
         property string units: "bytes"
         property real updateInterval: 1
         property color downloadColor: "blue"

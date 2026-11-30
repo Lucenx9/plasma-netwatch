@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Unprivileged frontend for the optional, system-packaged collector."""
 import grp
+from itertools import islice
 import json
 import os
 import platform
@@ -85,18 +86,22 @@ def apt_checks_signatures(source_entry, apt_pkg):
     name, _, number = source_entry.rpartition(":")
     if not number.isdecimal() or int(number) < 1:
         return False
+    position = int(number) - 1
     path = Path(name)
-    with path.open() as stream:
-        if path.suffix == ".sources":
-            with apt_pkg.TagFile(stream) as entries:
-                for index, entry in enumerate(entries, 1):
-                    if index == int(number):
-                        return "Trusted" not in entry
-        elif path.suffix == ".list":
-            for index, line in enumerate(stream, 1):
-                if index == int(number):
-                    entry = re.match(r"^\s*deb\s+(?:\[([^]]*)\]\s+)?\S", line)
-                    return bool(entry) and not re.search(r"\btrusted\s*=", entry[1] or "", re.I)
+    if path.suffix == ".sources":
+        # APT ignores full-line comments in sources. Python's TagFile
+        # uses the control-file parser without that option.
+        with path.open() as stream, tempfile.TemporaryFile(mode="w+", encoding="utf-8") as uncommented:
+            uncommented.writelines(line for line in stream if not line.startswith("#"))
+            uncommented.seek(0)
+            with apt_pkg.TagFile(uncommented) as entries:
+                entry = next(islice(entries, position, None), None)
+                return entry is not None and "Trusted" not in entry
+    if path.suffix == ".list":
+        with path.open() as stream:
+            line = next(islice(stream, position, None), "")
+            entry = re.match(r"^\s*deb\s+(?:\[([^]]*)\]\s+)?\S", line)
+            return bool(entry) and not re.search(r"\btrusted\s*=", entry[1] or "", re.I)
     return False
 
 
@@ -343,9 +348,9 @@ def install_from_source(job=None, client_pid=None):
             package = build_package(manager, work, client_pid)
             state = status()
             check_cancelled(work, client_pid)
-            if state["legacy"]:
+            if state["manager"] != manager:
                 return {"result": "unavailable"}
-            if not state["installed"]:
+            if state["localBuild"]:
                 reply = authorize(*local_install_command(manager, package))
                 if reply["result"] != "ok":
                     return reply

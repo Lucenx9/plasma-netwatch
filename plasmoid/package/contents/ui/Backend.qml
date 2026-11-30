@@ -89,12 +89,13 @@ Item {
         return configFlag ? cmd + " " + configFlag + " " + shq(configJson) : cmd;
     }
 
+    function daemonStartError(out, err, code) {
+        return err || out || i18n("netwatchd could not be started (exit code %1)", code);
+    }
+
     function ensure(configFlag) {
         run(_daemonCmd("ensure", configFlag), function (out, err, code) {
-            if (code !== 0)
-                lastError = err || out || i18n("netwatchd could not be started (exit code %1)", code);
-            else
-                lastError = "";
+            lastError = code === 0 ? "" : daemonStartError(out, err, code);
         });
     }
 
@@ -102,7 +103,11 @@ Item {
         starting = true;
         startGrace.restart();
         run(_daemonCmd("restart"), function (out, err, code) {
-            lastError = code !== 0 ? (err || out) : "";
+            lastError = code === 0 ? "" : daemonStartError(out, err, code);
+            if (code !== 0) {
+                startGrace.stop();
+                starting = false;
+            }
             poll();
             fetchHistory();
         });
@@ -137,6 +142,8 @@ Item {
             } catch (e) {
                 return; // torn read; next poll will do
             }
+            if (d.historyTs > 0 && d.historyTs !== history?.ts)
+                fetchHistory();
             if (_latest && d.ts === _latest.ts)
                 return;
             _latest = d;
@@ -148,9 +155,11 @@ Item {
     }
 
     function fetchHistory() {
-        run("cat " + runDir + "/history.json", function (out) {
-            if (!out)
+        run("cat " + runDir + "/history.json", function (out, err, code) {
+            if (code !== 0) {
+                history = null;
                 return;
+            }
             try {
                 history = JSON.parse(out);
             } catch (e) {}
@@ -238,10 +247,7 @@ Item {
         // configuration changes arrive one key at a time; batch them
         id: configPush
         interval: 300
-        onTriggered: {
-            backend.ensure("--config");
-            historyRefresh.restart();
-        }
+        onTriggered: backend.ensure("--config")
     }
 
     readonly property string configJson: JSON.stringify(daemonConfig())

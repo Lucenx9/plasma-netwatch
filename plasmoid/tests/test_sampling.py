@@ -238,6 +238,29 @@ class SamplingTest(unittest.TestCase):
         daemon.flush()
         self.assertEqual(daemon.hist.hosts_today(daemon.day)[app_id]["8.8.8.8"], 220)
 
+    def test_returning_socket_does_not_subtract_credit_of_visible_socket(self):
+        daemon = self.daemon(storeDomains=True)
+        peer = "8.8.8.8"
+        cg = self.scope_fixture([[], [(peer, 100, 0)], None])
+        app_id = "app:org.example.Player"
+        self.enterContext(patch.object(nw, "identify", return_value=(app_id, {
+            "name": "Player", "icon": "player", "unknown": False, "flatpak": True})))
+
+        def sample(first, second):
+            self.sockets = [self.sock(rx, peer, inode)._replace(cgroup=cg)
+                            for inode, rx in ((42, first), (43, second)) if rx is not None]
+            daemon.tick()
+            self.now += 1
+            live = self.live()
+            return live["appCollector"], live["apps"][0]["todayRx"]
+
+        self.assertEqual(sample(100, 100), ("socket", 0))
+        self.assertEqual(sample(150, None), ("cgroup", 100))
+        self.assertEqual(sample(200, 200), ("socket", 200))
+        daemon.flush()
+        self.assertEqual(daemon.hist.app_today(daemon.day)[app_id], (200, 0))
+        self.assertEqual(daemon.hist.hosts_today(daemon.day)[app_id][peer], 200)
+
     def test_overflow_discards_ip_bytes_through_the_fallback_tcp_snapshot(self):
         daemon = self.daemon()
         cg = 123
@@ -529,6 +552,44 @@ class SamplingTest(unittest.TestCase):
         self.assertIsNone(daemon.hist.first())
         self.assertFalse(Path(nw.HISTORY).exists())
         self.assertFalse(Path(nw.LIVE).exists())
+
+    def test_live_snapshot_identifies_history_published_after_config_reload(self):
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"eth0": (0, 0)}
+        daemon.tick()
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["historyTs"], self.history()["ts"])
+        self.assertFalse(self.history()["limit"]["enabled"])
+
+        self.now += 1
+        self.reload(daemon, limitEnabled=True)
+
+        self.assertEqual(self.live()["historyTs"], self.now)
+        self.assertEqual(self.history()["ts"], self.now)
+        self.assertTrue(self.history()["limit"]["enabled"])
+
+    def test_history_write_failure_keeps_last_snapshot_and_waits_before_retry(self):
+        daemon = self.daemon(attribution="totals")
+        daemon.tick()
+        published_at = self.history()["ts"]
+        self.now += 61
+        with patch.object(nw, "HISTORY", str(self.root / "missing" / "history.json")):
+            with self.assertRaises(FileNotFoundError):
+                daemon.tick()
+            self.now += 1
+            daemon.tick()
+
+        self.assertEqual(self.live()["ts"], self.now)
+        self.assertEqual(self.live()["historyTs"], published_at)
+        self.assertEqual(self.history()["ts"], published_at)
+
+        self.now += 60
+        daemon.tick()
+        self.assertEqual(self.history()["ts"], self.now)
+        self.now += 1
+        daemon.tick()
+        self.assertEqual(self.live()["historyTs"], self.history()["ts"])
 
     def test_boundary_samples_share_minute_and_day_of_measurement(self):
         self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))

@@ -93,6 +93,13 @@ function ago(sec) {
     return duration(sec) + " ago";
 }
 
+function hourlyRange(day, index) {
+    const start = day.bars[index].t;
+    const end = day.bars[index + 1]?.t ?? day.end;
+    return Qt.formatTime(new Date(start * 1000), "HH:mm") + " – "
+        + Qt.formatTime(new Date(end * 1000), "HH:mm");
+}
+
 // "nice" axis maximum for a value
 function niceMax(v) {
     if (!(v > 0))

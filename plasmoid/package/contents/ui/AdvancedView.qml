@@ -661,6 +661,7 @@ RowLayout {
                                 Item {
                                     id: barSlot
                                     required property var modelData
+                                    required property int index
                                     readonly property real rxVal: modelData.rx || 0
                                     readonly property real txVal: modelData.tx || 0
                                     readonly property real rawRxH: rxVal > 0 ? Math.max(1, Math.round(height * rxVal / strip.mx)) : 0
@@ -694,8 +695,7 @@ RowLayout {
                                     }
                                     PlasmaComponents3.ToolTip {
                                         visible: barHover.containsMouse
-                                        text: Qt.formatTime(new Date(barSlot.modelData.t * 1000), "HH:mm") + " – "
-                                            + Qt.formatTime(new Date((barSlot.modelData.t + 3600) * 1000), "HH:mm")
+                                        text: Fmt.hourlyRange(dayRow.day, barSlot.index)
                                             + (barSlot.modelData.future
                                                 ? "\n" + i18n("Later today")
                                                 : "\n↓ " + Fmt.bytes(barSlot.rxVal, adv.units)

@@ -31,6 +31,21 @@ Item {
         name: "HistorySettings"
         when: windowShown
 
+        function test_clearHistoryFailureShowsFeedback() {
+            const history = createTemporaryObject(historyPage, host, {db: {size: 1024, since: 1730000000}});
+            findChild(history, "historyCommands").newData(history.clearCommand, {"exit code": 1, "stderr": "Permission denied"});
+            const feedback = findChild(history, "clearHistoryFeedback");
+            verify(feedback !== null && feedback.visible);
+            verify(feedback.text.includes("Permission denied"));
+            compare(history.db.size, 1024);
+        }
+
+        function test_missingHistorySnapshotClearsDatabaseInformation() {
+            const history = createTemporaryObject(historyPage, host, {db: {size: 1024, since: 1730000000}});
+            findChild(history, "historyCommands").newData(history.historyCommand, {"exit code": 1});
+            compare(history.db, null);
+        }
+
         function test_warningThresholdUsesEditorLocale() {
             const history = createTemporaryObject(historyPage, host, {cfg_notifyLimit: true, cfg_warnPercent: 90});
             const threshold = findChild(history, "warningThreshold");
