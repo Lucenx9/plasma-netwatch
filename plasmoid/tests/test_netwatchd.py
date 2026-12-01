@@ -87,6 +87,11 @@ class IdentifyTest(unittest.TestCase):
             ("python3 /opt/sync.py -m nightly", "python3 (sync.py)"),
             ("python3 /opt/sync.py -c nightly", "python3 (sync.py)"),
             ("python3 -m http.server", "python3 (http.server)"),
+            ("python3 -X dev -m http.server", "python3 (http.server)"),
+            ("python3 -X dev -c print(1)", "python3"),
+            ("python3 -W ignore /opt/sync.py -m nightly", "python3 (sync.py)"),
+            ("python3 --check-hash-based-pycs always -Imhttp.server", "python3 (http.server)"),
+            ("python3 -- -m", "python3 (-m)"),
         ):
             with self.subTest(command=command):
                 _key, meta = nw.identify(self.info(cmd=command), self.desk, "exe")

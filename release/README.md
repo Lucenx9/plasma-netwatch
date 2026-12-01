@@ -17,6 +17,8 @@ For a key change, sign a transition release with the old signing key. Include th
 Build the transition archive with `release/sign-widget vMAJOR.MINOR.PATCH NEW_FINGERPRINT ASSET_DIRECTORY OLD_FINGERPRINT`.
 The fourth argument selects the archive signer. The second selects the embedded verification key and the collector manifest signer.
 Omit the fourth argument for ordinary releases.
+In the transition release notes, publish both signing fingerprints and link to the preceding stable release for manual verification.
+Follow the [installation guide](install.md) to verify the transition archive with the previous key.
 Users who miss the transition must install the new trusted archive manually.
 
 ## Publish an update

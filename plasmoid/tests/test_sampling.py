@@ -543,6 +543,23 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(self.live()["todayRx"], 6000)
         self.assertEqual(self.history()["limit"]["used"], 6000)
 
+    def test_interface_rename_preserves_baseline_and_replacement_counts_from_zero(self):
+        daemon = self.daemon(attribution="totals", limitEnabled=True)
+        with patch.object(nw, "iface_kind", return_value="ethernet"), \
+             patch.object(nw.socket, "if_nameindex", side_effect=[[(5, "eth0")], [(5, "lan0")], [(6, "lan0")]]):
+            self.ifaces = {"eth0": (1000, 100)}
+            daemon.tick()
+            self.now += 1
+            self.ifaces = {"lan0": (1030, 110)}
+            daemon.tick()
+            self.assertEqual((self.live()["todayRx"], self.live()["todayTx"]), (30, 10))
+            self.now += 1
+            self.ifaces = {"lan0": (1200, 150)}
+            daemon.tick()
+        daemon.flush()
+        daemon.write_history(self.now)
+        self.assertEqual(self.history()["limit"]["used"], 1390)
+
     def test_history_publication_failure_during_reload_keeps_daemon_running(self):
         daemon = self.daemon(attribution="totals")
         daemon.tick()
@@ -563,6 +580,28 @@ class SamplingTest(unittest.TestCase):
         self.now += 1
         daemon.tick()
         self.assertEqual(self.live()["ts"], self.now)
+
+    def test_compaction_failure_after_clear_does_not_keep_stale_totals(self):
+        daemon = self.daemon(attribution="totals", limitEnabled=True)
+        with patch.object(nw, "iface_kind", return_value="ethernet"):
+            for counter in (0, 1000):
+                self.ifaces = {"eth0": (counter, 0)}
+                daemon.tick()
+                self.now += 1
+            daemon.flush()
+            self.assertEqual(daemon.hist.first(), self.now // 60 * 60)
+            # VACUUM attaches a temporary database. The preceding deletes can still commit.
+            daemon.hist.db.set_authorizer(
+                lambda action, *_: sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_ATTACH else sqlite3.SQLITE_OK
+            )
+            Path(nw.HEARTBEAT).touch()
+            Path(nw.RUN, "clear-history").touch()
+            with patch.object(daemon.stop, "wait", side_effect=lambda _: daemon.stop.set()):
+                daemon.run()
+            self.assertIsNone(daemon.hist.first())
+            daemon.tick()
+        self.assertEqual(self.history()["limit"]["used"], 0)
+        self.assertEqual(self.live()["todayRx"], 0)
 
     def test_interface_counter_reset_keeps_bytes_from_the_new_counter(self):
         daemon = self.daemon(attribution="totals", limitEnabled=True)
