@@ -4,7 +4,8 @@ import QtQuick
 
 // Plasma supplies this configuration when it hosts the applet.
 QtObject {
-    function internalAction(name) { return ({ text: "Configure", trigger: () => {} }); }
+    property int configureRequests: 0
+    function internalAction(name) { return ({ text: "Configure", trigger: () => ++configureRequests }); }
 
     readonly property QtObject configuration: QtObject {
         property bool advancedView: false

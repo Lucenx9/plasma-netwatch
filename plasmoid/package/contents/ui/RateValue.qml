@@ -35,7 +35,8 @@ Item {
 
         PlasmaComponents3.Label {
             id: number
-            Layout.maximumWidth: Math.ceil(sample.advanceWidth)
+            Layout.preferredWidth: Math.ceil(sample.advanceWidth)
+            horizontalAlignment: rate.direction ? Text.AlignLeft : Text.AlignRight
             text: rate.value
             textFormat: Text.PlainText
             font.family: Kirigami.Theme.smallFont.family

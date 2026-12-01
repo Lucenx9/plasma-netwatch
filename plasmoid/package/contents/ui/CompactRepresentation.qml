@@ -51,7 +51,7 @@ MouseArea {
     readonly property string ulText: backend.available ? Fmt.rate(backend.ul, backend.units) : "—"
     readonly property string dlShort: backend.available ? Fmt.short(backend.dl, backend.units) : "—"
     readonly property string ulShort: backend.available ? Fmt.short(backend.ul, backend.units) : "—"
-    readonly property color fg: dim ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
+    readonly property color fg: backend.available ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
 
     // Status glyph shown in front of the rates: paused / unavailable.
     readonly property string statusIcon: backend.unavailable ? "network-disconnect" : backend.paused ? "media-playback-pause" : ""
@@ -100,13 +100,13 @@ MouseArea {
         id: shortTwoMetrics
         font.pixelSize: compact.twoLineSize
         font.features: { "tnum": 1 }
-        text: "8888M"
+        text: Fmt.shortWidthSample(compact.backend.units)
     }
     TextMetrics {
         id: shortLineMetrics
         font.pixelSize: compact.lineSize
         font.features: { "tnum": 1 }
-        text: "8888M"
+        text: Fmt.shortWidthSample(compact.backend.units)
     }
 
     TextMetrics {
@@ -114,7 +114,7 @@ MouseArea {
         font.family: Kirigami.Theme.smallFont.family
         font.pixelSize: Kirigami.Theme.smallFont.pixelSize
         font.features: { "tnum": 1 }
-        text: "8888M"
+        text: Fmt.shortWidthSample(compact.backend.units)
     }
     readonly property int verticalRateSize: Math.max(1, Math.floor(verticalMetrics.font.pixelSize
         * Math.min(1, width / Math.max(1, verticalMetrics.advanceWidth))))
@@ -125,15 +125,14 @@ MouseArea {
     Item {
         anchors.fill: parent
 
-        // Hover background, as the system tray draws it.
+        // Plasma draws its own expanded indicator.
         Rectangle {
             anchors.fill: parent
             anchors.margins: 1
             radius: Kirigami.Units.cornerRadius
             color: Kirigami.Theme.highlightColor
-            opacity: compact.containsMouse ? 0.14 : (compact.plasmoidItem.expanded ? 0.2 : 0)
+            opacity: compact.pressed ? 0.18 : (compact.containsMouse && !compact.plasmoidItem.expanded ? 0.1 : 0)
             visible: compact.inPanel && !compact.squareCell
-            Behavior on opacity { NumberAnimation { duration: Kirigami.Units.shortDuration } }
         }
 
         // ---- A · two-line rates --------------------------------------------
@@ -199,7 +198,6 @@ MouseArea {
                     text: compact.dlShort
                     visible: compact.showDl
                     pixelSize: compact.twoLineSize
-                    dim: compact.dim
                     spacing: 1
                     valueWidth: Math.ceil(shortTwoMetrics.advanceWidth)
                 }
@@ -209,7 +207,6 @@ MouseArea {
                     text: compact.ulShort
                     visible: compact.showUl
                     pixelSize: compact.twoLineSize
-                    dim: compact.dim
                     spacing: 1
                     valueWidth: Math.ceil(shortTwoMetrics.advanceWidth)
                 }
@@ -230,7 +227,6 @@ MouseArea {
                 text: compact.dlShort
                 visible: compact.showDl
                 pixelSize: compact.lineSize
-                dim: compact.dim
                 valueWidth: Math.ceil(shortLineMetrics.advanceWidth)
             }
             RateLabel {
@@ -240,7 +236,6 @@ MouseArea {
                 text: compact.ulShort
                 visible: compact.showUl
                 pixelSize: compact.lineSize
-                dim: compact.dim
                 valueWidth: Math.ceil(shortLineMetrics.advanceWidth)
             }
         }
@@ -256,20 +251,21 @@ MouseArea {
                 anchors.fill: parent
                 visible: compact.statusIcon !== ""
                 source: compact.statusIcon
-                opacity: 0.7
             }
             Canvas {
                 id: arrows
                 anchors.fill: parent
                 visible: compact.statusIcon === ""
-                property color c1: compact.backend.dlColor
-                property color c2: compact.backend.ulColor
-                property real a1: compact.backend.dl > 1000 ? 1 : 0.45
-                property real a2: compact.backend.ul > 1000 ? 1 : 0.45
-                onC1Changed: requestPaint()
-                onC2Changed: requestPaint()
-                onA1Changed: requestPaint()
-                onA2Changed: requestPaint()
+                readonly property color foreground: Kirigami.Theme.textColor
+                readonly property color downloadInk: Kirigami.ColorUtils.linearInterpolation(compact.backend.dlColor, foreground, 0.4)
+                readonly property color uploadInk: Kirigami.ColorUtils.linearInterpolation(compact.backend.ulColor, foreground, 0.4)
+                readonly property bool downloading: compact.backend.dl > 1000
+                readonly property bool uploading: compact.backend.ul > 1000
+                onForegroundChanged: requestPaint()
+                onDownloadInkChanged: requestPaint()
+                onUploadInkChanged: requestPaint()
+                onDownloadingChanged: requestPaint()
+                onUploadingChanged: requestPaint()
                 onWidthChanged: requestPaint()
                 onVisibleChanged: if (visible) requestPaint()
                 Connections {
@@ -283,19 +279,19 @@ MouseArea {
                     ctx.clearRect(0, 0, width, height);
                     const s = width / 22;
                     ctx.scale(s, s);
-                    ctx.lineWidth = 2;
                     ctx.lineCap = "round";
                     ctx.lineJoin = "round";
                     if (compact.showDl)
-                        drawArrow(ctx, compact.showUl ? 7 : 11, 4, 16, c1, a1);
+                        drawArrow(ctx, compact.showUl ? 7 : 11, 4, 16, downloadInk, downloading);
                     if (compact.showUl)
-                        drawArrow(ctx, compact.showDl ? 15 : 11, 18, 6, c2, a2);
+                        drawArrow(ctx, compact.showDl ? 15 : 11, 18, 6, uploadInk, uploading);
                 }
 
-                function drawArrow(ctx, x, start, end, color, alpha) {
+                function drawArrow(ctx, x, start, end, color, active) {
                     const wing = end - Math.sign(end - start) * 3.5;
-                    ctx.globalAlpha = alpha;
-                    ctx.strokeStyle = color;
+                    ctx.lineWidth = active ? 2 : 1.6;
+                    ctx.globalAlpha = active ? 1 : 0.75;
+                    ctx.strokeStyle = active ? color : foreground;
                     ctx.beginPath();
                     ctx.moveTo(x, start); ctx.lineTo(x, end);
                     ctx.moveTo(x - 3.5, wing); ctx.lineTo(x, end); ctx.lineTo(x + 3.5, wing);
@@ -403,7 +399,6 @@ MouseArea {
             text: stack.download
             visible: compact.showDl
             pixelSize: stack.pixelSize
-            dim: compact.dim
             valueWidth: stack.valueWidth
             spacing: stack.arrowSpacing
         }
@@ -414,7 +409,6 @@ MouseArea {
             text: stack.upload
             visible: compact.showUl
             pixelSize: stack.pixelSize
-            dim: compact.dim
             valueWidth: stack.valueWidth
             spacing: stack.arrowSpacing
         }
@@ -427,7 +421,6 @@ MouseArea {
         property color arrowColor
         property alias text: value.text
         property real pixelSize
-        property bool dim: false
         property real valueWidth: 0
         spacing: Math.round(pixelSize * 0.4)
         Item {
@@ -439,7 +432,7 @@ MouseArea {
                 anchors.centerIn: parent
                 visible: rateLabel.statusIcon === ""
                 text: rateLabel.arrow
-                color: rateLabel.dim ? Kirigami.Theme.disabledTextColor : rateLabel.arrowColor
+                color: compact.dim ? Kirigami.Theme.disabledTextColor : rateLabel.arrowColor
                 font.bold: true
                 font.pixelSize: rateLabel.pixelSize
             }
@@ -455,8 +448,8 @@ MouseArea {
             id: value
             Layout.preferredWidth: rateLabel.valueWidth
             Layout.minimumWidth: rateLabel.valueWidth
-            horizontalAlignment: Text.AlignRight
-            color: parent.dim ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
+            horizontalAlignment: compact.mode === "line" ? Text.AlignLeft : Text.AlignRight
+            color: compact.fg
             font.pixelSize: parent.pixelSize
             font.features: { "tnum": 1 }
         }

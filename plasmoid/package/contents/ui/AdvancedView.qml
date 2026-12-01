@@ -556,19 +556,12 @@ RowLayout {
             }
         }
 
-        PlasmaExtras.PlaceholderMessage {
+        AttributionDisabled {
             visible: !adv.backend.perApp
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: Kirigami.Units.gridUnit
-            iconName: "network-workgroup"
-            text: i18n("Per-application monitoring is off")
-            explanation: i18n("NetWatch only counts interface totals. Turn on per-application attribution in the Monitoring settings.")
-            helpfulAction: Kirigami.Action {
-                icon.name: "configure"
-                text: i18n("Configure…")
-                onTriggered: adv.configure()
-            }
+            onConfigure: adv.configure()
         }
 
         // last 24 hours strip

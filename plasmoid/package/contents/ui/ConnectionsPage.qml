@@ -19,6 +19,7 @@ ColumnLayout {
     property string applicationId: ""
     property string expandedId: ""
     signal openApp(string id)
+    signal configure()
 
     readonly property bool showClosed: Plasmoid.configuration.showClosed && Plasmoid.configuration.keepClosed
     readonly property string units: backend.units
@@ -33,6 +34,8 @@ ColumnLayout {
     }
 
     function connectionRows() {
+        if (!backend.perApp)
+            return [];
         const f = queryText.toLowerCase();
         const matches = c => {
             if (applicationId)
@@ -66,6 +69,7 @@ ColumnLayout {
     spacing: Kirigami.Units.smallSpacing
 
     RowLayout {
+        visible: page.backend.perApp
         Layout.fillWidth: true
         Layout.margins: Kirigami.Units.smallSpacing * 3
         Layout.bottomMargin: 0
@@ -86,6 +90,7 @@ ColumnLayout {
     }
 
     PlasmaComponents3.ScrollView {
+        visible: page.backend.perApp
         Layout.fillWidth: true
         Layout.fillHeight: true
         PlasmaComponents3.ScrollBar.horizontal.policy: PlasmaComponents3.ScrollBar.AlwaysOff
@@ -122,13 +127,17 @@ ColumnLayout {
                 width: parent.width - Kirigami.Units.gridUnit * 4
                 visible: list.count === 0
                 iconName: page.filtered ? "edit-none" : "network-disconnect"
-                text: {
-                    if (!page.backend.perApp)
-                        return i18n("Per-application monitoring is off");
-                    return page.queryText ? i18n("No connections match “%1”", page.queryText) : i18n("No open connections");
-                }
+                text: page.queryText ? i18n("No connections match “%1”", page.queryText) : i18n("No open connections")
             }
         }
+    }
+
+    AttributionDisabled {
+        visible: !page.backend.perApp
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.margins: Kirigami.Units.gridUnit
+        onConfigure: page.configure()
     }
 
     Component {

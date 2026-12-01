@@ -5,9 +5,12 @@ import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as P5Support
 
+import "Fmt.js" as Fmt
+
 SettingsPage {
     id: page
 
+    property real cfg_updateInterval
     property string cfg_attribution
     property string cfg_unknownProcesses
     property alias cfg_resolveNames: resolve.checked
@@ -56,6 +59,50 @@ SettingsPage {
     }
 
     Kirigami.FormLayout {
+        ColumnLayout {
+            Kirigami.FormData.label: i18n("Sampling interval:")
+            Kirigami.FormData.buddyFor: intervalRow
+            RowLayout {
+                id: intervalRow
+                QQC2.SpinBox {
+                    id: interval
+                    objectName: "samplingInterval"
+                    Accessible.name: i18n("Sampling interval in seconds")
+                    Accessible.description: intervalHint.text
+                    from: 5
+                    to: 100
+                    stepSize: 5
+                    editable: true
+                    value: Math.round(page.cfg_updateInterval * 10)
+                    onValueModified: page.cfg_updateInterval = value / 10
+                    validator: DoubleValidator {
+                        locale: interval.locale.name
+                        bottom: interval.from / 10
+                        top: interval.to / 10
+                        decimals: 1
+                        notation: DoubleValidator.StandardNotation
+                    }
+                    textFromValue: (v, locale) => Fmt.decimal(v / 10, v % 10 ? 1 : 0, locale)
+                    valueFromText: (text, locale) => {
+                        try {
+                            return text.trim() ? Math.round(Number.fromLocaleString(locale, text) * 10) : interval.value;
+                        } catch (error) {
+                            return interval.value;
+                        }
+                    }
+                }
+                QQC2.Label { text: i18nc("Unit symbol for seconds", "s"); Accessible.ignored: true }
+            }
+            QQC2.Label {
+                id: intervalHint
+                text: i18n("Applies to all NetWatch widgets for this user.")
+                font: Kirigami.Theme.smallFont
+                opacity: 0.85
+                wrapMode: Text.Wrap
+                Layout.maximumWidth: page.hintWidth
+            }
+        }
+
         QQC2.ButtonGroup { id: attrGroup }
         QQC2.RadioButton {
             Kirigami.FormData.label: i18n("Attribute traffic:")
@@ -64,14 +111,12 @@ SettingsPage {
             onToggled: if (checked) page.cfg_attribution = "app"
             QQC2.ButtonGroup.group: attrGroup
         }
-        RowLayout {
-            QQC2.RadioButton {
-                text: i18n("Interface totals only")
-                checked: page.cfg_attribution === "totals"
-                onToggled: if (checked) page.cfg_attribution = "totals"
-                QQC2.ButtonGroup.group: attrGroup
-            }
-            QQC2.Label { text: i18n("(lowest overhead)"); opacity: 0.7 }
+        QQC2.RadioButton {
+            text: i18n("Interface totals only")
+            Accessible.description: i18n("Uses fewer system resources.")
+            checked: page.cfg_attribution === "totals"
+            onToggled: if (checked) page.cfg_attribution = "totals"
+            QQC2.ButtonGroup.group: attrGroup
         }
 
         ColumnLayout {
@@ -109,8 +154,10 @@ SettingsPage {
 
         ColumnLayout {
             Kirigami.FormData.label: i18n("Unknown processes:")
+            Kirigami.FormData.buddyFor: unknownProcesses
             enabled: page.cfg_attribution === "app"
             QQC2.ComboBox {
+                id: unknownProcesses
                 readonly property var keys: ["exe", "group", "hide"]
                 model: [i18n("Show by executable name"), i18n("Group as “Other processes”"), i18n("Count as unattributed")]
                 implicitContentWidthPolicy: QQC2.ComboBox.WidestText
@@ -127,6 +174,11 @@ SettingsPage {
             }
         }
 
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Connections")
+        }
+
         QQC2.CheckBox {
             id: resolve
             Kirigami.FormData.label: i18n("Name resolution:")
@@ -134,23 +186,34 @@ SettingsPage {
         }
         QQC2.CheckBox { id: services; text: i18n("Show service names for well-known ports") }
 
-        RowLayout {
-            Kirigami.FormData.label: i18n("Connections:")
-            QQC2.CheckBox { id: keepClosed; text: i18n("Keep closed connections for") }
-            QQC2.SpinBox {
-                id: keepMinutes
-                enabled: keepClosed.checked
-                from: 1
-                to: 60
-                textFromValue: v => i18nc("minutes", "%1 min", v)
-                valueFromText: t => parseInt(t)
-            }
+        QQC2.CheckBox {
+            id: keepClosed
+            Kirigami.FormData.label: i18n("Closed connections:")
+            text: i18n("Keep in the list")
+            Accessible.name: i18n("Keep closed connections")
         }
-        QQC2.CheckBox { id: lan; text: i18n("Include local network devices") }
+        QQC2.SpinBox {
+            id: keepMinutes
+            Kirigami.FormData.label: i18n("Keep for:")
+            Accessible.name: i18n("Minutes to keep closed connections")
+            enabled: keepClosed.checked
+            from: 1
+            to: 60
+            textFromValue: (v, locale) => i18nc("minutes", "%1 min", Fmt.decimal(v, 0, locale))
+        }
+        QQC2.CheckBox {
+            id: lan
+            Kirigami.FormData.label: i18n("Local traffic:")
+            text: i18n("Include local network devices")
+        }
         QQC2.CheckBox { id: loopback; text: i18n("Include loopback (127.0.0.1, ::1)") }
 
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: i18n("Privacy")
+        }
+
         ColumnLayout {
-            Kirigami.FormData.label: i18n("Privacy:")
             QQC2.CheckBox { id: domains; text: i18n("Store remote hosts in history") }
             QQC2.Label {
                 Layout.maximumWidth: page.hintWidth

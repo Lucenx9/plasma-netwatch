@@ -53,9 +53,37 @@ Item {
         NetWatch.AppDetailPage { backend: monitor; appId: "browser" }
     }
 
+    Component {
+        id: rateValue
+        NetWatch.RateValue { units: "bits"; value: "9.0 kbit/s"; direction: "↓" }
+    }
+
+    Component {
+        id: liveRate
+        NetWatch.LiveRate { units: "bits"; text: "9.0 kbit/s"; width: 102 }
+    }
+
     TestCase {
         name: "PopupLayouts"
         when: windowShown
+
+        function test_liveRatesKeepTheirAlignmentAndSize() {
+            const row = createTemporaryObject(rateValue, historyPage.parent);
+            const headline = createTemporaryObject(liveRate, historyPage.parent);
+            verify(row && headline);
+            verify(waitForPolish(row.Window.window));
+            const arrow = row.children[0].children.find(child => child.text === "↓");
+            verify(arrow);
+            const arrowX = arrow.mapToItem(row, 0, 0).x;
+            const size = headline.font.pointSize;
+            for (const value of ["99.9 Mbit/s", "8.88 Gbit/s", "0 kbit/s"]) {
+                row.value = value;
+                headline.text = value;
+                verify(waitForPolish(row.Window.window));
+                compare(arrow.mapToItem(row, 0, 0).x, arrowX);
+                compare(headline.font.pointSize, size);
+            }
+        }
 
         function test_historySummaryAtTwoWidths() {
             advanced.visible = false;

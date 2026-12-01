@@ -52,20 +52,6 @@ ColumnLayout {
             opacity: 0.75
             elide: Text.ElideRight
         }
-        PlasmaComponents3.ToolButton {
-            id: detailsButton
-            objectName: "coverageDetails"
-            readonly property bool hasDetails: page.backend.perApp && (page.backend.limited || page.socketFallback)
-            visible: hasDetails
-            onHasDetailsChanged: if (!hasDetails) checked = false
-            checkable: true
-            icon.name: "documentinfo"
-            text: checked ? i18n("Hide coverage details") : i18n("Show coverage details")
-            display: PlasmaComponents3.AbstractButton.IconOnly
-            PlasmaComponents3.ToolTip.text: text
-            PlasmaComponents3.ToolTip.visible: hovered || visualFocus
-            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-        }
         PlasmaComponents3.ComboBox {
             id: sortBox
             implicitWidth: implicitContentWidth + leftPadding + rightPadding
@@ -80,11 +66,9 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: Kirigami.Units.smallSpacing * 3
         Layout.rightMargin: Kirigami.Units.smallSpacing * 3
-        visible: detailsButton.hasDetails && (limited || expanded)
         live: page.backend.live
-        limited: page.backend.limited
+        limited: page.backend.perApp && page.backend.limited
         socketFallback: page.socketFallback
-        expanded: detailsButton.checked
         onConfigure: page.configure()
     }
 
@@ -232,13 +216,11 @@ ColumnLayout {
         }
     }
 
-    PlasmaExtras.PlaceholderMessage {
+    AttributionDisabled {
         visible: !page.backend.perApp
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.margins: Kirigami.Units.gridUnit
-        iconName: "network-workgroup"
-        text: i18n("Per-application monitoring is off")
-        explanation: i18n("Turn on per-application attribution in the Monitoring settings.")
+        onConfigure: page.configure()
     }
 }

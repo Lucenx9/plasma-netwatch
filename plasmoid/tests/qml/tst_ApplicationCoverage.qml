@@ -89,6 +89,7 @@ Item {
             verify(!summary.visible);
             verify(!settings.visible);
             verify(!hint.visible);
+            verify(waitForPolish(page.Window.window));
             mouseClick(toggle);
             tryCompare(settings, "visible", true);
             verify(hint.visible);

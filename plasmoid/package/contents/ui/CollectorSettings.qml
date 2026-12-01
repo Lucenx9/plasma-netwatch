@@ -7,6 +7,7 @@ import org.kde.plasma.plasma5support as P5Support
 
 ColumnLayout {
     id: root
+    Kirigami.FormData.buddyFor: status
     required property bool receiving
     required property real hintWidth
     property var collectorState: null
@@ -78,6 +79,7 @@ ColumnLayout {
     onVisibleChanged: if (visible && exec) request("status")
 
     QQC2.Label {
+        id: status
         Layout.maximumWidth: root.hintWidth
         wrapMode: Text.Wrap
         text: {

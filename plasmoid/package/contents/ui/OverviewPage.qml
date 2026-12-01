@@ -4,7 +4,6 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
-import org.kde.plasma.extras as PlasmaExtras
 
 import "Fmt.js" as Fmt
 
@@ -13,6 +12,7 @@ PlasmaComponents3.ScrollView {
     required property var backend
     signal openApp(string id)
     signal showApps()
+    signal configure()
 
     readonly property int gutter: Kirigami.Units.smallSpacing * 3
     readonly property string units: backend.units
@@ -59,14 +59,9 @@ PlasmaComponents3.ScrollView {
                             elide: Text.ElideRight
                         }
                     }
-                    PlasmaComponents3.Label {
-                        Layout.fillWidth: true
+                    LiveRate {
+                        units: page.units
                         text: Fmt.rate(metric.download ? page.backend.dl : page.backend.ul, page.units)
-                        // shrink rather than overflow in a narrow popup
-                        fontSizeMode: Text.HorizontalFit
-                        minimumPointSize: Kirigami.Theme.defaultFont.pointSize
-                        font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.7
-                        font.features: { "tnum": 1 }
                     }
                     MetricDetail { text: i18n("Peak %1", metric.peakText) }
                     MetricDetail { text: i18n("Today %1", metric.todayText) }
@@ -179,13 +174,12 @@ PlasmaComponents3.ScrollView {
             }
         }
 
-        PlasmaExtras.PlaceholderMessage {
+        AttributionDisabled {
             visible: !page.backend.perApp
             Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.gridUnit
-            iconName: "network-workgroup"
-            text: i18n("Per-application monitoring is off")
-            explanation: i18n("NetWatch only counts interface totals. Turn on per-application attribution in the Monitoring settings.")
+            Layout.margins: page.gutter
+            compact: true
+            onConfigure: page.configure()
         }
     }
 
