@@ -626,6 +626,7 @@ RowLayout {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Kirigami.Units.gridUnit * 2.6
                         periods: strip.bars
+                        periodSpacing: strip.spacing
                         Accessible.name: i18n("Traffic today, by hour")
                         describePeriod: index => {
                             const bar = periods[index];
@@ -655,8 +656,7 @@ RowLayout {
                         Rectangle {
                             id: futureShade
                             visible: strip.firstFutureIndex >= 0
-                            readonly property real slotWidth: (strip.width - strip.spacing * (strip.barCount - 1)) / strip.barCount
-                            x: Math.max(0, Math.round(strip.firstFutureIndex * (slotWidth + strip.spacing) - strip.spacing / 2))
+                            x: Math.max(0, Math.round(strip.firstFutureIndex * (hourlyPlot.periodWidth + strip.spacing) - strip.spacing / 2))
                             y: 0
                             width: Math.max(0, parent.width - x)
                             height: parent.height
@@ -688,7 +688,6 @@ RowLayout {
                             anchors.fill: parent
                             spacing: 2
                             readonly property var bars: dayRow.day ? dayRow.day.bars : []
-                            readonly property int barCount: Math.max(1, bars.length)
                             readonly property int firstFutureIndex: bars.findIndex(b => !!b.future)
                             readonly property real rawMax: Fmt.maxOf(bars.map(b => (b.rx || 0) + (b.tx || 0)), 0)
                             readonly property real mx: rawMax > 0 ? Fmt.niceMax(rawMax * 1.05) : 1
@@ -704,7 +703,7 @@ RowLayout {
                                     readonly property real txH: txVal > 0 ? Math.max(1, Math.round(height * txVal / strip.mx)) : 0
                                     readonly property real rxH: rawRxH + txH > height ? Math.max(1, height - txH) : rawRxH
 
-                                    width: Math.max(0, (strip.width - strip.spacing * (strip.barCount - 1)) / strip.barCount)
+                                    width: hourlyPlot.periodWidth
                                     height: strip.height
                                     opacity: modelData.future ? 0.3 : 1
 
@@ -731,11 +730,8 @@ RowLayout {
                                         color: adv.backend.ulColor
                                     }
 
-                                    HoverHandler {
-                                        id: barHover
-                                    }
                                     PlasmaComponents3.ToolTip {
-                                        visible: hourlyPlot.activeFocus ? barSlot.index === hourlyPlot.selectedIndex : barHover.hovered
+                                        visible: barSlot.index === hourlyPlot.inspectedIndex
                                         text: hourlyPlot.describePeriod(barSlot.index)
                                     }
                                 }
@@ -760,7 +756,6 @@ RowLayout {
                         objectName: "hourlyLabels"
                         Layout.fillWidth: true
                         implicitHeight: Math.ceil(smallFontMetrics.height)
-                        readonly property real slot: (width - strip.spacing * (strip.barCount - 1)) / strip.barCount
                         Repeater {
                             model: strip.bars.length > 0 ? strip.bars : [{ t: 0 }, { t: 0 }, { t: 0 }, { t: 0 }, { t: 0 }]
                             PlasmaComponents3.Label {
@@ -771,7 +766,7 @@ RowLayout {
                                     ? ((index % 6 === 0 && index <= strip.bars.length - 4) || index === strip.bars.length - 1)
                                     : true
                                 readonly property real center: hasBars
-                                    ? index * (stripLabels.slot + strip.spacing) + stripLabels.slot / 2
+                                    ? index * (hourlyPlot.periodWidth + strip.spacing) + hourlyPlot.periodWidth / 2
                                     : (stripLabels.width * index / 4)
                                 x: Math.max(0, Math.min(stripLabels.width - implicitWidth, Math.round(center - implicitWidth / 2)))
                                 text: hasBars

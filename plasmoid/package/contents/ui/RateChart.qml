@@ -78,13 +78,21 @@ ColumnLayout {
         return formatTime(timestamp, Math.floor(sampleStart) === Math.floor(sampleEnd));
     }
 
-    function formatTime(timestamp, milliseconds) {
-        const locale = Qt.locale();
+    function formatTime(timestamp, milliseconds, locale = Qt.locale()) {
         const shortTime = locale.timeFormat(Locale.ShortFormat);
-        const separator = shortTime.match(/[hH]+([^a-zA-Z]+)m+/)?.[1] ?? ":";
-        const withSeconds = shortTime.includes("s") ? shortTime : shortTime.replace(/m+/, "$&" + separator + "ss");
-        const pattern = milliseconds ? withSeconds.replace(/s+/, "$&" + locale.decimalPoint + "zzz") : withSeconds;
-        return Qt.formatTime(new Date(timestamp * 1000), pattern);
+        // Mask literals while retaining token offsets into the original format.
+        const fields = shortTime.replace(/''|'[^']*'/g, literal => "x".repeat(literal.length));
+        const seconds = fields.match(/s+/);
+        const token = seconds ?? fields.match(/m+/);
+        const date = new Date(timestamp * 1000);
+        if (!token)
+            return Qt.formatTime(date, shortTime);
+
+        const separator = fields.match(/[hH]+([^a-zA-Z]+)m+/)?.[1] ?? ":";
+        const wholeSeconds = seconds ? "" : separator + "ss";
+        const fraction = milliseconds ? locale.decimalPoint + "zzz" : "";
+        const end = token.index + token[0].length;
+        return Qt.formatTime(date, shortTime.slice(0, end) + wholeSeconds + fraction + shortTime.slice(end));
     }
 
     function nearestSample(fraction) {

@@ -23,7 +23,7 @@ ColumnLayout {
     property real barSpacing: bars.length > 14 ? 2 : 6
     property bool paired: true
     readonly property real slotSpacing: Math.min(barSpacing, plot.width / (2 * Math.max(1, bars.length)))
-    readonly property real slotWidth: (plot.width - slotSpacing * Math.max(0, bars.length - 1)) / Math.max(1, bars.length)
+    readonly property real slotWidth: plot.periodWidth
 
     // Prefer 2–4 evenly spaced ticks and use whole bytes below the first unit prefix.
     readonly property var scale: {
@@ -108,6 +108,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             periods: chart.bars
+            periodSpacing: chart.slotSpacing
             describePeriod: index => chart.describeBar(chart.bars[index])
 
             Repeater {
@@ -196,11 +197,8 @@ ColumnLayout {
                             }
                         }
 
-                        HoverHandler {
-                            id: hover
-                        }
                         PlasmaComponents3.ToolTip {
-                            visible: plot.activeFocus ? slot.index === plot.selectedIndex : hover.hovered
+                            visible: slot.index === plot.inspectedIndex
                             text: chart.describeBar(slot.modelData)
                         }
                     }

@@ -99,6 +99,24 @@ Item {
             compare(graph.sampleX, graph.width / 2);
         }
 
+        function test_rateTimeFormatting_data() {
+            return [
+                { tag: "quoted hour", short: "HH 'h' mm", precise: "HH 'h' mm:ss" },
+                { tag: "quoted seconds", short: "'s' HH:mm:ss", precise: "'s' HH:mm:ss,zzz", milliseconds: true },
+                { tag: "quoted minutes and seconds", short: "'ms' HH:mm", precise: "'ms' HH:mm:ss,zzz", milliseconds: true },
+                { tag: "dotted separator", short: "H.mm", precise: "H.mm.ss" },
+                { tag: "twelve hour", short: "h:mm AP", precise: "h:mm:ss AP" }
+            ];
+        }
+
+        function test_rateTimeFormatting(data) {
+            const chart = createTemporaryObject(rateChart, root);
+            const date = new Date(2026, 0, 1, 14, 13, 9, 125);
+            const locale = { decimalPoint: ",", timeFormat: () => data.short };
+            compare(chart.formatTime(date.getTime() / 1000, !!data.milliseconds, locale),
+                Qt.formatTime(date, data.precise));
+        }
+
         function test_singleSampleRepaintsAndClears() {
             const graph = createTemporaryObject(trafficGraph, root);
             tryVerify(() => graph.available);
@@ -166,6 +184,34 @@ Item {
             compare(plot.selectedIndex, 0);
             keyClick(Qt.Key_End);
             compare(plot.selectedIndex, 1);
+        }
+
+        function test_historyHoverOverridesKeyboardTooltip() {
+            const chart = createTemporaryObject(barChart, root, {
+                width: 400,
+                barSpacing: 10,
+                bars: [
+                    { label: "08:00", tip: "08:00", rx: 100, tx: 10 },
+                    { label: "09:00", tip: "09:00", rx: 200, tx: 20 }
+                ]
+            });
+            const plot = findChild(chart, "historyPlot");
+            const slots = findChild(chart, "historyBars");
+            const earlier = slots.itemAt(0);
+            const later = slots.itemAt(1);
+            const earlierTip = Array.from(earlier.data).find(item => item.text?.startsWith("08:00"));
+            const laterTip = Array.from(later.data).find(item => item.text?.startsWith("09:00"));
+
+            mouseMove(root, root.width - 1, root.height - 1);
+            plot.forceActiveFocus(Qt.TabFocusReason);
+            tryCompare(laterTip, "visible", true);
+            mouseMove(earlier, earlier.width / 2, earlier.height / 2);
+            tryCompare(earlierTip, "visible", true);
+            compare(laterTip.visible, false);
+            verify(plot.activeFocus);
+            mouseMove(plot, plot.periodWidth + chart.barSpacing / 2, plot.height / 2);
+            tryCompare(laterTip, "visible", true);
+            compare(earlierTip.visible, false);
         }
 
         function test_narrowBarsAndByteTicks() {
