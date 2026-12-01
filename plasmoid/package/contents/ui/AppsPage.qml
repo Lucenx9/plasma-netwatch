@@ -113,17 +113,24 @@ ColumnLayout {
                 required property int index
                 required property string payload
                 readonly property var modelData: JSON.parse(payload)
+                property bool pooled: false
                 objectName: "app-" + modelData.id
                 width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
-                onActiveFocusChanged: if (activeFocus) {
+                onActiveFocusChanged: if (activeFocus && !pooled && index >= 0) {
                     list.currentIndex = index;
                     list.positionViewAtIndex(index, ListView.Contain);
                 }
-                activeFocusOnTab: !modelData.unattributed
+                activeFocusOnTab: !pooled && !modelData.unattributed
                 hoverEnabled: !modelData.unattributed
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
-                onClicked: if (!modelData.unattributed) page.openApp(modelData.id)
+                ListView.onPooled: {
+                    if (activeFocus)
+                        sortBox.forceActiveFocus(focusReason);
+                    pooled = true;
+                }
+                ListView.onReused: pooled = false
+                onClicked: if (!pooled && index >= 0 && !modelData.unattributed) page.openApp(modelData.id)
                 text: modelData.name
                 Accessible.description: sub + " · " + i18n("Download %1, upload %2", Fmt.rate(modelData.dl, page.backend.units), Fmt.rate(modelData.ul, page.backend.units))
 

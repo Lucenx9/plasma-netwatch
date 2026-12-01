@@ -1,7 +1,9 @@
 # Install NetWatch from GitHub
 
 1. Download the `.plasmoid` file from the project's [stable GitHub release](https://github.com/Lucenx9/plasma-netwatch/releases/latest).
-   For independent verification before the first installation, download `netwatch-release.gpg` and the matching `.plasmoid.sig`.
+   For independent verification, download the matching `.plasmoid.sig` and `netwatch-release.gpg` into the same directory.
+   If the release notes identify a signing key transition, take `netwatch-release.gpg` from the preceding stable release instead.
+   For a transition, compare against the previous signing fingerprint published by the maintainer.
    Compare the output of `gpg --show-keys --with-fingerprint netwatch-release.gpg` with the maintainer's published fingerprint.
    In a directory containing one release, run `gpgv --keyring ./netwatch-release.gpg ./*.plasmoid.sig ./*.plasmoid`.
 2. In Plasma 6, open **Add Widgets… → Get New Widgets… → Install Widget From Local File…**.

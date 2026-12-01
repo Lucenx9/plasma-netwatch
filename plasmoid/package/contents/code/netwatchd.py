@@ -155,6 +155,25 @@ def read_ifaces():
 def interface_counter_delta(current, previous):
     return current - previous if current >= previous else current
 
+def sample_interfaces(previous, previous_indices):
+    counters = read_ifaces()
+    indices = {}
+    with suppress(OSError):
+        indices = {name: index for index, name in socket.if_nameindex() if name in counters}
+    if previous is None:
+        return counters, indices, dict.fromkeys(counters, (0, 0))
+
+    previous_by_index = {index: previous[name] for name, index in previous_indices.items()}
+    deltas = {}
+    for name, (rx, tx) in counters.items():
+        baseline = previous_by_index.get(indices.get(name))
+        # Use the name only when either sample lacks a kernel identity for it.
+        if baseline is None and (name not in indices or name not in previous_indices):
+            baseline = previous.get(name)
+        prx, ptx = baseline or (0, 0)
+        deltas[name] = interface_counter_delta(rx, prx), interface_counter_delta(tx, ptx)
+    return counters, indices, deltas
+
 
 def iface_kind(name):
     if name == "lo":
@@ -500,7 +519,9 @@ class ProcInfo:
             info["exe"] = None
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
-                info["cmd"] = f.read().replace(b"\0", b" ").decode(errors="replace").strip()
+                argv = f.read().decode(errors="replace").removesuffix("\0").split("\0")
+                info["argv"] = argv
+                info["cmd"] = " ".join(argv).strip()
         except OSError:
             info["cmd"] = ""
         try:
@@ -522,6 +543,41 @@ class ProcInfo:
 
 
 INTERPRETERS = {"python", "python3", "perl", "ruby", "node", "bash", "sh", "java", "lua"}
+
+def python_target(args):
+    remaining = iter(args)
+    for arg in remaining:
+        if arg == "--":
+            return next(remaining, None)
+        if arg == "-":
+            return None
+        if not arg.startswith("-"):
+            return arg
+        if arg == "--check-hash-based-pycs":
+            next(remaining, None)
+            continue
+        # Short flags can be grouped, and an operand can follow its flag directly.
+        option = re.fullmatch(r"-[bBdEhiIOPqRsSuvVx]*([cmWX])(.*)", arg, re.DOTALL)
+        if not option:
+            continue
+        flag, operand = option.groups()
+        if flag == "c":
+            return None
+        if flag == "m":
+            return operand or next(remaining, None)
+        if not operand:
+            next(remaining, None)
+    return None
+
+def interpreter_target(base, args):
+    if base.startswith("python"):
+        return python_target(args)
+    for arg in args:
+        if arg == "-c":
+            break
+        if not arg.startswith("-"):
+            return arg
+    return None
 
 
 def desktop_for_scope(path, desk):
@@ -551,12 +607,8 @@ def identify(info, desk, unknown_mode):
     name = info["comm"] if interp else (base or info["comm"])
     if interp:
         # Name scripts after the script, keep the interpreter as executable.
-        args = info["cmd"].split()
-        script = None
-        if "-m" in args[1:-1]:
-            script = args[args.index("-m") + 1]
-        elif "-c" not in args:
-            script = next((a for a in args[1:] if not a.startswith("-")), None)
+        args = (info.get("argv") or info["cmd"].split())[1:]
+        script = interpreter_target(base, args)
         if script:
             name = "%s (%s)" % (name, os.path.basename(script))
     return "exe:" + (exe or info["comm"]) + ":" + name, {"name": name, "icon": "application-x-executable",
@@ -666,10 +718,13 @@ class History:
         return r[0] if r else None
 
     def clear(self):
-        for t in ("traffic", "app_day", "host_day", "iface_kind"):
-            self.db.execute("DELETE FROM " + t)
-        self.db.commit()
-        self.db.execute("VACUUM")
+        with self.db:
+            for t in ("traffic", "app_day", "host_day", "iface_kind"):
+                self.db.execute("DELETE FROM " + t)
+        try:
+            self.db.execute("VACUUM")
+        except sqlite3.Error as error:
+            log("history compaction failed: %r" % error)
 
 
 def local_midnight(ts):
@@ -722,6 +777,7 @@ class Daemon:
         self.indexed_desktops = None
         self.started = time.time()
         self.prev_if = None
+        self.prev_if_indices = {}
         self.prev_t = None
         self.prev_clock = None
         self.socket_cfg = None        # filters from the last socket sample
@@ -851,21 +907,17 @@ class Daemon:
         if day_changed:
             self._load_today(now)
 
-        ifs = read_ifaces()
+        ifs, indices, deltas = sample_interfaces(self.prev_if, self.prev_if_indices)
         start, dt = self.sample_timing(now, clock)
         ifaces = []
         tot_rx = tot_tx = 0
         excluded_traffic = False
-        for name, (rx, tx) in sorted(ifs.items()):
+        for name, (drx, dtx) in sorted(deltas.items()):
             kind = iface_kind(name)
             if kind == "unknown":
                 kind = self.iface_kinds.get(name, kind)
             elif kind != "loopback" and self.iface_kinds.get(name) != kind:
                 self.iface_kinds[name] = self.pend_kinds[name] = kind
-            drx = dtx = 0
-            if self.prev_if and name in self.prev_if:
-                prx, ptx = self.prev_if[name]
-                drx, dtx = interface_counter_delta(rx, prx), interface_counter_delta(tx, ptx)
             counted = self.counted(name, kind)
             if kind != "loopback":
                 p = self.pend_if[name]
@@ -881,6 +933,7 @@ class Daemon:
                 excluded_traffic = True
             ifaces.append({"name": name, "kind": kind, "counted": counted, "dl": drx / dt, "ul": dtx / dt})
         self.prev_if = ifs
+        self.prev_if_indices = indices
         self.prev_t = now
         self.prev_clock = clock
 
@@ -1364,36 +1417,36 @@ class Daemon:
         self.heartbeat_seen = time.monotonic() - max(0, time.time() - self.heartbeat_mtime)
         while not self.stop.is_set():
             t0 = time.monotonic()
-            m = self._mtime(CONFIG)
-            if m != self.cfg_mtime:
-                cfg = load_config()
-                if cfg != self.cfg:
-                    self.apply_config(cfg)
-                    self.write_history(time.time())
-                self.cfg_mtime = m
-                log("configuration reloaded")
-            if self._heartbeat_expired(t0):
-                log("no widget is using netwatchd any more, exiting")
-                break
             try:
+                m = self._mtime(CONFIG)
+                if m != self.cfg_mtime:
+                    cfg = load_config()
+                    if cfg != self.cfg:
+                        self.apply_config(cfg)
+                        self.write_history(time.time())
+                    self.cfg_mtime = m
+                    log("configuration reloaded")
+                if self._heartbeat_expired(t0):
+                    log("no widget is using netwatchd any more, exiting")
+                    break
                 self.tick()
+                if os.path.exists(os.path.join(RUN, "clear-history")):
+                    os.unlink(os.path.join(RUN, "clear-history"))
+                    self.hist.clear()
+                    self.pend_if.clear()
+                    self.pend_kinds.clear()
+                    self.pend_app.clear()
+                    self.pend_host.clear()
+                    self.iface_kinds.clear()
+                    self.app_today.clear()
+                    self.host_today.clear()
+                    self.today_if = collections.defaultdict(lambda: [0, 0])
+                    self.write_history(time.time())
+                    log("history cleared")
             except Exception as e:  # keep running, but tell the widget
-                log("sample failed: %r" % e)
+                log("daemon iteration failed: %r" % e)
                 import traceback
                 log(traceback.format_exc())
-            if os.path.exists(os.path.join(RUN, "clear-history")):
-                os.unlink(os.path.join(RUN, "clear-history"))
-                self.pend_if.clear()
-                self.pend_kinds.clear()
-                self.pend_app.clear()
-                self.pend_host.clear()
-                self.hist.clear()
-                self.iface_kinds.clear()
-                self.app_today.clear()
-                self.host_today.clear()
-                self.today_if = collections.defaultdict(lambda: [0, 0])
-                self.write_history(time.time())
-                log("history cleared")
             dt = self.cfg["interval"] - (time.monotonic() - t0)
             if dt > 0:
                 self.stop.wait(dt)

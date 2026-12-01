@@ -189,19 +189,21 @@ def build_cache():
 def cancel_build(job):
     if not re.fullmatch(r"[0-9a-f-]{1,64}", job):
         return
-    # The cancel command can start before the worker has created its directory.
-    for _ in range(20):
-        for work in build_cache().glob(f"build-{job}-*"):
-            try:
-                (work / "cancel").touch()
-            except FileNotFoundError:
-                pass
-            return
-        time.sleep(0.1)
+    cache = build_cache()
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (cache / f"cancel-{job}").touch()
+    for work in cache.glob(f"build-{job}-*"):
+        try:
+            (work / "cancel").touch()
+        except FileNotFoundError:
+            pass
 
 
 def check_cancelled(work, client_pid):
-    if (work / "cancel").exists() or (client_pid is not None and client_pid != os.getppid()):
+    job = work.name.removeprefix("build-").rsplit("-", 1)[0]
+    if (work / "cancel").exists() or (work.parent / f"cancel-{job}").exists():
+        raise BuildCancelled()
+    if client_pid is not None and client_pid != os.getppid():
         raise BuildCancelled()
 
 
@@ -434,6 +436,7 @@ def install_from_source(job=None, client_pid=None):
             return {"result": "cancelled"}
         finally:
             signal.signal(signal.SIGTERM, previous)
+            (cache / f"cancel-{job}").unlink(missing_ok=True)
 
 
 def remove_command(manager):
