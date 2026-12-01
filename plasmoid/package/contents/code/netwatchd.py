@@ -263,6 +263,7 @@ class NetName:
 
 TCP_STATES = {1: "Established", 2: "Connecting", 3: "Connecting", 4: "Closing", 5: "Closing",
               6: "Time wait", 7: "Closed", 8: "Close wait", 9: "Closing", 10: "Listen", 11: "Closing"}
+IPV4_LINK_LOCAL_MULTICAST = ipaddress.IPv4Network("224.0.0.0/24")
 
 def is_loopback(ip):
     try:
@@ -274,9 +275,14 @@ def is_loopback(ip):
 def is_lan(ip):
     try:
         a = ipaddress.ip_address(ip)
-        return a.is_private or a.is_link_local
     except ValueError:
         return False
+    if a.is_multicast:
+        if a.version == 4:
+            return a in IPV4_LINK_LOCAL_MULTICAST
+        # The low nibble of the second byte is the IPv6 multicast scope.
+        return (a.packed[1] & 0x0F) in (1, 2)
+    return a.is_private or a.is_link_local
 
 
 SERVICES = {22: "SSH", 53: "DNS", 80: "HTTP", 443: "HTTPS", 465: "SMTPS", 587: "SMTP", 993: "IMAPS",
@@ -508,15 +514,17 @@ class ProcInfo:
         rp = stat.rfind(")")
         fields = stat[rp + 2:].split()
         start = int(fields[19])
+        comm = stat[stat.find("(") + 1:rp]
+        try:
+            exe = os.readlink("/proc/%d/exe" % pid)
+        except OSError:
+            exe = None
         hit = self.cache.get(pid)
-        if hit and hit["_start"] == start:
+        # exec can change the executable and command line without changing the PID or start time.
+        if hit and (hit["_start"], hit["exe"], hit["comm"]) == (start, exe, comm):
             return hit
         info = {"_start": start, "pid": pid, "started": BOOT + start // HZ,
-                "comm": stat[stat.find("(") + 1:rp], "ppid": int(fields[1])}
-        try:
-            info["exe"] = os.readlink("/proc/%d/exe" % pid)
-        except OSError:
-            info["exe"] = None
+                "comm": comm, "exe": exe, "ppid": int(fields[1])}
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
                 argv = f.read().decode(errors="replace").removesuffix("\0").split("\0")
@@ -1143,7 +1151,7 @@ class Daemon:
         self.desk.refresh()
         self.covered_scopes = self.scope_metadata(window.scope_paths)
         my_uid = os.getuid()
-        alive_pids = set()
+        processes = {}
         groups = {}   # key -> dict
         attributed = [0, 0]
         current = {}
@@ -1165,10 +1173,11 @@ class Daemon:
                 continue
             key = "%s-%d" % (s.proto, s.inode)
             pid = self.owner_cache.get(s.inode)
-            info = self.procs.get(pid) if pid else None
+            if pid and pid not in processes:
+                processes[pid] = self.procs.get(pid)
+            info = processes.get(pid)
             akey = meta = None
             if info:
-                alive_pids.add(pid)
                 akey, meta = identify(info, self.desk, cfg["unknownProcesses"])
             missed = self.missing_conns.get(key)
             prev = self.last_conns.get(key, missed)
@@ -1200,8 +1209,8 @@ class Daemon:
             }
             current[key] = conn
             covered = s.uid == my_uid and s.cgroup in self.covered_scopes
-            if covered and prev is not None and not returning:
-                # Only adjacent TCP samples describe this window alone.
+            if covered and not returning:
+                # The delta covers this window, including a new socket's first bytes.
                 visible = visible_scope_tcp[s.cgroup, s.rip]
                 visible[0] += drx
                 visible[1] += dtx
@@ -1285,7 +1294,7 @@ class Daemon:
                 self.app_meta.pop(akey, None)
                 self.app_seen.pop(akey, None)
         apps.sort(key=lambda a: -(a["dl"] + a["ul"] * 0.001))
-        self.procs.prune(alive_pids)
+        self.procs.prune(processes)
 
         out_conns = []
         for c in list(current.values()) + list(reversed(self.closed.values())):

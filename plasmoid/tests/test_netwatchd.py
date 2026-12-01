@@ -72,6 +72,23 @@ class ScopeTest(unittest.TestCase):
 
 
 class ProcInfoTest(unittest.TestCase):
+    def test_reads_new_executable_when_process_execs_without_changing_pid(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "stat").write_text("42 (worker) S 1 " + "0 " * 17 + "100 0\n")
+        cmdline = root / "cmdline"
+        cmdline.write_bytes(b"python3\0worker.py\0")
+
+        def open_process_file(path, *args, **kwargs):
+            return (root / Path(path).name).open(*args, **kwargs)
+
+        with (patch.object(nw, "open", side_effect=open_process_file, create=True),
+              patch.object(nw.os, "readlink", side_effect=["/usr/bin/python3", "/usr/bin/cat"])):
+            processes = nw.ProcInfo()
+            self.assertEqual(processes.get(42)["exe"], "/usr/bin/python3")
+            cmdline.write_bytes(b"cat\0")
+            info = processes.get(42)
+            self.assertEqual((info["exe"], info["cmd"]), ("/usr/bin/cat", "cat"))
+
     def test_reads_process_info_when_comm_ends_with_truncated_utf8(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         stat = folder / "stat"
