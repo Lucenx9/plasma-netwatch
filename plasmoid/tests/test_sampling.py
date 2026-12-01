@@ -717,6 +717,29 @@ class SamplingTest(unittest.TestCase):
         daemon.tick()
         self.assertEqual(self.live()["historyTs"], self.history()["ts"])
 
+    def test_history_refresh_and_rollup_follow_elapsed_time_after_clock_correction(self):
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"test-ethernet": (0, 0)}
+        with (patch.object(nw, "iface_kind", return_value="ethernet"),
+              patch.object(nw.time, "monotonic", return_value=10) as clock,
+              patch.object(daemon.hist, "rollup", wraps=daemon.hist.rollup) as rollup):
+            daemon.tick()
+            first = self.history()["ts"]
+            rollup.assert_called_once()
+
+            self.now -= 3600
+            self.ifaces = {"test-ethernet": (600, 0)}
+            clock.return_value += 61
+            daemon.tick()
+            self.assertEqual(self.history()["ts"], first - 3600)
+            self.assertEqual(self.history()["data"]["all"]["totals"]["today"]["rx"], 600)
+            rollup.assert_called_once()
+
+            self.now += 3540
+            clock.return_value += 3540
+            daemon.tick()
+            self.assertEqual(rollup.call_count, 2)
+
     def test_boundary_samples_share_minute_and_day_of_measurement(self):
         self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))
         self.now = timestamp(2026, 11, 29, 23, 58, 58)
