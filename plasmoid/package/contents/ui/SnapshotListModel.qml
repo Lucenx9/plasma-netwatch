@@ -8,9 +8,10 @@ ListModel {
     property var rows: null
     onRowsChanged: if (rows !== null) reconcile()
 
-    function adjacentItemIndex(index, step) {
+    function adjacentItemIndex(index, step, accepts = null) {
         for (let next = index + step; next >= 0 && next < count; next += step) {
-            if (!JSON.parse(get(next).payload).isHeader)
+            const row = JSON.parse(get(next).payload);
+            if (!row.isHeader && (!accepts || accepts(row)))
                 return next;
         }
         return index;

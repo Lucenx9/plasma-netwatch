@@ -172,6 +172,19 @@ RowLayout {
             anchors.fill: parent
             ListView {
                 id: sidebar
+                function moveFocus(index, step) {
+                    const next = sidebarModel.adjacentItemIndex(index, step);
+                    if (next === index)
+                        return;
+                    currentIndex = next;
+                    positionViewAtIndex(next, ListView.Contain);
+                    forceLayout();
+                    const target = itemAtIndex(next)?.item;
+                    if (target) {
+                        target.forceActiveFocus(Qt.TabFocusReason);
+                        target.focusReason = Qt.TabFocusReason;
+                    }
+                }
                 onCurrentItemChanged: {
                     if (currentItem && currentItem.row.isHeader)
                         currentIndex = sidebarModel.adjacentItemIndex(currentIndex, -1);
@@ -232,8 +245,8 @@ RowLayout {
             onDoubleClicked: activate()
             Keys.onReturnPressed: activate()
             Keys.onEnterPressed: activate()
-            Keys.onUpPressed: sidebar.currentIndex = sidebarModel.adjacentItemIndex(index, -1)
-            Keys.onDownPressed: sidebar.currentIndex = sidebarModel.adjacentItemIndex(index, 1)
+            Keys.onUpPressed: sidebar.moveFocus(index, -1)
+            Keys.onDownPressed: sidebar.moveFocus(index, 1)
             contentItem: RowLayout {
                 spacing: Kirigami.Units.smallSpacing * 2
                 AppIcon {
@@ -401,6 +414,19 @@ RowLayout {
                 clip: true
                 reuseItems: true
                 snapMode: ListView.SnapToItem
+                function moveFocus(index, step) {
+                    const next = rowModel.adjacentItemIndex(index, step, row => !!row.app);
+                    if (next === index)
+                        return;
+                    currentIndex = next;
+                    positionViewAtIndex(next, ListView.Contain);
+                    forceLayout();
+                    const target = itemAtIndex(next);
+                    if (target) {
+                        target.forceActiveFocus(Qt.TabFocusReason);
+                        target.focusReason = Qt.TabFocusReason;
+                    }
+                }
                 delegate: PlasmaComponents3.ItemDelegate {
                     id: trow
                     objectName: "advanced-connection-" + modelData.id
@@ -429,9 +455,9 @@ RowLayout {
                         table.positionViewAtIndex(index, ListView.Contain);
                     }
                     ListView.onPooled: {
-                        pooled = true;
                         if (activeFocus)
                             sidebar.forceActiveFocus(focusReason);
+                        pooled = true;
                     }
                     ListView.onReused: pooled = false
                     function openDetails() {
@@ -441,6 +467,8 @@ RowLayout {
                     onDoubleClicked: openDetails()
                     Keys.onReturnPressed: openDetails()
                     Keys.onEnterPressed: openDetails()
+                    Keys.onUpPressed: table.moveFocus(index, -1)
+                    Keys.onDownPressed: table.moveFocus(index, 1)
                     PlasmaComponents3.ToolTip.text: (modelData.host ? modelData.host + "\n" : "")
                         + Fmt.ipPort(modelData.ip, modelData.port)
                         + (modelData.proto ? " · " + modelData.proto : "")

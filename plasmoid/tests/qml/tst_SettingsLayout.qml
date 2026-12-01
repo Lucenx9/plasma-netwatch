@@ -55,5 +55,25 @@ Item {
             tryVerify(() => label.mapToItem(page.flickable, label.width, 0).x <= page.flickable.width,
                 1000, "Help text exceeds viewport");
         }
+
+        function test_samplingIntervalTypingUsesSeconds() {
+            const page = createTemporaryObject(appearance, host, { width: 500, height: host.height,
+                cfg_panelDisplay: "two", cfg_graphStyle: "area", cfg_units: "bytes", cfg_updateInterval: 1 });
+            const interval = findChild(page, "samplingInterval");
+            verify(interval);
+            interval.locale = Qt.locale("de_DE");
+            const editor = interval.contentItem;
+            editor.forceActiveFocus(Qt.TabFocusReason);
+            editor.selectAll();
+            keyClick(Qt.Key_Backspace);
+            keyClick(Qt.Key_2);
+            keyClick(Qt.Key_Return);
+            compare(page.cfg_updateInterval, 2);
+
+            editor.clear();
+            editor.insert(0, "2,5");
+            keyClick(Qt.Key_Return);
+            compare(page.cfg_updateInterval, 2.5);
+        }
     }
 }
