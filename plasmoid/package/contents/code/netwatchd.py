@@ -1412,6 +1412,7 @@ class Daemon:
 
     def run(self):
         log("netwatchd started (pid %d)" % os.getpid())
+        clear_request = os.path.join(RUN, "clear-history")
         self.heartbeat_mtime = self._mtime(HEARTBEAT)
         # Account for an old heartbeat at startup, then exclude time spent suspended.
         self.heartbeat_seen = time.monotonic() - max(0, time.time() - self.heartbeat_mtime)
@@ -1430,8 +1431,7 @@ class Daemon:
                     log("no widget is using netwatchd any more, exiting")
                     break
                 self.tick()
-                if os.path.exists(os.path.join(RUN, "clear-history")):
-                    os.unlink(os.path.join(RUN, "clear-history"))
+                if os.path.exists(clear_request):
                     self.hist.clear()
                     self.pend_if.clear()
                     self.pend_kinds.clear()
@@ -1442,6 +1442,8 @@ class Daemon:
                     self.host_today.clear()
                     self.today_if = collections.defaultdict(lambda: [0, 0])
                     self.write_history(time.time())
+                    with suppress(FileNotFoundError):
+                        os.unlink(clear_request)
                     log("history cleared")
             except Exception as e:  # keep running, but tell the widget
                 log("daemon iteration failed: %r" % e)
@@ -1465,7 +1467,7 @@ def daemon_pid():
         return None
     with os.fdopen(fd, "r") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
             try:
                 return int(lock.read().strip()) or -1
@@ -1537,23 +1539,30 @@ def cmd_ensure(args, restart=False):
 def cmd_daemon(_args):
     ensure_dirs()
     fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return  # another instance is running
-    os.ftruncate(fd, 0)
-    d = Daemon()
+    with os.fdopen(fd, "r+") as lock:
+        # A concurrent PID probe can briefly hold a shared lock.
+        deadline = time.monotonic() + 0.25
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    return
+                time.sleep(0.01)
+        os.ftruncate(fd, 0)
+        d = Daemon()
 
-    def stop(*_):
-        d.stop.set()
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    os.write(fd, str(os.getpid()).encode())
-    try:
-        d.run()
-    except Exception as e:
-        log("fatal: %r" % e)
-        raise
+        def stop(*_):
+            d.stop.set()
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        os.write(fd, str(os.getpid()).encode())
+        try:
+            d.run()
+        except Exception as e:
+            log("fatal: %r" % e)
+            raise
 
 
 def cmd_stop(_args):
@@ -1565,15 +1574,26 @@ def cmd_stop(_args):
 
 def cmd_clear(_args):
     ensure_dirs()
+    request = os.path.join(RUN, "clear-history")
     with open(os.path.join(RUN, "control.lock"), "a") as control:
         fcntl.flock(control, fcntl.LOCK_EX)
-        if daemon_pid():
-            open(os.path.join(RUN, "clear-history"), "w").close()
-        else:
+        pid = daemon_pid()
+        if pid:
+            open(request, "w").close()
+            deadline = time.monotonic() + 30
+            while os.path.exists(request) and (pid := daemon_pid()):
+                if time.monotonic() >= deadline:
+                    try:
+                        os.unlink(request)
+                    except FileNotFoundError:
+                        break
+                    sys.exit("The NetWatch daemon did not confirm that it cleared history.")
+                time.sleep(0.05)
+        if not pid:
             history = History(DB)
             with closing(history.db):
                 history.clear()
-            for snapshot in (HISTORY, LIVE):
+            for snapshot in (HISTORY, LIVE, request):
                 with suppress(FileNotFoundError):
                     os.unlink(snapshot)
     print(json.dumps({"ok": True}))

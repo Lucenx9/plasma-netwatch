@@ -21,6 +21,30 @@ nw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nw)
 
 
+class DaemonStartupTest(unittest.TestCase):
+    def test_daemon_starts_when_a_pid_probe_releases_the_lock(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        lock_path = root / "daemon.lock"
+        with lock_path.open("w") as probe:
+            nw.fcntl.flock(probe, nw.fcntl.LOCK_SH)
+            with (patch.object(nw, "LOCK", str(lock_path)),
+                  patch.object(nw, "ensure_dirs"),
+                  patch.object(nw, "Daemon") as daemon,
+                  patch.object(nw.signal, "signal"),
+                  patch.object(nw.time, "sleep", side_effect=lambda _: nw.fcntl.flock(probe, nw.fcntl.LOCK_UN))):
+                nw.cmd_daemon(None)
+            daemon.return_value.run.assert_called_once()
+            self.assertEqual(lock_path.read_text(), str(os.getpid()))
+
+    def test_pid_probe_does_not_read_a_stale_pid_while_another_probe_runs(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        lock_path = root / "daemon.lock"
+        lock_path.write_text("12345")
+        with lock_path.open() as probe, patch.object(nw, "LOCK", str(lock_path)):
+            nw.fcntl.flock(probe, nw.fcntl.LOCK_SH)
+            self.assertIsNone(nw.daemon_pid())
+
+
 class ScopeTest(unittest.TestCase):
     def cg(self, unit):
         return "0::/user.slice/user-1000.slice/user@1000.service/app.slice/" + unit

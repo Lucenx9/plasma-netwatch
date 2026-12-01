@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise the command line with private data and runtime directories."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,37 @@ SCRIPT = Path(__file__).resolve().parents[1] / "package/contents/code/netwatchd.
 
 
 class LifecycleTest(unittest.TestCase):
+    def test_clear_history_finishes_if_daemon_exits_during_request(self):
+        with tempfile.TemporaryDirectory() as profile:
+            env = dict(os.environ, XDG_RUNTIME_DIR=profile, XDG_DATA_HOME=profile)
+            path = Path(profile) / "netwatch"
+            path.mkdir()
+            history = path / "history.json"
+            history.write_text("{}")
+            request = path / "clear-history"
+
+            with (path / "daemon.lock").open("w") as lock:
+                # The daemon has left its sample loop but still holds its process lock.
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                lock.write("12345")
+                lock.flush()
+                clear = subprocess.Popen([sys.executable, SCRIPT, "clear-history"], env=env,
+                                         stdout=subprocess.PIPE)
+                with clear:
+                    try:
+                        deadline = time.monotonic() + 3
+                        while not request.exists() and clear.poll() is None and time.monotonic() < deadline:
+                            time.sleep(0.01)
+                        self.assertTrue(request.exists())
+                    finally:
+                        fcntl.flock(lock, fcntl.LOCK_UN)
+                    output, _ = clear.communicate(timeout=5)
+
+            self.assertEqual(clear.returncode, 0)
+            self.assertTrue(json.loads(output)["ok"])
+            self.assertFalse(history.exists())
+            self.assertFalse(request.exists())
+
     def test_restart_replaces_collector_during_long_sampling_interval(self):
         with tempfile.TemporaryDirectory() as profile:
             env = dict(os.environ, XDG_RUNTIME_DIR=profile, XDG_DATA_HOME=profile)
