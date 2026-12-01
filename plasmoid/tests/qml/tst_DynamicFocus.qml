@@ -79,6 +79,9 @@ Item {
             keyClick(Qt.Key_Return);
             tryVerify(() => card.expanded);
             tryVerify(() => card.mapToItem(list, 0, card.height).y <= list.height + 1);
+            keyClick(Qt.Key_Escape);
+            verify(!card.expanded);
+            verify(button.activeFocus && button.visualFocus);
         }
     }
 }

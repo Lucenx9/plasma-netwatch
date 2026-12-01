@@ -26,8 +26,10 @@ PlasmaExtras.Representation {
     readonly property bool advanced: Plasmoid.configuration.advancedView
     readonly property var net: backend.live && backend.live.network ? backend.live.network : ({})
 
-    Layout.minimumWidth: Kirigami.Units.gridUnit * (advanced ? 48 : 20)
-    Layout.preferredWidth: Kirigami.Units.gridUnit * (advanced ? 54 : 23.5)
+    Layout.minimumWidth: advanced ? Kirigami.Units.gridUnit * 48 : Math.max(Kirigami.Units.gridUnit * 20,
+        Math.min(Kirigami.Units.gridUnit * 32, tabs.naturalWidth + tabs.leftPadding + tabs.rightPadding
+            + 2 * Kirigami.Units.smallSpacing))
+    Layout.preferredWidth: Math.max(Layout.minimumWidth, Kirigami.Units.gridUnit * (advanced ? 54 : 23.5))
     Layout.minimumHeight: Kirigami.Units.gridUnit * 24
     Layout.preferredHeight: Kirigami.Units.gridUnit * 33.5
 
@@ -172,8 +174,20 @@ PlasmaExtras.Representation {
                     visible: full.advanced && !full.backend.unavailable
                     spacing: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.smallSpacing
-                    ArrowRate { arrow: "↓"; arrowColor: full.backend.dlColor; text: Fmt.rate(full.backend.dl, full.backend.units) }
-                    ArrowRate { arrow: "↑"; arrowColor: full.backend.ulColor; text: Fmt.rate(full.backend.ul, full.backend.units) }
+                    RateValue {
+                        units: full.backend.units
+                        value: Fmt.rate(full.backend.dl, units)
+                        direction: "↓"
+                        directionColor: full.backend.dlColor
+                        pointSize: Kirigami.Theme.defaultFont.pointSize
+                    }
+                    RateValue {
+                        units: full.backend.units
+                        value: Fmt.rate(full.backend.ul, units)
+                        direction: "↑"
+                        directionColor: full.backend.ulColor
+                        pointSize: Kirigami.Theme.defaultFont.pointSize
+                    }
                 }
 
                 PlasmaComponents3.ToolButton {
@@ -384,12 +398,4 @@ PlasmaExtras.Representation {
         }
     }
 
-    component ArrowRate: RowLayout {
-        property string arrow
-        property color arrowColor
-        property alias text: lbl.text
-        spacing: Kirigami.Units.smallSpacing
-        PlasmaComponents3.Label { text: parent.arrow; color: parent.arrowColor; font.bold: true }
-        PlasmaComponents3.Label { id: lbl; font.features: { "tnum": 1 } }
-    }
 }

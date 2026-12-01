@@ -75,8 +75,24 @@ ColumnLayout {
     }
 
     function clockLabel(timestamp) {
-        const format = Math.floor(sampleStart) === Math.floor(sampleEnd) ? "HH:mm:ss.zzz" : "HH:mm:ss";
-        return Qt.formatTime(new Date(timestamp * 1000), format);
+        return formatTime(timestamp, Math.floor(sampleStart) === Math.floor(sampleEnd));
+    }
+
+    function formatTime(timestamp, milliseconds, locale = Qt.locale()) {
+        const shortTime = locale.timeFormat(Locale.ShortFormat);
+        // Mask literals while retaining token offsets into the original format.
+        const fields = shortTime.replace(/''|'[^']*'/g, literal => "x".repeat(literal.length));
+        const seconds = fields.match(/s+/);
+        const token = seconds ?? fields.match(/m+/);
+        const date = new Date(timestamp * 1000);
+        if (!token)
+            return Qt.formatTime(date, shortTime);
+
+        const separator = fields.match(/[hH]+([^a-zA-Z]+)m+/)?.[1] ?? ":";
+        const wholeSeconds = seconds ? "" : separator + "ss";
+        const fraction = milliseconds ? locale.decimalPoint + "zzz" : "";
+        const end = token.index + token[0].length;
+        return Qt.formatTime(date, shortTime.slice(0, end) + wholeSeconds + fraction + shortTime.slice(end));
     }
 
     function nearestSample(fraction) {
@@ -104,7 +120,7 @@ ColumnLayout {
         const second = Math.floor((endMs + offset) / 1000);
         const sharesSecond = [index - 1, index + 1].some(i =>
             Number.isSafeInteger(sampleOffsets?.[i]) && Math.floor((endMs + sampleOffsets[i]) / 1000) === second);
-        return Qt.formatTime(new Date(endMs + offset), sharesSecond ? "HH:mm:ss.zzz" : "HH:mm:ss");
+        return formatTime((endMs + offset) / 1000, sharesSecond);
     }
 
     spacing: Kirigami.Units.smallSpacing
@@ -134,9 +150,15 @@ ColumnLayout {
         readonly property real inset: Kirigami.Units.smallSpacing * 2
         readonly property real captionSpace: caption.visible ? caption.implicitHeight + Kirigami.Units.smallSpacing : 0
         readonly property real verticalInset: Math.ceil(maximum.implicitHeight / 2) + Kirigami.Units.smallSpacing
-        readonly property real labelWidth: Math.max(maximum.implicitWidth, midpoint.implicitWidth, baseline.implicitWidth)
+        readonly property real labelWidth: Math.ceil(Math.max(axisSample.advanceWidth, maximum.implicitWidth))
         readonly property color axisColor: Qt.alpha(Kirigami.Theme.textColor, 0.18)
         readonly property int axisUnit: chart.displayUnit(graph.maxValue)
+
+        TextMetrics {
+            id: axisSample
+            font: maximum.font
+            text: Fmt.rateWidthSample(chart.units)
+        }
 
         TrafficGraph {
             id: graph

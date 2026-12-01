@@ -48,6 +48,23 @@ Item {
             compare(navigation.count, 2);
         }
 
+        function test_narrowLocalizedTabsFit() {
+            const oldWidth = tabs.width;
+            const labels = Array.from({ length: tabs.count }, (_, i) => tabs.itemAt(i).text);
+            try {
+                tabs.width = 200;
+                ["Übersicht", "Netzwerkanwendungen", "Netzwerkverbindungen", "Verlauf"].forEach((label, i) => {
+                    tabs.itemAt(i).text = label;
+                });
+                verify(tabs.naturalWidth > tabs.roomForTabs);
+                const last = tabs.itemAt(tabs.count - 1);
+                tryVerify(() => last.x + last.width <= tabs.availableWidth + 0.5);
+            } finally {
+                tabs.width = oldWidth;
+                labels.forEach((label, i) => { tabs.itemAt(i).text = label; });
+            }
+        }
+
         function test_appDetailKeepsApplicationsTab() {
             tabs.view = "history";
             tabs.view = "app";

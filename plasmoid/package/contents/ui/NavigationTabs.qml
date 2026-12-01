@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import QtQuick
+import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
 
 PlasmaComponents3.TabBar {
@@ -21,8 +22,9 @@ PlasmaComponents3.TabBar {
             navigate(destination);
     }
 
-    readonly property real sparePerTab: Math.max(0, (availableWidth - overviewTab.implicitWidth
-        - appsTab.implicitWidth - connsTab.implicitWidth - historyTab.implicitWidth) / destinations.length)
+    readonly property real naturalWidth: overviewTab.implicitWidth + appsTab.implicitWidth
+        + connsTab.implicitWidth + historyTab.implicitWidth
+    readonly property real roomForTabs: Math.max(0, availableWidth - spacing * (destinations.length - 1))
 
     PageTab { id: overviewTab; text: i18n("Overview") }
     PageTab { id: appsTab; text: i18n("Applications"); onClicked: if (tabs.view === "app") tabs.navigate("apps") }
@@ -30,6 +32,11 @@ PlasmaComponents3.TabBar {
     PageTab { id: historyTab; text: i18n("History") }
 
     component PageTab: PlasmaComponents3.TabButton {
-        width: implicitWidth + tabs.sparePerTab
+        width: tabs.roomForTabs < tabs.naturalWidth
+            ? implicitWidth * tabs.roomForTabs / tabs.naturalWidth
+            : implicitWidth + (tabs.roomForTabs - tabs.naturalWidth) / tabs.destinations.length
+        PlasmaComponents3.ToolTip.text: text
+        PlasmaComponents3.ToolTip.visible: width < implicitWidth && (hovered || visualFocus)
+        PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
     }
 }

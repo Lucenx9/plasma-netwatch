@@ -105,8 +105,8 @@ Item {
             historyPage.range = "day";
             advanced.visible = true;
             try {
-                const lastStart = Qt.formatTime(new Date((start + 3600) * 1000), "HH:mm");
-                const midnight = Qt.formatTime(new Date(end * 1000), "HH:mm");
+                const lastStart = new Date((start + 3600) * 1000).toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
+                const midnight = new Date(end * 1000).toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
                 const expected = lastStart + " – " + midnight;
                 compare(historyPage.bars[1].tip, expected);
                 const strip = findChild(advanced, "hourlyBars");
