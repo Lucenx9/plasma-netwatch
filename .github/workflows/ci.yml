@@ -189,12 +189,17 @@ jobs:
         with:
           name: netwatch-widget
           path: /tmp/widget
+      - name: Select the Azure Ubuntu archive for x86_64
+        if: matrix.distro == 'ubuntu' && matrix.arch == 'x86_64'
+        run: |
+          sed -Ei 's#^URIs: https?://(archive|security)\.ubuntu\.com/ubuntu/?$#URIs: http://azure.archive.ubuntu.com/ubuntu/#' \
+            /etc/apt/sources.list.d/ubuntu.sources
       - name: Install Ubuntu packaging tools
         if: matrix.distro == 'ubuntu'
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          apt-get update -qq
+          apt-get update -qq --error-on=any
           apt-get install -y --no-install-recommends unzip apt-utils dpkg-dev gnupg systemd polkitd pkexec python3-apt
       - name: Install Fedora packaging tools
         if: matrix.distro == 'fedora'
