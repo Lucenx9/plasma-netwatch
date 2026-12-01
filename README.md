@@ -2,7 +2,7 @@
 
 NetWatch shows live download and upload rates in your KDE Plasma 6 panel. The widget lists traffic by application and shows active and recently closed connections. You can also compare usage with your monthly data limit.
 
-<img src="docs/media/netwatch-demo.gif" width="540" alt="NetWatch shows live rates, compares traffic by application, opens a Falkon connection, and shows daily totals in the weekly chart.">
+<img src="docs/media/netwatch-demo.gif" width="540" alt="NetWatch shows live rates, explains TCP socket counters, and displays traffic for Falkon, a recently closed connection, and daily totals in the weekly chart.">
 
 The demo uses sample traffic data.
 
