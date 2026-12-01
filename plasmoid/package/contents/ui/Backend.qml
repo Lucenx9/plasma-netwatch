@@ -24,7 +24,7 @@ Item {
     readonly property var cfg: Plasmoid.configuration
     readonly property string units: cfg.units
     readonly property real interval: _latest ? _latest.interval : Math.max(0.5, cfg.updateInterval)
-    readonly property bool available: _latest !== null && (_now - _latest.ts) < Math.max(6, interval * 5)
+    readonly property bool available: _latest !== null && Math.abs(_now - _latest.ts) < Math.max(6, interval * 5)
     readonly property bool waitingForSample: starting && !available
     readonly property bool unavailable: !available && !starting
     readonly property bool canTogglePause: available || paused
