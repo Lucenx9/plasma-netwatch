@@ -72,6 +72,27 @@ Item {
             tryVerify(() => Math.abs(legend.y - period.y) < period.height / 2);
         }
 
+        function test_historyTotalsFitLargeText() {
+            const previous = monitor.history;
+            advanced.visible = false;
+            historyPage.visible = true;
+            historyPage.width = 360;
+            const month = previous.data.all.month;
+            monitor.history = { data: { all: { month, totals: {
+                today: { rx: 999.9 * 1024**2, tx: 999.9 * 1024**2 },
+                week: { rx: 0, tx: 0 }, month: { rx: 0, tx: 0, start: month.start }
+            } } } };
+            try {
+                const row = findChild(historyPage, "historyTodayTotals");
+                verify(row);
+                const numbers = row.children[0].children.filter(label => label.text === "1000 MiB");
+                compare(numbers.length, 2);
+                tryVerify(() => numbers.every(label => label.contentWidth <= label.width + 0.5 && !label.truncated));
+            } finally {
+                monitor.history = previous;
+            }
+        }
+
         function test_missingHistoryInterfaceShowsOverallLimit() {
             const previous = monitor.history;
             historyPage.visible = true;

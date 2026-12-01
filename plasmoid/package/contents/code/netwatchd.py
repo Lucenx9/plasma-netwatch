@@ -26,6 +26,7 @@ The daemon uses socket diagnostics for other traffic. It reports any remaining b
 import argparse
 import collections
 import fcntl
+import functools
 import ipaddress
 import json
 import math
@@ -263,6 +264,7 @@ class NetName:
 
 TCP_STATES = {1: "Established", 2: "Connecting", 3: "Connecting", 4: "Closing", 5: "Closing",
               6: "Time wait", 7: "Closed", 8: "Close wait", 9: "Closing", 10: "Listen", 11: "Closing"}
+IPV4_LINK_LOCAL_MULTICAST = ipaddress.IPv4Network("224.0.0.0/24")
 
 def is_loopback(ip):
     try:
@@ -274,9 +276,14 @@ def is_loopback(ip):
 def is_lan(ip):
     try:
         a = ipaddress.ip_address(ip)
-        return a.is_private or a.is_link_local
     except ValueError:
         return False
+    if a.is_multicast:
+        if a.version == 4:
+            return a in IPV4_LINK_LOCAL_MULTICAST
+        # The low nibble of the second byte is the IPv6 multicast scope.
+        return (a.packed[1] & 0x0F) in (1, 2)
+    return a.is_private or a.is_link_local
 
 
 SERVICES = {22: "SSH", 53: "DNS", 80: "HTTP", 443: "HTTPS", 465: "SMTPS", 587: "SMTP", 993: "IMAPS",
@@ -508,15 +515,17 @@ class ProcInfo:
         rp = stat.rfind(")")
         fields = stat[rp + 2:].split()
         start = int(fields[19])
+        comm = stat[stat.find("(") + 1:rp]
+        try:
+            exe = os.readlink("/proc/%d/exe" % pid)
+        except OSError:
+            exe = None
         hit = self.cache.get(pid)
-        if hit and hit["_start"] == start:
+        # exec can change the executable and command line without changing the PID or start time.
+        if hit and (hit["_start"], hit["exe"], hit["comm"]) == (start, exe, comm):
             return hit
         info = {"_start": start, "pid": pid, "started": BOOT + start // HZ,
-                "comm": stat[stat.find("(") + 1:rp], "ppid": int(fields[1])}
-        try:
-            info["exe"] = os.readlink("/proc/%d/exe" % pid)
-        except OSError:
-            info["exe"] = None
+                "comm": comm, "exe": exe, "ppid": int(fields[1])}
         try:
             with open("/proc/%d/cmdline" % pid, "rb") as f:
                 argv = f.read().decode(errors="replace").removesuffix("\0").split("\0")
@@ -802,8 +811,8 @@ class Daemon:
         self.pend_host = collections.defaultdict(lambda: [0, 0])
         self.minute = None
         self.last_history = 0
-        self.last_history_attempt = 0
-        self.last_rollup = 0
+        self.last_history_attempt = -math.inf
+        self.last_rollup = -math.inf
         self.stop = threading.Event()
         self._load_today(self.started)
 
@@ -1010,10 +1019,10 @@ class Daemon:
             "apps": apps, "connections": conns,
         }
         write_atomic(LIVE, json.dumps(live, separators=(",", ":")))
-        if day_changed or now - self.last_history_attempt > 60:
-            if now - self.last_rollup > 3600:
+        if day_changed or clock - self.last_history_attempt > 60:
+            if clock - self.last_rollup > 3600:
                 self.hist.rollup(cfg)
-                self.last_rollup = now
+                self.last_rollup = clock
             self.write_history(now)
 
     @staticmethod
@@ -1143,6 +1152,7 @@ class Daemon:
         self.desk.refresh()
         self.covered_scopes = self.scope_metadata(window.scope_paths)
         my_uid = os.getuid()
+        process_info = functools.cache(self.procs.get)
         alive_pids = set()
         groups = {}   # key -> dict
         attributed = [0, 0]
@@ -1165,7 +1175,7 @@ class Daemon:
                 continue
             key = "%s-%d" % (s.proto, s.inode)
             pid = self.owner_cache.get(s.inode)
-            info = self.procs.get(pid) if pid else None
+            info = process_info(pid) if pid else None
             akey = meta = None
             if info:
                 alive_pids.add(pid)
@@ -1200,8 +1210,8 @@ class Daemon:
             }
             current[key] = conn
             covered = s.uid == my_uid and s.cgroup in self.covered_scopes
-            if covered and prev is not None and not returning:
-                # Only adjacent TCP samples describe this window alone.
+            if covered and not returning:
+                # The delta covers this window, including a new socket's first bytes.
                 visible = visible_scope_tcp[s.cgroup, s.rip]
                 visible[0] += drx
                 visible[1] += dtx
@@ -1316,7 +1326,7 @@ class Daemon:
         self.pend_host.clear()
 
     def write_history(self, now):
-        self.last_history_attempt = now
+        self.last_history_attempt = time.monotonic()
         cfg = self.cfg
         today = local_midnight(now)
         tomorrow = add_days(today, 1)
@@ -1412,6 +1422,7 @@ class Daemon:
 
     def run(self):
         log("netwatchd started (pid %d)" % os.getpid())
+        clear_request = os.path.join(RUN, "clear-history")
         self.heartbeat_mtime = self._mtime(HEARTBEAT)
         # Account for an old heartbeat at startup, then exclude time spent suspended.
         self.heartbeat_seen = time.monotonic() - max(0, time.time() - self.heartbeat_mtime)
@@ -1430,8 +1441,7 @@ class Daemon:
                     log("no widget is using netwatchd any more, exiting")
                     break
                 self.tick()
-                if os.path.exists(os.path.join(RUN, "clear-history")):
-                    os.unlink(os.path.join(RUN, "clear-history"))
+                if os.path.exists(clear_request):
                     self.hist.clear()
                     self.pend_if.clear()
                     self.pend_kinds.clear()
@@ -1442,6 +1452,8 @@ class Daemon:
                     self.host_today.clear()
                     self.today_if = collections.defaultdict(lambda: [0, 0])
                     self.write_history(time.time())
+                    with suppress(FileNotFoundError):
+                        os.unlink(clear_request)
                     log("history cleared")
             except Exception as e:  # keep running, but tell the widget
                 log("daemon iteration failed: %r" % e)
@@ -1465,7 +1477,7 @@ def daemon_pid():
         return None
     with os.fdopen(fd, "r") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
             try:
                 return int(lock.read().strip()) or -1
@@ -1537,23 +1549,30 @@ def cmd_ensure(args, restart=False):
 def cmd_daemon(_args):
     ensure_dirs()
     fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        return  # another instance is running
-    os.ftruncate(fd, 0)
-    d = Daemon()
+    with os.fdopen(fd, "r+") as lock:
+        # A concurrent PID probe can briefly hold a shared lock.
+        deadline = time.monotonic() + 0.25
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    return
+                time.sleep(0.01)
+        os.ftruncate(fd, 0)
+        d = Daemon()
 
-    def stop(*_):
-        d.stop.set()
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    os.write(fd, str(os.getpid()).encode())
-    try:
-        d.run()
-    except Exception as e:
-        log("fatal: %r" % e)
-        raise
+        def stop(*_):
+            d.stop.set()
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+        os.write(fd, str(os.getpid()).encode())
+        try:
+            d.run()
+        except Exception as e:
+            log("fatal: %r" % e)
+            raise
 
 
 def cmd_stop(_args):
@@ -1563,17 +1582,29 @@ def cmd_stop(_args):
     print(json.dumps({"ok": True, "pid": pid}))
 
 
+def wait_for_history_clear(request):
+    open(request, "w").close()
+    deadline = time.monotonic() + 30
+    while os.path.exists(request) and time.monotonic() < deadline:
+        if not daemon_pid():
+            return False
+        time.sleep(0.05)
+    with suppress(FileNotFoundError):
+        os.unlink(request)
+        sys.exit("The NetWatch daemon did not confirm that it cleared history.")
+    return True
+
+
 def cmd_clear(_args):
     ensure_dirs()
+    request = os.path.join(RUN, "clear-history")
     with open(os.path.join(RUN, "control.lock"), "a") as control:
         fcntl.flock(control, fcntl.LOCK_EX)
-        if daemon_pid():
-            open(os.path.join(RUN, "clear-history"), "w").close()
-        else:
+        if not daemon_pid() or not wait_for_history_clear(request):
             history = History(DB)
             with closing(history.db):
                 history.clear()
-            for snapshot in (HISTORY, LIVE):
+            for snapshot in (HISTORY, LIVE, request):
                 with suppress(FileNotFoundError):
                     os.unlink(snapshot)
     print(json.dumps({"ok": True}))

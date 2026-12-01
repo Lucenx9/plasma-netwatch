@@ -177,6 +177,21 @@ class SamplingTest(unittest.TestCase):
         daemon.flush()
         self.assertEqual(daemon.hist.app_today(daemon.day), {})
 
+    def test_scope_lan_filter_excludes_link_local_multicast(self):
+        daemon = self.daemon(includeLan=False)
+        self.scope_fixture([[], [
+            ("224.0.0.251", 0, 200), ("ff02::fb", 0, 300),
+            ("ff12::42", 0, 400), ("8.8.8.8", 0, 100),
+        ]])
+        daemon.tick()
+        self.now += 1
+        daemon.tick()
+
+        app = self.live()["apps"][0]
+        self.assertEqual(app["id"], "app:org.example.Player")
+        self.assertEqual(app["todayTx"], 100)
+        self.assertEqual(app["domains"], [["8.8.8.8", 100]])
+
     def test_filter_change_marks_both_collector_handoffs(self):
         daemon = self.daemon()
         self.scope_fixture([[], [], [], [], []])
@@ -301,6 +316,24 @@ class SamplingTest(unittest.TestCase):
         daemon.flush()
         self.assertEqual(daemon.hist.app_today(daemon.day)[app_id], (200, 0))
         self.assertEqual(daemon.hist.hosts_today(daemon.day)[app_id][peer], 200)
+
+    def test_returning_socket_does_not_lose_bytes_to_a_new_visible_socket(self):
+        daemon = self.daemon()
+        peer = "8.8.8.8"
+        cg = self.scope_fixture([[], [(peer, 100, 0)], None])
+        self.enterContext(patch.object(nw, "identify", return_value=("app:org.example.Player", {
+            "name": "Player", "icon": "player", "unknown": False, "flatpak": True})))
+
+        def sample(*counters):
+            self.sockets = [self.sock(rx, peer, inode)._replace(cgroup=cg) for inode, rx in counters]
+            daemon.tick()
+            self.now += 1
+            live = self.live()
+            return live["appCollector"], live["apps"][0]["todayRx"]
+
+        self.assertEqual(sample((42, 100)), ("socket", 0))
+        self.assertEqual(sample((43, 100)), ("cgroup", 100))
+        self.assertEqual(sample((42, 200), (43, 100)), ("socket", 200))
 
     def test_overflow_discards_ip_bytes_through_the_fallback_tcp_snapshot(self):
         daemon = self.daemon()
@@ -716,6 +749,29 @@ class SamplingTest(unittest.TestCase):
         self.now += 1
         daemon.tick()
         self.assertEqual(self.live()["historyTs"], self.history()["ts"])
+
+    def test_history_refresh_and_rollup_follow_elapsed_time_after_clock_correction(self):
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"test-ethernet": (0, 0)}
+        with (patch.object(nw, "iface_kind", return_value="ethernet"),
+              patch.object(nw.time, "monotonic", return_value=10) as clock,
+              patch.object(daemon.hist, "rollup", wraps=daemon.hist.rollup) as rollup):
+            daemon.tick()
+            first = self.history()["ts"]
+            rollup.assert_called_once()
+
+            self.now -= 3600
+            self.ifaces = {"test-ethernet": (600, 0)}
+            clock.return_value += 61
+            daemon.tick()
+            self.assertEqual(self.history()["ts"], first - 3600)
+            self.assertEqual(self.history()["data"]["all"]["totals"]["today"]["rx"], 600)
+            rollup.assert_called_once()
+
+            self.now += 3540
+            clock.return_value += 3540
+            daemon.tick()
+            self.assertEqual(rollup.call_count, 2)
 
     def test_boundary_samples_share_minute_and_day_of_measurement(self):
         self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))

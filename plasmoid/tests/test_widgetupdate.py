@@ -18,6 +18,22 @@ class TruncatedSocket:
 
 
 class UpdateTest(unittest.TestCase):
+    def test_invalid_cached_status_does_not_block_updates(self):
+        for damaged in ('{"checked":', 'null', '{"checked":"yesterday"}'):
+            for verb in ("tick", "update"):
+                with self.subTest(damaged=damaged, verb=verb), tempfile.TemporaryDirectory() as directory:
+                    config = Path(directory) / "config.json"
+                    state = Path(directory) / "cache.json"
+                    state.write_text(damaged)
+                    with (patch.object(updater, "paths", return_value=(config, state)),
+                          patch.object(updater, "user_install", return_value=True),
+                          patch.object(updater, "metadata", return_value="1.0.0"),
+                          patch.object(updater, "check_release", return_value={"result": "current"}) as check):
+                        self.assertTrue(updater.action("status")["direct"])
+                        self.assertEqual(updater.action(verb)["result"], "current")
+                        check.assert_called_once_with(verb == "tick")
+                    self.assertEqual(json.loads(state.read_text())["result"], "current")
+
     def test_truncated_download_records_error_and_throttles_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

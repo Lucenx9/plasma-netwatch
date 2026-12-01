@@ -126,16 +126,21 @@ ColumnLayout {
                 Keys.onEnterPressed: clicked()
                 Keys.onUpPressed: moveFocus(-1)
                 Keys.onDownPressed: moveFocus(1)
+                Keys.onTabPressed: event => event.accepted = moveFocus(1)
+                Keys.onBacktabPressed: event => event.accepted = moveFocus(-1)
                 function moveFocus(step) {
-                    for (let next = index + step; next >= 0 && next < page.apps.length; next += step) {
-                        if (!page.apps[next].unattributed) {
-                            list.currentIndex = next;
-                            list.positionViewAtIndex(next, ListView.Contain);
-                            list.forceLayout();
-                            list.itemAtIndex(next)?.forceActiveFocus(Qt.TabFocusReason);
-                            return;
-                        }
-                    }
+                    const next = list.model.adjacentItemIndex(index, step, app => !app.unattributed);
+                    if (next === index)
+                        return false;
+                    list.currentIndex = next;
+                    list.positionViewAtIndex(next, ListView.Contain);
+                    list.forceLayout();
+                    const target = list.itemAtIndex(next);
+                    if (!target)
+                        return false;
+                    target.forceActiveFocus(Qt.TabFocusReason);
+                    target.focusReason = Qt.TabFocusReason;
+                    return true;
                 }
                 ListView.onPooled: {
                     if (activeFocus)

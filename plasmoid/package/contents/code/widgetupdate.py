@@ -47,6 +47,16 @@ def read(path):
         return {}
 
 
+def read_cached_status(path):
+    try:
+        state = read(path)
+    except ValueError:
+        return {}
+    if not isinstance(state, dict) or type(state.get("checked", 0)) is not int:
+        return {}
+    return state
+
+
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as temp:
@@ -146,7 +156,7 @@ def check_updates(state, scheduled, enabled):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"result": "busy"}
-        last = read(state)
+        last = read_cached_status(state)
         now = int(time.time())
         checked_recently = 0 <= now - last.get("checked", 0) < INTERVAL
         automatic_check_due = enabled and not checked_recently
@@ -166,7 +176,7 @@ def action(verb):
         automatic = verb == "on"
         write(config, {"automatic": automatic})
     if verb in ("status", "on", "off"):
-        result = read(state)
+        result = read_cached_status(state)
     elif verb in ("tick", "update"):
         result = check_updates(state, scheduled=verb == "tick", enabled=automatic)
     else:

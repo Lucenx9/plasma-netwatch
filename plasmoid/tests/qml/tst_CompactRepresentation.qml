@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtTest
+import org.kde.kirigami as Kirigami
 import org.kde.plasma.core as PlasmaCore
 import "../../package/contents/ui" as NetWatch
 
@@ -173,8 +174,9 @@ Item {
 
         function test_graphFitsLargeSquare() {
             config.panelDisplay = "graph";
-            compact.width = 128;
-            compact.height = 128;
+            const size = Math.max(128, Math.ceil(Kirigami.Theme.smallFont.pixelSize * 8));
+            compact.width = size;
+            compact.height = size;
             verify(waitForPolish(compact.Window.window));
             compare(compact.mode, "graph");
             verifyBounds();

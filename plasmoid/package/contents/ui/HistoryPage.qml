@@ -254,14 +254,30 @@ PlasmaComponents3.ScrollView {
             implicitHeight: tbl.implicitHeight
 
             readonly property var t: page.rangeData ? page.rangeData.totals : null
+            readonly property string receivedTitle: i18n("Received")
+            readonly property string sentTitle: i18n("Sent")
+            readonly property real columnWidth: Math.ceil(Math.max(
+                totalsHeaderMetrics.advanceWidth(receivedTitle), totalsHeaderMetrics.advanceWidth(sentTitle),
+                totalsValueMetrics.advanceWidth))
+
+            FontMetrics {
+                id: totalsHeaderMetrics
+                font: Kirigami.Theme.smallFont
+            }
+            TextMetrics {
+                id: totalsValueMetrics
+                font: Kirigami.Theme.defaultFont
+                text: Fmt.decimal(88.88, 2) + (page.units === "binary" ? " MiB" : " MB")
+            }
 
             ColumnLayout {
                 id: tbl
                 width: parent.width
                 spacing: 0
-                TotalsRow { header: true; c1: i18n("Period"); c2: i18n("Received"); c3: i18n("Sent") }
+                TotalsRow { header: true; c1: i18n("Period"); c2: totalsBox.receivedTitle; c3: totalsBox.sentTitle }
                 Kirigami.Separator { Layout.fillWidth: true; opacity: 0.6 }
                 TotalsRow {
+                    objectName: "historyTodayTotals"
                     readonly property var v: totalsBox.t ? totalsBox.t.today : null
                     c1: i18n("Today"); c2: v ? Fmt.bytes(v.rx, page.units) : "—"; c3: v ? Fmt.bytes(v.tx, page.units) : "—"
                 }
@@ -301,11 +317,13 @@ PlasmaComponents3.ScrollView {
     }
 
     component TotalsRow: Rectangle {
+        id: totalRow
         property bool header: false
         property bool alt: false
         property string c1
         property string c2
         property string c3
+        readonly property real valueWidth: Math.max(0, Math.min(totalsBox.columnWidth, (r.width - r.spacing * 2) / 3))
         Layout.fillWidth: true
         implicitHeight: r.implicitHeight + Kirigami.Units.smallSpacing * 2
         color: alt ? Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.03) : "transparent"
@@ -314,9 +332,23 @@ PlasmaComponents3.ScrollView {
             anchors.fill: parent
             anchors.leftMargin: Kirigami.Units.smallSpacing * 2
             anchors.rightMargin: Kirigami.Units.smallSpacing * 2
-            PlasmaComponents3.Label { Layout.fillWidth: true; text: c1; font.pointSize: header ? Kirigami.Theme.smallFont.pointSize : Kirigami.Theme.defaultFont.pointSize; font.features: { "tnum": 1 }; opacity: header ? 0.75 : 1 }
-            PlasmaComponents3.Label { Layout.preferredWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight; text: c2; font.pointSize: header ? Kirigami.Theme.smallFont.pointSize : Kirigami.Theme.defaultFont.pointSize; font.features: { "tnum": 1 }; opacity: header ? 0.75 : 1 }
-            PlasmaComponents3.Label { Layout.preferredWidth: Kirigami.Units.gridUnit * 4; horizontalAlignment: Text.AlignRight; text: c3; font.pointSize: header ? Kirigami.Theme.smallFont.pointSize : Kirigami.Theme.defaultFont.pointSize; font.features: { "tnum": 1 }; opacity: header ? 0.75 : 1 }
+            TotalsLabel { header: totalRow.header; Layout.fillWidth: true; text: totalRow.c1 }
+            TotalsLabel { header: totalRow.header; columnWidth: totalRow.valueWidth; text: totalRow.c2 }
+            TotalsLabel { header: totalRow.header; columnWidth: totalRow.valueWidth; text: totalRow.c3 }
         }
+    }
+
+    component TotalsLabel: PlasmaComponents3.Label {
+        required property bool header
+        property real columnWidth: -1
+        Layout.minimumWidth: Math.max(0, columnWidth)
+        Layout.preferredWidth: columnWidth
+        Layout.maximumWidth: columnWidth
+        horizontalAlignment: columnWidth < 0 ? Text.AlignLeft : Text.AlignRight
+        font.family: header ? Kirigami.Theme.smallFont.family : Kirigami.Theme.defaultFont.family
+        font.pointSize: header ? Kirigami.Theme.smallFont.pointSize : Kirigami.Theme.defaultFont.pointSize
+        font.features: { "tnum": 1 }
+        opacity: header ? 0.75 : 1
+        elide: Text.ElideRight
     }
 }

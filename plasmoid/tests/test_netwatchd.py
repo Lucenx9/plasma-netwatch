@@ -21,6 +21,30 @@ nw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nw)
 
 
+class DaemonStartupTest(unittest.TestCase):
+    def test_daemon_starts_when_a_pid_probe_releases_the_lock(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        lock_path = root / "daemon.lock"
+        with lock_path.open("w") as probe:
+            nw.fcntl.flock(probe, nw.fcntl.LOCK_SH)
+            with (patch.object(nw, "LOCK", str(lock_path)),
+                  patch.object(nw, "ensure_dirs"),
+                  patch.object(nw, "Daemon") as daemon,
+                  patch.object(nw.signal, "signal"),
+                  patch.object(nw.time, "sleep", side_effect=lambda _: nw.fcntl.flock(probe, nw.fcntl.LOCK_UN))):
+                nw.cmd_daemon(None)
+            daemon.return_value.run.assert_called_once()
+            self.assertEqual(lock_path.read_text(), str(os.getpid()))
+
+    def test_pid_probe_does_not_read_a_stale_pid_while_another_probe_runs(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        lock_path = root / "daemon.lock"
+        lock_path.write_text("12345")
+        with lock_path.open() as probe, patch.object(nw, "LOCK", str(lock_path)):
+            nw.fcntl.flock(probe, nw.fcntl.LOCK_SH)
+            self.assertIsNone(nw.daemon_pid())
+
+
 class ScopeTest(unittest.TestCase):
     def cg(self, unit):
         return "0::/user.slice/user-1000.slice/user@1000.service/app.slice/" + unit
@@ -48,6 +72,23 @@ class ScopeTest(unittest.TestCase):
 
 
 class ProcInfoTest(unittest.TestCase):
+    def test_reads_new_executable_when_process_execs_without_changing_pid(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "stat").write_text("42 (worker) S 1 " + "0 " * 17 + "100 0\n")
+        cmdline = root / "cmdline"
+        cmdline.write_bytes(b"python3\0worker.py\0")
+
+        def open_process_file(path, *args, **kwargs):
+            return (root / Path(path).name).open(*args, **kwargs)
+
+        with (patch.object(nw, "open", side_effect=open_process_file, create=True),
+              patch.object(nw.os, "readlink", side_effect=["/usr/bin/python3", "/usr/bin/cat"])):
+            processes = nw.ProcInfo()
+            self.assertEqual(processes.get(42)["exe"], "/usr/bin/python3")
+            cmdline.write_bytes(b"cat\0")
+            info = processes.get(42)
+            self.assertEqual((info["exe"], info["cmd"]), ("/usr/bin/cat", "cat"))
+
     def test_reads_process_info_when_comm_ends_with_truncated_utf8(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         stat = folder / "stat"

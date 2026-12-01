@@ -99,6 +99,16 @@ ColumnLayout {
             bottomMargin: Kirigami.Units.smallSpacing
             spacing: 1
 
+            function moveFocus(index, step) {
+                const next = rowModel.adjacentItemIndex(index, step);
+                if (next === index)
+                    return;
+                currentIndex = next;
+                positionViewAtIndex(next, ListView.Contain);
+                forceLayout();
+                itemAtIndex(next)?.item?.focusButton();
+            }
+
             delegate: Loader {
                 required property int index
                 required property string payload
@@ -156,14 +166,17 @@ ColumnLayout {
                 }
             })
             readonly property bool closed: !!c.closedAt
+            function focusButton() {
+                connectionButton.forceActiveFocus(Qt.TabFocusReason);
+                connectionButton.focusReason = Qt.TabFocusReason;
+            }
             Keys.onEscapePressed: event => {
                 if (!card.expanded) {
                     event.accepted = false;
                     return;
                 }
                 page.expandedId = "";
-                connectionButton.forceActiveFocus(Qt.TabFocusReason);
-                connectionButton.focusReason = Qt.TabFocusReason;
+                card.focusButton();
             }
             implicitHeight: col.implicitHeight
             radius: Kirigami.Units.cornerRadius / 2
@@ -188,8 +201,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
-                    Keys.onUpPressed: list.currentIndex = rowModel.adjacentItemIndex(index, -1)
-                    Keys.onDownPressed: list.currentIndex = rowModel.adjacentItemIndex(index, 1)
+                    Keys.onUpPressed: list.moveFocus(index, -1)
+                    Keys.onDownPressed: list.moveFocus(index, 1)
                     onClicked: page.expandedId = card.expanded ? "" : card.c.id
                     text: card.c.host || Fmt.ipPort(card.c.ip, card.c.port)
                     Accessible.description: (card.c.appName ? card.c.appName + " · " : "") + card.c.proto

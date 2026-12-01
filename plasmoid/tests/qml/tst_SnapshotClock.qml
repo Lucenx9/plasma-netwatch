@@ -61,6 +61,21 @@ TestCase {
         }
     }
 
+    function test_clockRewindDoesNotKeepAbandonedSnapshotAvailable() {
+        const previous = monitor.nextTimestamp;
+        monitor.poll();
+        verify(monitor.available);
+        try {
+            monitor.nextTimestamp = Math.floor(Date.now() / 1000) + 600;
+            monitor.poll();
+            verify(monitor.unavailable);
+        } finally {
+            monitor.nextTimestamp = previous;
+            monitor.poll();
+        }
+        verify(monitor.available);
+    }
+
     function test_pauseAndReopen() {
         monitor.poll();
         const shown = monitor.now;

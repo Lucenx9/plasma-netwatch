@@ -57,6 +57,32 @@ Item {
             snapshot([], []);
             tryVerify(() => findChild(popup, "sidebar-all").activeFocus);
         }
+        function test_arrowNavigationKeepsVisualFocus_data() {
+            return [
+                { tag: "connections", advanced: false, first: "connection-c0", second: "connection-c1" },
+                { tag: "sidebar", advanced: true, first: "sidebar-all", second: "sidebar-browser" },
+                { tag: "advanced-connections", advanced: true, first: "advanced-connection-c0", second: "advanced-connection-c2" }
+            ];
+        }
+        function test_arrowNavigationKeepsVisualFocus(data) {
+            const connections = Array.from({length: 3}, (_, i) => ({
+                id: "c" + i, app: i === 1 ? "" : "browser", appName: i === 1 ? "" : "Browser",
+                ip: "8.8.8.8", port: 443, proto: "TCP", state: "Established", local: "192.168.1.2",
+                localPort: 50000, rx: 10000, tx: 1000, since: monitor._now, dl: 1000 - i, ul: 100
+            }));
+            snapshot(monitor.apps, connections);
+            Plasmoid.configuration.advancedView = data.advanced;
+            popup.view = "conns";
+            tryVerify(() => findChild(popup, data.second)?.visible);
+            const first = findChild(popup, data.first);
+            const second = findChild(popup, data.second);
+            first.forceActiveFocus(Qt.TabFocusReason);
+            verify(first.visualFocus);
+            keyClick(Qt.Key_Down);
+            verify(second.activeFocus && second.visualFocus);
+            keyClick(Qt.Key_Up);
+            verify(first.activeFocus && first.visualFocus);
+        }
         function test_expandedConnectionStaysInViewport() {
             const connections = [];
             for (let i = 0; i < 20; ++i)

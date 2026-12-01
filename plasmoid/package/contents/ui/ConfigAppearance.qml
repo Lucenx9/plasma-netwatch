@@ -152,16 +152,32 @@ SettingsPage {
         }
 
         ColumnLayout {
-            Kirigami.FormData.label: i18n("Sampling interval:")
+            Kirigami.FormData.label: i18n("Sampling interval (seconds):")
             Kirigami.FormData.buddyFor: interval
             QQC2.SpinBox {
                 id: interval
+                objectName: "samplingInterval"
                 from: 5
                 to: 100
                 stepSize: 5
+                editable: true
                 value: Math.round(page.cfg_updateInterval * 10)
                 onValueModified: page.cfg_updateInterval = value / 10
-                textFromValue: (v, locale) => i18nc("seconds", "%1 s", Fmt.decimal(v / 10, v % 10 ? 1 : 0, locale))
+                validator: DoubleValidator {
+                    locale: interval.locale.name
+                    bottom: interval.from / 10
+                    top: interval.to / 10
+                    decimals: 1
+                    notation: DoubleValidator.StandardNotation
+                }
+                textFromValue: (v, locale) => Fmt.decimal(v / 10, v % 10 ? 1 : 0, locale)
+                valueFromText: (text, locale) => {
+                    try {
+                        return text.trim() ? Math.round(Number.fromLocaleString(locale, text) * 10) : interval.value;
+                    } catch (error) {
+                        return interval.value;
+                    }
+                }
             }
             QQC2.Label {
                 text: i18n("Applies to all NetWatch widgets for this user.")
