@@ -16,7 +16,8 @@ PlasmaComponents3.ScrollView {
 
     readonly property int gutter: Kirigami.Units.smallSpacing * 3
     readonly property string units: backend.units
-    readonly property var topApps: backend.apps.slice().sort((a, b) => b.dl - a.dl).slice(0, 4)
+    readonly property var topApps: backend.apps.slice().sort((a, b) =>
+        (b.dl + b.ul) - (a.dl + a.ul) || a.id.localeCompare(b.id)).slice(0, 4)
     readonly property real topMax: Fmt.maxOf(topApps.map(a => a.dl + a.ul), 1)
 
     contentWidth: availableWidth
@@ -40,8 +41,7 @@ PlasmaComponents3.ScrollView {
                     required property int index
                     readonly property bool download: index === 0
                     readonly property real peak: Fmt.maxOf(download ? page.backend.dlHist : page.backend.ulHist, 0)
-                    readonly property real today: page.backend.live
-                        ? (download ? page.backend.live.todayRx : page.backend.live.todayTx) : 0
+                    readonly property real today: (download ? page.backend.live?.todayRx : page.backend.live?.todayTx) ?? 0
                     readonly property string peakText: Fmt.rate(peak, page.units)
                     readonly property string todayText: Fmt.bytes(today, page.units)
                     Layout.fillWidth: true
@@ -68,19 +68,8 @@ PlasmaComponents3.ScrollView {
                         font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.7
                         font.features: { "tnum": 1 }
                     }
-                    PlasmaComponents3.Label {
-                        Layout.fillWidth: true
-                        text: width >= summary.advanceWidth
-                            ? summary.text : i18n("Peak %1\nToday %2", metric.peakText, metric.todayText)
-                        font: Kirigami.Theme.smallFont
-                        opacity: 0.75
-                        elide: Text.ElideRight
-                    }
-                    TextMetrics {
-                        id: summary
-                        text: i18n("Peak %1 · Today %2", metric.peakText, metric.todayText)
-                        font: Kirigami.Theme.smallFont
-                    }
+                    MetricDetail { text: i18n("Peak %1", metric.peakText) }
+                    MetricDetail { text: i18n("Today %1", metric.todayText) }
                 }
             }
         }
@@ -93,8 +82,8 @@ PlasmaComponents3.ScrollView {
             sampleStart: page.backend.live?.hist?.sampleStart ?? 0
             sampleEnd: page.backend.live?.hist?.sampleEnd ?? 0
             sampleOffsets: page.backend.live?.hist?.sampleOffsets ?? []
-            plotHeight: Math.max(Kirigami.Units.gridUnit * 4.4, Math.min(Kirigami.Units.gridUnit * 6.5,
-                                 page.height * 0.24))
+            plotHeight: Math.max(Kirigami.Units.gridUnit * 4.4, Math.min(Kirigami.Units.gridUnit * 8,
+                                 page.height * 0.28))
             dl: page.backend.dlHist
             ul: page.backend.ulHist
             dlColor: page.backend.dlColor
@@ -143,25 +132,28 @@ PlasmaComponents3.ScrollView {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 3
+                            spacing: Kirigami.Units.smallSpacing
                             RowLayout {
                                 Layout.fillWidth: true
                                 PlasmaComponents3.Label {
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
                                     text: row.modelData.name
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                     color: Kirigami.Theme.textColor
                                 }
-                                PlasmaComponents3.Label {
-                                    textFormat: Text.StyledText
-                                    text: Fmt.directionPair(Fmt.rate(row.modelData.dl, page.units), Fmt.rate(row.modelData.ul, page.units),
-                                                            page.backend.dlColor, page.backend.ulColor)
-                                    font.family: Kirigami.Theme.smallFont.family
-                                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                    font.features: { "tnum": 1 }
-                                    opacity: 0.75
-                                    color: Kirigami.Theme.textColor
+                                RateValue {
+                                    units: page.units
+                                    value: Fmt.rate(row.modelData.dl, units)
+                                    direction: "↓"
+                                    directionColor: page.backend.dlColor
+                                }
+                                RateValue {
+                                    units: page.units
+                                    value: Fmt.rate(row.modelData.ul, units)
+                                    direction: "↑"
+                                    directionColor: page.backend.ulColor
                                 }
                             }
                             StackedBar {
@@ -195,5 +187,14 @@ PlasmaComponents3.ScrollView {
             text: i18n("Per-application monitoring is off")
             explanation: i18n("NetWatch only counts interface totals. Turn on per-application attribution in the Monitoring settings.")
         }
+    }
+
+    component MetricDetail: PlasmaComponents3.Label {
+        Layout.fillWidth: true
+        font.family: Kirigami.Theme.smallFont.family
+        font.pointSize: Kirigami.Theme.smallFont.pointSize
+        font.features: { "tnum": 1 }
+        opacity: 0.85
+        elide: Text.ElideRight
     }
 }

@@ -260,11 +260,9 @@ ColumnLayout {
                                     details: " · " + crow.modelData.proto + " · " + crow.modelData.state
                                 }
                             }
-                            PlasmaComponents3.Label {
-                                text: crow.rateText
-                                font: Kirigami.Theme.smallFont
-                                opacity: 0.75
-                                color: Kirigami.Theme.textColor
+                            RateValue {
+                                units: page.units
+                                value: crow.rateText
                             }
                         }
                     }

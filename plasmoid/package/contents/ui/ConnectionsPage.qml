@@ -156,6 +156,15 @@ ColumnLayout {
                 }
             })
             readonly property bool closed: !!c.closedAt
+            Keys.onEscapePressed: event => {
+                if (!card.expanded) {
+                    event.accepted = false;
+                    return;
+                }
+                page.expandedId = "";
+                connectionButton.forceActiveFocus(Qt.TabFocusReason);
+                connectionButton.focusReason = Qt.TabFocusReason;
+            }
             implicitHeight: col.implicitHeight
             radius: Kirigami.Units.cornerRadius / 2
             color: expanded ? Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.04) : "transparent"
@@ -218,14 +227,9 @@ ColumnLayout {
                                          + (card.c.appName || (card.c.user ? i18n("user %1", card.c.user) : i18n("Unknown process")))
                             }
                         }
-                        PlasmaComponents3.Label {
-                            Layout.minimumWidth: Kirigami.Units.gridUnit * 3.5
-                            horizontalAlignment: Text.AlignRight
-                            text: card.closed || card.c.rx === null ? "—" : Fmt.rate(card.c.dl + card.c.ul, page.units)
-                            font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.05
-                            font.features: { "tnum": 1 }
-                            opacity: 0.75
-                            color: Kirigami.Theme.textColor
+                        RateValue {
+                            units: page.units
+                            value: card.closed || card.c.rx === null ? "—" : Fmt.rate(card.c.dl + card.c.ul, units)
                         }
                     }
                 }
@@ -251,14 +255,14 @@ ColumnLayout {
                         Val { text: Fmt.ipPort(card.c.local, card.c.localPort); mono: true }
                         Key { text: i18n("State") }
                         Val {
-                            text: card.closed ? card.c.state + " · " + Fmt.ago(page.backend.now - card.c.closedAt)
+                            text: card.closed ? card.c.state + " · " + i18n("%1 ago", Fmt.duration(page.backend.now - card.c.closedAt, i18nc))
                                               : card.c.state + (card.c.lan ? " · " + i18n("local network") : "")
                         }
                         Key { text: i18n("Duration") }
                         Val {
                             readonly property real end: card.closed ? card.c.closedAt : page.backend.now
-                            text: (card.c.sinceApprox ? i18nc("duration is at least", "at least %1", Fmt.duration(end - card.c.since))
-                                                      : Fmt.duration(end - card.c.since))
+                            readonly property string duration: Fmt.duration(end - card.c.since, i18nc)
+                            text: (card.c.sinceApprox ? i18nc("duration is at least", "at least %1", duration) : duration)
                         }
                         Key { text: i18n("Transferred") }
                         Val {

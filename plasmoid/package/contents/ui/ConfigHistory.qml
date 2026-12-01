@@ -125,6 +125,7 @@ SettingsPage {
                 Accessible.name: parent.Kirigami.FormData.label
                 readonly property var keys: [30, 90, 365, 730, 0]
                 model: [i18n("30 days"), i18n("90 days"), i18n("1 year"), i18n("2 years"), i18n("Forever")]
+                implicitContentWidthPolicy: QQC2.ComboBox.WidestText
                 currentIndex: Math.max(0, keys.indexOf(page.cfg_historyRetentionDays))
                 onActivated: index => page.cfg_historyRetentionDays = keys[index]
             }
@@ -138,6 +139,8 @@ SettingsPage {
                 Accessible.name: parent.Kirigami.FormData.label
                 readonly property var keys: [24, 48, 168]
                 model: [i18n("Per minute for 24 hours"), i18n("Per minute for 48 hours"), i18n("Per minute for 7 days")]
+                implicitContentWidthPolicy: QQC2.ComboBox.WidestText
+                Layout.maximumWidth: page.hintWidth
                 currentIndex: Math.max(0, keys.indexOf(page.cfg_minuteResolutionHours))
                 onActivated: index => page.cfg_minuteResolutionHours = keys[index]
             }

@@ -109,8 +109,6 @@ RowLayout {
         Kirigami.Units.gridUnit * 10.2,
         Math.min(Kirigami.Units.gridUnit * 11.5, width * 0.215)
     ))
-    readonly property bool showProto: width >= Kirigami.Units.gridUnit * 50
-
     readonly property real processColWidth: Math.ceil(Math.max(
         smallFontMetrics.advanceWidth(i18n("Process") + " ▾"),
         Kirigami.Units.iconSizes.small + Kirigami.Units.smallSpacing + cellMetrics.averageCharacterWidth * 14
@@ -127,10 +125,7 @@ RowLayout {
         smallFontMetrics.advanceWidth(i18n("State") + " ▾"),
         smallCellMetrics.advanceWidth(i18n("Established"))
     )) + Kirigami.Units.smallSpacing
-    readonly property real rateSampleWidth: Math.max(
-        cellMetrics.advanceWidth(Fmt.rate(999000, units)),
-        cellMetrics.advanceWidth(Fmt.rate(9.99e6, units))
-    )
+    readonly property real rateSampleWidth: cellMetrics.advanceWidth(Fmt.rateWidthSample(units))
     readonly property real downColWidth: Math.ceil(Math.max(
         smallFontMetrics.advanceWidth(i18n("Down") + " ▾"),
         rateSampleWidth
@@ -153,6 +148,11 @@ RowLayout {
         smallFontMetrics.advanceWidth(i18n("Remote host") + " ▾"),
         cellMetrics.averageCharacterWidth * 12
     ))
+    readonly property real optionalColumnRoom: width - sidebarWidth - 2 * contentInset - Kirigami.Units.largeSpacing
+        - processColWidth - hostMinWidth - downColWidth - upColWidth - 3 * colSpacing
+    readonly property bool showState: optionalColumnRoom >= stateColWidth + colSpacing
+    readonly property bool showAddress: optionalColumnRoom >= stateColWidth + addressColWidth + 2 * colSpacing
+    readonly property bool showProto: optionalColumnRoom >= stateColWidth + addressColWidth + protoColWidth + 3 * colSpacing
 
     spacing: 0
 
@@ -331,17 +331,17 @@ RowLayout {
                     font: Kirigami.Theme.smallFont
                     opacity: 0.75
                 }
-                PlasmaComponents3.Label {
-                    textFormat: Text.StyledText
-                    text: "<font color=\"" + adv.backend.dlColor + "\"><b>↓</b></font> " + Fmt.rate(Fmt.maxOf(adv.chartDl, 0), adv.units)
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                    font.features: { "tnum": 1 }
+                RateValue {
+                    units: adv.units
+                    value: Fmt.rate(Fmt.maxOf(adv.chartDl, 0), units)
+                    direction: "↓"
+                    directionColor: adv.backend.dlColor
                 }
-                PlasmaComponents3.Label {
-                    textFormat: Text.StyledText
-                    text: "<font color=\"" + adv.backend.ulColor + "\"><b>↑</b></font> " + Fmt.rate(Fmt.maxOf(adv.chartUl, 0), adv.units)
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                    font.features: { "tnum": 1 }
+                RateValue {
+                    units: adv.units
+                    value: Fmt.rate(Fmt.maxOf(adv.chartUl, 0), units)
+                    direction: "↑"
+                    directionColor: adv.backend.ulColor
                 }
             }
         }
@@ -380,9 +380,9 @@ RowLayout {
                 spacing: adv.colSpacing
                 HeaderCell { idx: 0; key: "process"; title: i18n("Process") }
                 HeaderCell { idx: 1; key: "host"; title: i18n("Remote host") }
-                HeaderLabel { idx: 2; text: i18n("Address") }
+                HeaderLabel { idx: 2; text: i18n("Address"); visible: adv.showAddress }
                 HeaderCell { idx: 3; key: "proto"; title: i18n("Proto"); visible: adv.showProto }
-                HeaderCell { idx: 4; key: "state"; title: i18n("State") }
+                HeaderCell { idx: 4; key: "state"; title: i18n("State"); visible: adv.showState }
                 HeaderCell { idx: 5; key: "down"; title: i18n("Down"); alignRight: true }
                 HeaderCell { idx: 6; key: "up"; title: i18n("Up"); alignRight: true }
             }
@@ -405,6 +405,7 @@ RowLayout {
                     id: trow
                     objectName: "advanced-connection-" + modelData.id
                     Accessible.name: [modelData.appName, modelData.host || modelData.ip, modelData.proto].filter(Boolean).join(", ")
+                    Accessible.description: [Fmt.ipPort(modelData.ip, modelData.port), modelData.state].filter(Boolean).join(", ")
                     required property int index
                     required property string payload
                     readonly property var modelData: JSON.parse(payload)
@@ -444,8 +445,10 @@ RowLayout {
                         + Fmt.ipPort(modelData.ip, modelData.port)
                         + (modelData.proto ? " · " + modelData.proto : "")
                         + (modelData.svc ? " · " + modelData.svc : "")
+                        + (modelData.state ? " · " + modelData.state : "")
                         + (modelData.pid ? "\n" + i18n("PID %1", String(modelData.pid)) : "")
-                    PlasmaComponents3.ToolTip.visible: hovered && !cellTipActive
+                    PlasmaComponents3.ToolTip.visible: (hovered && !cellTipActive)
+                        || (visualFocus && !(adv.showAddress && adv.showState && adv.showProto))
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay * 2
                     contentItem: RowLayout {
                         spacing: adv.colSpacing
@@ -475,6 +478,7 @@ RowLayout {
                         FixedCell {
                             id: addrCell
                             column: 2
+                            visible: adv.showAddress
                             text: Fmt.ipPort(trow.modelData.ip, trow.modelData.port)
                             font.family: "monospace"
                             opacity: 0.85
@@ -491,7 +495,10 @@ RowLayout {
                         FixedCell {
                             id: stateCell
                             column: 4
-                            text: trow.modelData.closedAt ? trow.modelData.state + " · " + Fmt.ago(adv.backend.now - trow.modelData.closedAt) : trow.modelData.state
+                            visible: adv.showState
+                            text: trow.modelData.closedAt
+                                ? trow.modelData.state + " · " + i18n("%1 ago", Fmt.duration(adv.backend.now - trow.modelData.closedAt, i18nc))
+                                : trow.modelData.state
                             opacity: 0.85
                             small: true
                         }
@@ -614,9 +621,21 @@ RowLayout {
                         }
                     }
 
-                    Item {
+                    HistoryPlot {
+                        id: hourlyPlot
                         Layout.fillWidth: true
                         Layout.preferredHeight: Kirigami.Units.gridUnit * 2.6
+                        periods: strip.bars
+                        Accessible.name: i18n("Traffic today, by hour")
+                        describePeriod: index => {
+                            const bar = periods[index];
+                            if (!bar)
+                                return "";
+                            const time = Fmt.hourlyRange(dayRow.day, index);
+                            return bar.future ? i18n("%1\nLater today", time)
+                                : i18n("%1\nReceived %2, sent %3", time,
+                                    Fmt.bytes(bar.rx || 0, adv.units), Fmt.bytes(bar.tx || 0, adv.units));
+                        }
 
                         Rectangle {
                             y: 0
@@ -687,7 +706,14 @@ RowLayout {
 
                                     width: Math.max(0, (strip.width - strip.spacing * (strip.barCount - 1)) / strip.barCount)
                                     height: strip.height
-                                    opacity: modelData.future ? 0.3 : (barHover.containsMouse ? 1.0 : 0.88)
+                                    opacity: modelData.future ? 0.3 : 1
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        visible: barSlot.index === hourlyPlot.selectedIndex
+                                        color: Qt.alpha(Kirigami.Theme.focusColor, 0.16)
+                                        border.color: Kirigami.Theme.focusColor
+                                    }
 
                                     Rectangle {
                                         id: dlBar
@@ -705,18 +731,12 @@ RowLayout {
                                         color: adv.backend.ulColor
                                     }
 
-                                    MouseArea {
+                                    HoverHandler {
                                         id: barHover
-                                        anchors.fill: parent
-                                        hoverEnabled: true
                                     }
                                     PlasmaComponents3.ToolTip {
-                                        visible: barHover.containsMouse
-                                        text: Fmt.hourlyRange(dayRow.day, barSlot.index)
-                                            + (barSlot.modelData.future
-                                                ? "\n" + i18n("Later today")
-                                                : "\n↓ " + Fmt.bytes(barSlot.rxVal, adv.units)
-                                                    + "   ↑ " + Fmt.bytes(barSlot.txVal, adv.units))
+                                        visible: hourlyPlot.activeFocus ? barSlot.index === hourlyPlot.selectedIndex : barHover.hovered
+                                        text: hourlyPlot.describePeriod(barSlot.index)
                                     }
                                 }
                             }
@@ -755,7 +775,7 @@ RowLayout {
                                     : (stripLabels.width * index / 4)
                                 x: Math.max(0, Math.min(stripLabels.width - implicitWidth, Math.round(center - implicitWidth / 2)))
                                 text: hasBars
-                                    ? Qt.formatTime(new Date(modelData.t * 1000), "HH:mm")
+                                    ? Fmt.time(modelData.t)
                                     : ["00:00", "06:00", "12:00", "18:00", "23:00"][index]
                                 font.pointSize: Kirigami.Theme.smallFont.pointSize
                                 font.features: { "tnum": 1 }

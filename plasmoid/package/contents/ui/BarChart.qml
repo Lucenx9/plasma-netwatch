@@ -60,7 +60,17 @@ ColumnLayout {
     readonly property real maxValue: scale.max
     // "2.50 GB" -> "2.5 GB", "5.00 GB" -> "5 GB"
     function tickText(v) {
-        return Fmt.bytes(v, units).replace(/(\.\d*?)0+ /, "$1 ").replace(/\. /, " ");
+        const locale = Qt.locale();
+        const [amount, unit] = Fmt.bytes(v, units, locale).split(" ");
+        if (!amount.includes(locale.decimalPoint))
+            return amount + " " + unit;
+        const trimmed = amount.replace(new RegExp(locale.zeroDigit + "+$"), "");
+        return (trimmed.endsWith(locale.decimalPoint) ? trimmed.slice(0, -locale.decimalPoint.length) : trimmed) + " " + unit;
+    }
+
+    function describeBar(bar) {
+        return bar.future ? i18n("%1\nNo data yet", bar.tip)
+            : i18n("%1\nReceived %2, sent %3", bar.tip, Fmt.bytes(bar.rx, units), Fmt.bytes(bar.tx, units));
     }
 
     spacing: Kirigami.Units.smallSpacing
@@ -92,10 +102,13 @@ ColumnLayout {
             }
         }
 
-        Item {
+        HistoryPlot {
             id: plot
+            objectName: "historyPlot"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            periods: chart.bars
+            describePeriod: index => chart.describeBar(chart.bars[index])
 
             Repeater {
                 model: chart.scale.ticks
@@ -134,12 +147,20 @@ ColumnLayout {
                     model: chart.bars
                     Item {
                         id: slot
+                        required property int index
                         required property var modelData
                         width: chart.slotWidth
                         height: row.height
                         opacity: modelData.future ? 0.35 : 1
                         readonly property real pairSpacing: chart.paired ? Math.min(1, width / 3) : 0
                         readonly property real barWidth: chart.paired ? (width - pairSpacing) / 2 : width
+
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: slot.index === plot.selectedIndex
+                            color: Qt.alpha(Kirigami.Theme.focusColor, 0.16)
+                            border.color: Kirigami.Theme.focusColor
+                        }
 
                         Row {
                             anchors.bottom: parent.bottom
@@ -175,15 +196,12 @@ ColumnLayout {
                             }
                         }
 
-                        MouseArea {
+                        HoverHandler {
                             id: hover
-                            anchors.fill: parent
-                            hoverEnabled: true
                         }
                         PlasmaComponents3.ToolTip {
-                            visible: hover.containsMouse
-                            text: slot.modelData.tip + "\n↓ " + Fmt.bytes(slot.modelData.rx, chart.units)
-                                  + "   ↑ " + Fmt.bytes(slot.modelData.tx, chart.units)
+                            visible: plot.activeFocus ? slot.index === plot.selectedIndex : hover.hovered
+                            text: chart.describeBar(slot.modelData)
                         }
                     }
                 }

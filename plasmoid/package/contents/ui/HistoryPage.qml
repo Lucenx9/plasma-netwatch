@@ -41,7 +41,7 @@ PlasmaComponents3.ScrollView {
             const dt = d(b.t);
             let label = "", tip = "";
             if (range === "day") {
-                label = i % 6 === 0 ? Qt.formatTime(dt, "HH:mm") : "";
+                label = i % 6 === 0 ? Fmt.time(b.t) : "";
                 tip = Fmt.hourlyRange(cur, i);
             } else if (range === "week") {
                 label = i === n - 1 ? i18n("Today") : Qt.locale().dayName(dt.getDay(), Locale.ShortFormat);

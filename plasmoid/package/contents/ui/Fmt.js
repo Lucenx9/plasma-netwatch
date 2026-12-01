@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 .pragma library
+.import QtQml 2.15 as Qml
 
 // units: "bytes" (KB/s, decimal), "binary" (KiB/s), "bits" (kbit/s)
 
@@ -11,12 +12,16 @@ function _scale(units) {
     return { base: 1000, mul: 1, names: ["B", "KB", "MB", "GB", "TB"] };
 }
 
-function _num(v) {
+function decimal(value, places, locale = Qt.locale()) {
+    return value.toLocaleString(locale, "f", places).split(locale.groupSeparator).join("");
+}
+
+function _num(v, locale) {
+    if (v < 1)
+        return decimal(v, v > 0 ? 1 : 0, locale);
     if (v < 10)
-        return v.toFixed(v < 1 && v > 0 ? 1 : (v >= 1 ? 2 : 0)).replace(/\.00$/, "");
-    if (v < 100)
-        return v.toFixed(1);
-    return Math.round(v).toString();
+        return decimal(v, v.toFixed(2).endsWith(".00") ? 0 : 2, locale);
+    return decimal(v, v < 100 ? 1 : 0, locale);
 }
 
 // All formats round to whole numbers near a unit boundary.
@@ -29,18 +34,19 @@ function _displayAmount(value, scale, unit) {
 }
 
 // Rate, e.g. "2.41 MB/s", "318 KB/s". Never smaller than the K unit.
-function rate(bytesPerSec, units) {
-    if (bytesPerSec === undefined || bytesPerSec === null || isNaN(bytesPerSec))
+function rate(bytesPerSec, units, locale = Qt.locale()) {
+    if (!Number.isFinite(bytesPerSec))
         return "—";
     const s = _scale(units);
     const amount = _displayAmount(bytesPerSec * s.mul / s.base, s, 1);
     const v = amount.value, i = amount.index;
-    let txt;
-    if (i === 1)
-        txt = v < 10 ? v.toFixed(1) : Math.round(v).toString();
-    else
-        txt = v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v).toString();
-    return txt + " " + s.names[i] + "/s";
+    const places = i === 1 ? (v < 10 ? 1 : 0) : (v < 10 ? 2 : v < 100 ? 1 : 0);
+    return decimal(v, places, locale) + " " + s.names[i] + "/s";
+}
+
+// A fixed measurement sample for rate columns that share space with controls.
+function rateWidthSample(units) {
+    return decimal(88.88, 2) + " " + _scale(units).names[2] + "/s";
 }
 
 // Both values are numeric labels produced by rate() or bytes().
@@ -50,54 +56,52 @@ function directionPair(received, sent, dlColor, ulColor) {
 }
 
 // Short rate for the panel, e.g. "2.4M", "318K"
-function short(bytesPerSec, units) {
-    if (bytesPerSec === undefined || bytesPerSec === null || isNaN(bytesPerSec))
+function short(bytesPerSec, units, locale = Qt.locale()) {
+    if (!Number.isFinite(bytesPerSec))
         return "—";
     const s = _scale(units);
     const amount = _displayAmount(bytesPerSec * s.mul / s.base, s, 1);
     const v = amount.value;
-    const txt = v < 10 && amount.index > 1 ? v.toFixed(1) : Math.round(v).toString();
+    const txt = decimal(v, v < 10 && amount.index > 1 ? 1 : 0, locale);
     return txt + ["K", "M", "G", "T"][amount.index - 1];
 }
 
 // Amount of data, e.g. "6.3 GB", "712 MB". Bits mode still shows bytes:
 // transferred volume is conventionally given in bytes.
-function bytes(n, units) {
-    if (n === undefined || n === null || isNaN(n))
+function bytes(n, units, locale = Qt.locale()) {
+    if (!Number.isFinite(n))
         return "—";
     const s = _scale(units === "binary" ? "binary" : "bytes");
     const amount = _displayAmount(n, s, 0);
     const v = amount.value, i = amount.index;
     if (i === 0)
-        return Math.round(v) + " " + s.names[0];
-    return _num(v) + " " + s.names[i];
+        return decimal(v, 0, locale) + " " + s.names[0];
+    return _num(v, locale) + " " + s.names[i];
 }
 
 // "12 min", "1 h 02 min", "8 s"
-function duration(sec) {
+function duration(sec, i18nc) {
     sec = Math.max(0, Math.round(sec));
     if (sec < 60)
-        return sec + " s";
+        return i18nc("duration in seconds", "%1 s", decimal(sec, 0));
     const m = Math.floor(sec / 60);
     if (m < 60)
-        return m + " min";
+        return i18nc("duration in minutes", "%1 min", decimal(m, 0));
     const h = Math.floor(m / 60);
     const mm = m % 60;
     if (h < 48)
-        return h + " h " + (mm < 10 ? "0" : "") + mm + " min";
-    return Math.floor(h / 24) + " d " + (h % 24) + " h";
-}
-
-// "40 s ago", "3 min ago"
-function ago(sec) {
-    return duration(sec) + " ago";
+        return i18nc("duration in hours and minutes", "%1 h %2 min", decimal(h, 0), decimal(mm, 0));
+    return i18nc("duration in days and hours", "%1 d %2 h", decimal(Math.floor(h / 24), 0), decimal(h % 24, 0));
 }
 
 function hourlyRange(day, index) {
     const start = day.bars[index].t;
     const end = day.bars[index + 1]?.t ?? day.end;
-    return Qt.formatTime(new Date(start * 1000), "HH:mm") + " – "
-        + Qt.formatTime(new Date(end * 1000), "HH:mm");
+    return time(start) + " – " + time(end);
+}
+
+function time(timestamp) {
+    return new Date(timestamp * 1000).toLocaleTimeString(Qt.locale(), Qml.Locale.ShortFormat);
 }
 
 // "nice" axis maximum for a value

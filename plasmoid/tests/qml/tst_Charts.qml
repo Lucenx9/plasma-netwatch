@@ -9,6 +9,10 @@ Item {
     width: 440
     height: 400
 
+    function i18n(message, ...args) {
+        return args.reduce((text, arg) => text.arg(arg), message);
+    }
+
     Component {
         id: rateChart
         NetWatch.RateChart {
@@ -138,6 +142,30 @@ Item {
             } finally {
                 root.LayoutMirroring.enabled = false;
             }
+        }
+
+        function test_historyKeyboardStopsAtLastRecordedPeriod() {
+            const chart = createTemporaryObject(barChart, root, {
+                width: 400,
+                bars: [
+                    { label: "08:00", tip: "08:00", rx: 100, tx: 10 },
+                    { label: "09:00", tip: "09:00", rx: 200, tx: 20 },
+                    { label: "10:00", tip: "10:00", rx: 0, tx: 0, future: true }
+                ]
+            });
+            const plot = findChild(chart, "historyPlot");
+            verify(plot.activeFocusOnTab);
+            plot.forceActiveFocus(Qt.TabFocusReason);
+            compare(plot.selectedIndex, 1);
+            keyClick(Qt.Key_Home);
+            compare(plot.selectedIndex, 0);
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Right);
+            compare(plot.selectedIndex, 1);
+            keyClick(Qt.Key_Left);
+            compare(plot.selectedIndex, 0);
+            keyClick(Qt.Key_End);
+            compare(plot.selectedIndex, 1);
         }
 
         function test_narrowBarsAndByteTicks() {

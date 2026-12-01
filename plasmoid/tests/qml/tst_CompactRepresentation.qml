@@ -219,6 +219,17 @@ Item {
             verifyBounds();
         }
 
+        function test_iconOnlyFitsOneVerticalPanelCell() {
+            applet.containmentDisplayHints = 0;
+            applet.formFactor = PlasmaCore.Types.Vertical;
+            compact.width = 48;
+            compact.height = Qt.binding(() => compact.Layout.preferredHeight);
+            config.panelDisplay = "icon";
+            tryCompare(compact, "mode", "icon");
+            tryCompare(compact, "height", 48);
+            compare(labels(compact), []);
+        }
+
         function test_verticalStatusKeepsPanelHeight() {
             applet.containmentDisplayHints = 0;
             applet.formFactor = PlasmaCore.Types.Vertical;

@@ -124,6 +124,19 @@ ColumnLayout {
                 hoverEnabled: !modelData.unattributed
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
+                Keys.onUpPressed: moveFocus(-1)
+                Keys.onDownPressed: moveFocus(1)
+                function moveFocus(step) {
+                    for (let next = index + step; next >= 0 && next < page.apps.length; next += step) {
+                        if (!page.apps[next].unattributed) {
+                            list.currentIndex = next;
+                            list.positionViewAtIndex(next, ListView.Contain);
+                            list.forceLayout();
+                            list.itemAtIndex(next)?.forceActiveFocus(Qt.TabFocusReason);
+                            return;
+                        }
+                    }
+                }
                 ListView.onPooled: {
                     if (activeFocus)
                         sortBox.forceActiveFocus(focusReason);
@@ -177,9 +190,18 @@ ColumnLayout {
                     }
                     ColumnLayout {
                         spacing: 0
-                        Layout.minimumWidth: Kirigami.Units.gridUnit * 4.5
-                        RateText { Layout.alignment: Qt.AlignRight; arrow: "↓"; arrowColor: page.backend.dlColor; value: Fmt.rate(row.modelData.dl, page.backend.units) }
-                        RateText { Layout.alignment: Qt.AlignRight; arrow: "↑"; arrowColor: page.backend.ulColor; value: Fmt.rate(row.modelData.ul, page.backend.units); opacity: 0.75 }
+                        RateValue {
+                            units: page.backend.units
+                            value: Fmt.rate(row.modelData.dl, units)
+                            direction: "↓"
+                            directionColor: page.backend.dlColor
+                        }
+                        RateValue {
+                            units: page.backend.units
+                            value: Fmt.rate(row.modelData.ul, units)
+                            direction: "↑"
+                            directionColor: page.backend.ulColor
+                        }
                     }
                     Kirigami.Icon {
                         source: row.mirrored ? "go-previous-symbolic" : "go-next-symbolic"
@@ -213,16 +235,5 @@ ColumnLayout {
         iconName: "network-workgroup"
         text: i18n("Per-application monitoring is off")
         explanation: i18n("Turn on per-application attribution in the Monitoring settings.")
-    }
-
-    component RateText: PlasmaComponents3.Label {
-        property string arrow
-        property color arrowColor
-        property string value
-        textFormat: Text.StyledText
-        text: "<font color=\"" + arrowColor + "\">" + arrow + "</font> " + value
-        font.pointSize: Kirigami.Theme.smallFont.pointSize * 1.1
-        font.features: { "tnum": 1 }
-        color: Kirigami.Theme.textColor
     }
 }

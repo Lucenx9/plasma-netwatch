@@ -15,8 +15,16 @@ TestCase {
     }
 
     function test_unitBoundary(data) {
-        compare(Fmt.rate(data.value, data.units), data.rate);
-        compare(Fmt.short(data.value, data.units), data.shortRate);
-        compare(Fmt.bytes(data.value, data.units), data.volume);
+        const locale = Qt.locale("C");
+        compare(Fmt.rate(data.value, data.units, locale), data.rate);
+        compare(Fmt.short(data.value, data.units, locale), data.shortRate);
+        compare(Fmt.bytes(data.value, data.units, locale), data.volume);
+    }
+
+    function test_localizedDecimals() {
+        const locale = Qt.locale("it_IT");
+        compare(Fmt.rate(2410000, "bytes", locale), "2,41 MB/s");
+        compare(Fmt.short(2410000, "bytes", locale), "2,4M");
+        compare(Fmt.bytes(2410000, "bytes", locale), "2,41 MB");
     }
 }

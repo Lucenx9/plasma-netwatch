@@ -3,7 +3,10 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
+import org.kde.plasma.core as PlasmaCore
 import org.kde.kquickcontrols as KQuickControls
+
+import "Fmt.js" as Fmt
 
 SettingsPage {
     id: page
@@ -17,49 +20,115 @@ SettingsPage {
     property string cfg_graphStyle
     property bool cfg_autoScale
     property alias cfg_fixedMaximumMB: fixedMax.value
-    property alias cfg_downloadColor: dlColor.color
-    property alias cfg_uploadColor: ulColor.color
+    property alias cfg_downloadColor: downloadColor.color
+    property alias cfg_uploadColor: uploadColor.color
     property alias cfg_useAccentColor: accent.checked
+
+    component PanelDisplayOption: QQC2.RadioButton {
+        required property string mode
+        Layout.column: 0
+        checked: page.cfg_panelDisplay === mode
+        onToggled: if (checked) page.cfg_panelDisplay = mode
+        QQC2.ButtonGroup.group: displayGroup
+    }
 
     Kirigami.FormLayout {
         QQC2.ButtonGroup { id: displayGroup }
 
-        Repeater {
-            model: [
-                ["two", i18n("Two-line rates"), "↓ 2.41 MB/s  ↑ 318 KB/s"],
-                ["graph", i18n("Graph with rate"), "▁▃▅▂▆  2.4M"],
-                ["line", i18n("Single line"), "↓2.4M ↑318K"],
-                ["icon", i18n("Icon only"), i18n("rates in tooltip")]
-            ]
-            RowLayout {
-                required property var modelData
-                required property int index
-                Kirigami.FormData.label: index === 0 ? i18n("Panel display:") : ""
-                QQC2.RadioButton {
-                    text: modelData[1]
-                    checked: page.cfg_panelDisplay === modelData[0]
-                    onToggled: if (checked) page.cfg_panelDisplay = modelData[0]
-                    QQC2.ButtonGroup.group: displayGroup
-                    Layout.minimumWidth: Kirigami.Units.gridUnit * 8
-                }
+        GridLayout {
+            id: panelOptions
+            Kirigami.FormData.label: i18n("Panel display:")
+            Kirigami.FormData.buddyFor: twoLineOption
+            Layout.fillWidth: true
+            Layout.maximumWidth: page.maximumHintWidth(20)
+            columnSpacing: Kirigami.Units.largeSpacing * 2
+            rowSpacing: Kirigami.Units.smallSpacing
+            columns: width < optionWidth + previewGroup.implicitWidth + columnSpacing ? 1 : 2
+            readonly property real optionWidth: Math.max(twoLineOption.implicitWidth, graphOption.implicitWidth,
+                lineOption.implicitWidth, iconOption.implicitWidth)
+
+            PanelDisplayOption {
+                id: twoLineOption
+                Layout.row: 0
+                mode: "two"
+                text: i18n("Two-line rates")
+            }
+            PanelDisplayOption {
+                id: graphOption
+                Layout.row: 1
+                mode: "graph"
+                text: i18n("Graph with rates")
+            }
+            PanelDisplayOption {
+                id: lineOption
+                Layout.row: 2
+                mode: "line"
+                text: i18n("Single line")
+            }
+            PanelDisplayOption {
+                id: iconOption
+                Layout.row: 3
+                mode: "icon"
+                text: i18n("Icon only")
+                Accessible.description: i18n("Rates are shown in the tooltip.")
+            }
+
+            ColumnLayout {
+                id: previewGroup
+                Layout.row: panelOptions.columns === 2 ? 0 : 4
+                Layout.column: panelOptions.columns - 1
+                Layout.rowSpan: panelOptions.columns === 2 ? 4 : 1
+                Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                spacing: Kirigami.Units.smallSpacing
+
                 QQC2.Label {
-                    text: modelData[2]
+                    text: i18n("Preview")
                     font: Kirigami.Theme.smallFont
-                    opacity: 0.7
-                    leftPadding: Kirigami.Units.smallSpacing * 2
-                    rightPadding: Kirigami.Units.smallSpacing * 2
-                    topPadding: 2
-                    bottomPadding: 2
-                    background: Rectangle {
-                        color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.06)
-                        border.color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.12)
-                        radius: 3
+                }
+                QQC2.Frame {
+                    padding: Kirigami.Units.smallSpacing
+                    implicitWidth: preview.width + leftPadding + rightPadding
+                    implicitHeight: preview.height + topPadding + bottomPadding
+                    Accessible.ignored: true
+
+                    CompactRepresentation {
+                        id: preview
+                        acceptedButtons: Qt.NoButton
+                        hoverEnabled: false
+                        width: Layout.preferredWidth
+                        height: Kirigami.Units.gridUnit * 2
+                        plasmoidItem: QtObject {
+                            readonly property bool expanded: false
+                            readonly property QtObject plasmoid: QtObject {
+                                readonly property int formFactor: PlasmaCore.Types.Horizontal
+                                readonly property int containmentDisplayHints: 0
+                                readonly property QtObject configuration: QtObject {
+                                    readonly property string panelDisplay: page.cfg_panelDisplay || "two"
+                                    readonly property bool showDownload: page.cfg_showDownload
+                                    readonly property bool showUpload: page.cfg_showUpload
+                                    readonly property string graphStyle: page.cfg_graphStyle
+                                }
+                            }
+                        }
+                        backend: QtObject {
+                            readonly property bool available: true
+                            readonly property bool unavailable: false
+                            readonly property bool paused: false
+                            readonly property string units: page.cfg_units
+                            readonly property color dlColor: accent.checked ? Kirigami.Theme.highlightColor : page.cfg_downloadColor
+                            readonly property color ulColor: page.cfg_uploadColor
+                            readonly property real dl: 2410000
+                            readonly property real ul: 318000
+                            readonly property var dlHist: [380000, 920000, 650000, 1800000, 1100000, dl]
+                            readonly property var ulHist: [70000, 110000, 280000, 160000, 340000, ul]
+                        }
                     }
                 }
             }
         }
+
         QQC2.Label {
-            text: i18n("In the system tray, NetWatch switches to short rates or an icon when space is limited. On a vertical panel outside the tray, it shows a graph with short rates.")
+            text: i18n("In the system tray, NetWatch switches to short rates or an icon when space is limited. Vertical panels show a graph with short rates unless you choose Icon only.")
             font: Kirigami.Theme.smallFont
             opacity: 0.7
             wrapMode: Text.Wrap
@@ -76,6 +145,8 @@ SettingsPage {
             Kirigami.FormData.label: i18n("Units:")
             readonly property var keys: ["bytes", "binary", "bits"]
             model: [i18n("Bytes per second (MB/s)"), i18n("Binary bytes per second (MiB/s)"), i18n("Bits per second (Mbit/s)")]
+            implicitContentWidthPolicy: QQC2.ComboBox.WidestText
+            Layout.maximumWidth: page.maximumHintWidth(20)
             currentIndex: Math.max(0, keys.indexOf(page.cfg_units))
             onActivated: index => page.cfg_units = keys[index]
         }
@@ -90,8 +161,7 @@ SettingsPage {
                 stepSize: 5
                 value: Math.round(page.cfg_updateInterval * 10)
                 onValueModified: page.cfg_updateInterval = value / 10
-                textFromValue: (v, locale) => i18nc("seconds", "%1 s", Number(v / 10).toLocaleString(locale, "f", v % 10 ? 1 : 0))
-                valueFromText: (text, locale) => Math.round(Number.fromLocaleString(locale, text.replace(/[^\d.,]/g, "")) * 10)
+                textFromValue: (v, locale) => i18nc("seconds", "%1 s", Fmt.decimal(v / 10, v % 10 ? 1 : 0, locale))
             }
             QQC2.Label {
                 text: i18n("Applies to all NetWatch widgets for this user.")
@@ -111,6 +181,7 @@ SettingsPage {
             Kirigami.FormData.label: i18n("Style:")
             readonly property var keys: ["area", "line"]
             model: [i18n("Filled area"), i18n("Line")]
+            implicitContentWidthPolicy: QQC2.ComboBox.WidestText
             currentIndex: Math.max(0, keys.indexOf(page.cfg_graphStyle))
             onActivated: index => page.cfg_graphStyle = keys[index]
         }
@@ -125,7 +196,7 @@ SettingsPage {
         }
         RowLayout {
             QQC2.RadioButton {
-                text: i18n("Fixed maximum:")
+                text: i18n("Fixed maximum (MB/s):")
                 checked: !page.cfg_autoScale
                 onToggled: if (checked) page.cfg_autoScale = false
                 QQC2.ButtonGroup.group: scaleGroup
@@ -135,8 +206,7 @@ SettingsPage {
                 enabled: !page.cfg_autoScale
                 from: 1
                 to: 10000
-                textFromValue: (v) => i18nc("megabytes per second", "%1 MB/s", v)
-                valueFromText: (text) => parseInt(text)
+                Accessible.name: i18n("Maximum chart rate in MB/s")
             }
         }
 
@@ -144,11 +214,11 @@ SettingsPage {
             Kirigami.FormData.label: i18n("Colors:")
             spacing: Kirigami.Units.largeSpacing
             RowLayout {
-                KQuickControls.ColorButton { id: dlColor; enabled: !accent.checked; dialogTitle: i18n("Download color") }
+                KQuickControls.ColorButton { id: downloadColor; enabled: !accent.checked; dialogTitle: i18n("Download color") }
                 QQC2.Label { text: i18n("Download") }
             }
             RowLayout {
-                KQuickControls.ColorButton { id: ulColor; dialogTitle: i18n("Upload color") }
+                KQuickControls.ColorButton { id: uploadColor; dialogTitle: i18n("Upload color") }
                 QQC2.Label { text: i18n("Upload") }
             }
         }

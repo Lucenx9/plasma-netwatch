@@ -42,6 +42,7 @@ Item {
         }
 
         function test_narrowHelpTextFits(data) {
+            failOnWarning(/FormData.buddyFor must be a direct child/);
             const page = createTemporaryObject(data.component, host, { width: 360, height: host.height });
             verify(page);
             if (data.component === updates) {

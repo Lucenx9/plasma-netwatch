@@ -113,6 +113,8 @@ SettingsPage {
             QQC2.ComboBox {
                 readonly property var keys: ["exe", "group", "hide"]
                 model: [i18n("Show by executable name"), i18n("Group as “Other processes”"), i18n("Count as unattributed")]
+                implicitContentWidthPolicy: QQC2.ComboBox.WidestText
+                Layout.maximumWidth: page.hintWidth
                 currentIndex: Math.max(0, keys.indexOf(page.cfg_unknownProcesses))
                 onActivated: index => page.cfg_unknownProcesses = keys[index]
             }

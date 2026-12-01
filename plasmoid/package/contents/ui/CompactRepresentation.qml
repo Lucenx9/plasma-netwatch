@@ -28,10 +28,10 @@ MouseArea {
     // A tray delegate owns both dimensions. Measure the candidates independently
     // of the displayed mode so resizing the cell can restore a richer view.
     readonly property string mode: {
-        if (!squareCell)
-            return vertical ? "vertical" : cfg.panelDisplay;
         if (cfg.panelDisplay === "icon")
             return "icon";
+        if (!squareCell)
+            return vertical ? "vertical" : cfg.panelDisplay;
         const layout = cfg.panelDisplay === "graph" ? graphMode : cfg.panelDisplay === "line" ? lineMode : twoLine;
         if (fitsCell(layout))
             return cfg.panelDisplay;
@@ -81,7 +81,11 @@ MouseArea {
     }
     Layout.minimumWidth: Layout.preferredWidth
     Layout.maximumWidth: squareCell || vertical ? Infinity : Layout.preferredWidth
-    Layout.preferredHeight: !squareCell && vertical ? verticalMode.implicitHeight + 2 * Kirigami.Units.smallSpacing : -1
+    Layout.preferredHeight: {
+        if (squareCell || !vertical)
+            return -1;
+        return cfg.panelDisplay === "icon" ? width : verticalMode.implicitHeight + 2 * Kirigami.Units.smallSpacing;
+    }
     Layout.minimumHeight: Layout.preferredHeight
 
     // Keep the width stable while digits change: values get the width of
@@ -90,8 +94,7 @@ MouseArea {
         id: rateMetrics
         font.pixelSize: compact.twoLineSize
         font.features: { "tnum": 1 }
-        text: compact.backend.units === "binary" ? "8888 MiB/s"
-              : compact.backend.units === "bits" ? "8888 Mbit/s" : "8888 MB/s"
+        text: Fmt.rateWidthSample(compact.backend.units)
     }
     TextMetrics {
         id: shortTwoMetrics
@@ -269,6 +272,11 @@ MouseArea {
                 onA2Changed: requestPaint()
                 onWidthChanged: requestPaint()
                 onVisibleChanged: if (visible) requestPaint()
+                Connections {
+                    target: compact
+                    function onShowDlChanged() { arrows.requestPaint(); }
+                    function onShowUlChanged() { arrows.requestPaint(); }
+                }
                 onPaint: {
                     const ctx = getContext("2d");
                     ctx.reset();
@@ -278,17 +286,19 @@ MouseArea {
                     ctx.lineWidth = 2;
                     ctx.lineCap = "round";
                     ctx.lineJoin = "round";
-                    ctx.globalAlpha = a1;
-                    ctx.strokeStyle = c1;
+                    if (compact.showDl)
+                        drawArrow(ctx, compact.showUl ? 7 : 11, 4, 16, c1, a1);
+                    if (compact.showUl)
+                        drawArrow(ctx, compact.showDl ? 15 : 11, 18, 6, c2, a2);
+                }
+
+                function drawArrow(ctx, x, start, end, color, alpha) {
+                    const wing = end - Math.sign(end - start) * 3.5;
+                    ctx.globalAlpha = alpha;
+                    ctx.strokeStyle = color;
                     ctx.beginPath();
-                    ctx.moveTo(7, 4); ctx.lineTo(7, 16);
-                    ctx.moveTo(3.5, 12.5); ctx.lineTo(7, 16); ctx.lineTo(10.5, 12.5);
-                    ctx.stroke();
-                    ctx.globalAlpha = a2;
-                    ctx.strokeStyle = c2;
-                    ctx.beginPath();
-                    ctx.moveTo(15, 18); ctx.lineTo(15, 6);
-                    ctx.moveTo(11.5, 9.5); ctx.lineTo(15, 6); ctx.lineTo(18.5, 9.5);
+                    ctx.moveTo(x, start); ctx.lineTo(x, end);
+                    ctx.moveTo(x - 3.5, wing); ctx.lineTo(x, end); ctx.lineTo(x + 3.5, wing);
                     ctx.stroke();
                 }
             }
@@ -302,6 +312,7 @@ MouseArea {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Kirigami.Units.smallSpacing
             width: compact.width
+            readonly property bool fitsInline: verticalRates.implicitWidth <= width - Kirigami.Units.smallSpacing
 
             Rectangle {
                 Layout.alignment: Qt.AlignHCenter
@@ -333,8 +344,19 @@ MouseArea {
                     height: width
                 }
             }
-            VerticalRate { arrow: "↓"; arrowColor: compact.backend.dlColor; rate: compact.dlShort; visible: compact.showDl }
-            VerticalRate { arrow: "↑"; arrowColor: compact.backend.ulColor; rate: compact.ulShort; visible: compact.showUl }
+            StackedRates {
+                id: verticalRates
+                visible: verticalMode.fitsInline
+                Layout.alignment: Qt.AlignHCenter
+                download: compact.dlShort
+                upload: compact.ulShort
+                pixelSize: verticalMetrics.font.pixelSize
+                valueWidth: Math.ceil(verticalMetrics.advanceWidth)
+                arrowSpacing: Kirigami.Units.smallSpacing / 2
+                showStatus: false
+            }
+            VerticalRate { arrow: "↓"; arrowColor: compact.backend.dlColor; rate: compact.dlShort; visible: compact.showDl && !verticalMode.fitsInline }
+            VerticalRate { arrow: "↑"; arrowColor: compact.backend.ulColor; rate: compact.ulShort; visible: compact.showUl && !verticalMode.fitsInline }
         }
     }
 
@@ -351,7 +373,7 @@ MouseArea {
             text: verticalRate.arrow
             color: compact.dim ? Kirigami.Theme.disabledTextColor : verticalRate.arrowColor
             font.bold: true
-            font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+            font.pixelSize: compact.verticalRateSize
         }
         PlasmaComponents3.Label {
             Layout.fillWidth: true
@@ -369,27 +391,29 @@ MouseArea {
         id: stack
         required property string download
         required property string upload
-        property real arrowSpacing: Math.round(compact.twoLineSize * 0.4)
+        property real pixelSize: compact.twoLineSize
+        property bool showStatus: true
+        property real arrowSpacing: Math.round(pixelSize * 0.4)
         property real valueWidth: 0
         spacing: 0
         RateLabel {
             arrow: "↓"
-            statusIcon: compact.statusIcon
+            statusIcon: stack.showStatus ? compact.statusIcon : ""
             arrowColor: compact.backend.dlColor
             text: stack.download
             visible: compact.showDl
-            pixelSize: compact.twoLineSize
+            pixelSize: stack.pixelSize
             dim: compact.dim
             valueWidth: stack.valueWidth
             spacing: stack.arrowSpacing
         }
         RateLabel {
             arrow: "↑"
-            statusIcon: compact.showDl ? "" : compact.statusIcon
+            statusIcon: stack.showStatus && !compact.showDl ? compact.statusIcon : ""
             arrowColor: compact.backend.ulColor
             text: stack.upload
             visible: compact.showUl
-            pixelSize: compact.twoLineSize
+            pixelSize: stack.pixelSize
             dim: compact.dim
             valueWidth: stack.valueWidth
             spacing: stack.arrowSpacing
@@ -429,7 +453,9 @@ MouseArea {
         }
         PlasmaComponents3.Label {
             id: value
-            Layout.minimumWidth: parent.valueWidth
+            Layout.preferredWidth: rateLabel.valueWidth
+            Layout.minimumWidth: rateLabel.valueWidth
+            horizontalAlignment: Text.AlignRight
             color: parent.dim ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
             font.pixelSize: parent.pixelSize
             font.features: { "tnum": 1 }
