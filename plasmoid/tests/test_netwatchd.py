@@ -82,6 +82,16 @@ class IdentifyTest(unittest.TestCase):
         key, meta = nw.identify(self.info(exe="/usr/bin/kmail", comm="kmail"), self.desk, "exe")
         self.assertEqual((key, meta["name"], meta["unknown"]), ("app:org.kde.kmail2", "KMail", False))
 
+    def test_script_options_do_not_change_interpreter_identity(self):
+        for command, expected in (
+            ("python3 /opt/sync.py -m nightly", "python3 (sync.py)"),
+            ("python3 /opt/sync.py -c nightly", "python3 (sync.py)"),
+            ("python3 -m http.server", "python3 (http.server)"),
+        ):
+            with self.subTest(command=command):
+                _key, meta = nw.identify(self.info(cmd=command), self.desk, "exe")
+                self.assertEqual(meta["name"], expected)
+
     def test_script_named_after_script(self):
         _key, meta = nw.identify(self.info(cmd="python3 /home/a/bin/backup-sync.py --watch"), self.desk, "exe")
         self.assertEqual(meta["name"], "python3 (backup-sync.py)")

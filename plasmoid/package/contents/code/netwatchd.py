@@ -552,11 +552,9 @@ def identify(info, desk, unknown_mode):
     if interp:
         # Name scripts after the script, keep the interpreter as executable.
         args = info["cmd"].split()
-        script = None
-        if "-m" in args[1:-1]:
-            script = args[args.index("-m") + 1]
-        elif "-c" not in args:
-            script = next((a for a in args[1:] if not a.startswith("-")), None)
+        script = next((a for a in args[1:] if not a.startswith("-")), None)
+        if script and "-c" in args[1:args.index(script)]:
+            script = None
         if script:
             name = "%s (%s)" % (name, os.path.basename(script))
     return "exe:" + (exe or info["comm"]) + ":" + name, {"name": name, "icon": "application-x-executable",
@@ -863,8 +861,8 @@ class Daemon:
             elif kind != "loopback" and self.iface_kinds.get(name) != kind:
                 self.iface_kinds[name] = self.pend_kinds[name] = kind
             drx = dtx = 0
-            if self.prev_if and name in self.prev_if:
-                prx, ptx = self.prev_if[name]
+            if self.prev_if is not None:
+                prx, ptx = self.prev_if.get(name, (0, 0))
                 drx, dtx = interface_counter_delta(rx, prx), interface_counter_delta(tx, ptx)
             counted = self.counted(name, kind)
             if kind != "loopback":
@@ -1364,36 +1362,36 @@ class Daemon:
         self.heartbeat_seen = time.monotonic() - max(0, time.time() - self.heartbeat_mtime)
         while not self.stop.is_set():
             t0 = time.monotonic()
-            m = self._mtime(CONFIG)
-            if m != self.cfg_mtime:
-                cfg = load_config()
-                if cfg != self.cfg:
-                    self.apply_config(cfg)
-                    self.write_history(time.time())
-                self.cfg_mtime = m
-                log("configuration reloaded")
-            if self._heartbeat_expired(t0):
-                log("no widget is using netwatchd any more, exiting")
-                break
             try:
+                m = self._mtime(CONFIG)
+                if m != self.cfg_mtime:
+                    cfg = load_config()
+                    if cfg != self.cfg:
+                        self.apply_config(cfg)
+                        self.write_history(time.time())
+                    self.cfg_mtime = m
+                    log("configuration reloaded")
+                if self._heartbeat_expired(t0):
+                    log("no widget is using netwatchd any more, exiting")
+                    break
                 self.tick()
+                if os.path.exists(os.path.join(RUN, "clear-history")):
+                    os.unlink(os.path.join(RUN, "clear-history"))
+                    self.pend_if.clear()
+                    self.pend_kinds.clear()
+                    self.pend_app.clear()
+                    self.pend_host.clear()
+                    self.hist.clear()
+                    self.iface_kinds.clear()
+                    self.app_today.clear()
+                    self.host_today.clear()
+                    self.today_if = collections.defaultdict(lambda: [0, 0])
+                    self.write_history(time.time())
+                    log("history cleared")
             except Exception as e:  # keep running, but tell the widget
-                log("sample failed: %r" % e)
+                log("daemon iteration failed: %r" % e)
                 import traceback
                 log(traceback.format_exc())
-            if os.path.exists(os.path.join(RUN, "clear-history")):
-                os.unlink(os.path.join(RUN, "clear-history"))
-                self.pend_if.clear()
-                self.pend_kinds.clear()
-                self.pend_app.clear()
-                self.pend_host.clear()
-                self.hist.clear()
-                self.iface_kinds.clear()
-                self.app_today.clear()
-                self.host_today.clear()
-                self.today_if = collections.defaultdict(lambda: [0, 0])
-                self.write_history(time.time())
-                log("history cleared")
             dt = self.cfg["interval"] - (time.monotonic() - t0)
             if dt > 0:
                 self.stop.wait(dt)
