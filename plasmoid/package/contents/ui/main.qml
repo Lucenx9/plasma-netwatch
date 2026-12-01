@@ -42,6 +42,8 @@ PlasmoidItem {
             s += "\n" + (net.name ? net.name + " · " : "") + net.iface;
         if (monitor.paused)
             s += "\n" + i18n("Updates paused");
+        if (monitor.canTogglePause)
+            s += "\n" + (monitor.paused ? i18n("Middle-click to resume updates") : i18n("Middle-click to pause updates"));
         return s;
     }
 

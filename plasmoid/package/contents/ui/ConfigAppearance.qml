@@ -16,7 +16,6 @@ SettingsPage {
     property alias cfg_showUpload: showUl.checked
     property alias cfg_hideWhenIdle: hideIdle.checked
     property string cfg_units
-    property real cfg_updateInterval
     property string cfg_graphStyle
     property bool cfg_autoScale
     property alias cfg_fixedMaximumMB: fixedMax.value
@@ -151,43 +150,6 @@ SettingsPage {
             onActivated: index => page.cfg_units = keys[index]
         }
 
-        ColumnLayout {
-            Kirigami.FormData.label: i18n("Sampling interval (seconds):")
-            Kirigami.FormData.buddyFor: interval
-            QQC2.SpinBox {
-                id: interval
-                objectName: "samplingInterval"
-                from: 5
-                to: 100
-                stepSize: 5
-                editable: true
-                value: Math.round(page.cfg_updateInterval * 10)
-                onValueModified: page.cfg_updateInterval = value / 10
-                validator: DoubleValidator {
-                    locale: interval.locale.name
-                    bottom: interval.from / 10
-                    top: interval.to / 10
-                    decimals: 1
-                    notation: DoubleValidator.StandardNotation
-                }
-                textFromValue: (v, locale) => Fmt.decimal(v / 10, v % 10 ? 1 : 0, locale)
-                valueFromText: (text, locale) => {
-                    try {
-                        return text.trim() ? Math.round(Number.fromLocaleString(locale, text) * 10) : interval.value;
-                    } catch (error) {
-                        return interval.value;
-                    }
-                }
-            }
-            QQC2.Label {
-                text: i18n("Applies to all NetWatch widgets for this user.")
-                font: Kirigami.Theme.smallFont
-                opacity: 0.75
-                wrapMode: Text.Wrap
-                Layout.maximumWidth: page.maximumHintWidth(20)
-            }
-        }
-
         Kirigami.Separator {
             Kirigami.FormData.isSection: true
             Kirigami.FormData.label: i18n("Graph")
@@ -226,18 +188,23 @@ SettingsPage {
             }
         }
 
-        RowLayout {
+        QQC2.CheckBox {
+            id: accent
             Kirigami.FormData.label: i18n("Colors:")
-            spacing: Kirigami.Units.largeSpacing
-            RowLayout {
-                KQuickControls.ColorButton { id: downloadColor; enabled: !accent.checked; dialogTitle: i18n("Download color") }
-                QQC2.Label { text: i18n("Download") }
-            }
-            RowLayout {
-                KQuickControls.ColorButton { id: uploadColor; dialogTitle: i18n("Upload color") }
-                QQC2.Label { text: i18n("Upload") }
-            }
+            text: i18n("Use accent color for download")
         }
-        QQC2.CheckBox { id: accent; text: i18n("Use accent color for download") }
+        KQuickControls.ColorButton {
+            id: downloadColor
+            Kirigami.FormData.label: i18n("Download color:")
+            enabled: !accent.checked
+            dialogTitle: i18n("Download color")
+            Accessible.name: dialogTitle
+        }
+        KQuickControls.ColorButton {
+            id: uploadColor
+            Kirigami.FormData.label: i18n("Upload color:")
+            dialogTitle: i18n("Upload color")
+            Accessible.name: dialogTitle
+        }
     }
 }

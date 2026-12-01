@@ -43,11 +43,11 @@ Item {
         name: "PopupEscape"
         when: windowShown
 
-        function activateViewAll(start) {
+        function activateControl(start, text) {
             let link = start.nextItemInFocusChain();
-            while (link !== start && link.text !== "View all")
+            while (link !== start && link.text !== text)
                 link = link.nextItemInFocusChain();
-            compare(link.text, "View all");
+            compare(link.text, text);
             link.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Space);
         }
@@ -130,7 +130,7 @@ Item {
             monitor.live = monitor._latest;
             try {
                 popup.openApp("browser");
-                activateViewAll(host.Window.window.activeFocusItem);
+                activateControl(host.Window.window.activeFocusItem, "View all");
                 compare(popup.view, "conns");
                 const search = findChild(popup, "connectionSearch");
                 compare(search.text, "Browser");
@@ -154,11 +154,35 @@ Item {
             try {
                 popup.view = "overview";
                 popup.forceActiveFocus();
-                activateViewAll(popup);
+                activateControl(popup, "View all");
                 compare(popup.view, "apps");
                 const focused = host.Window.window.activeFocusItem;
                 verify(focused && focused.visible);
                 compare(focused.objectName, "app-browser");
+            } finally {
+                popup.view = "overview";
+                monitor._latest = previous;
+                monitor.live = previousLive;
+            }
+        }
+
+        function test_totalsOnlyOffersMonitoringSettings() {
+            const previous = monitor._latest;
+            const previousLive = monitor.live;
+            Plasmoid.configuration.advancedView = false;
+            monitor._latest = { ts: monitor._now, interval: 1, attribution: "totals" };
+            monitor.live = monitor._latest;
+            try {
+                compare(findChild(popup, "popupStatus").text, "Interface totals only");
+                for (const view of ["overview", "apps", "conns"]) {
+                    popup.view = view;
+                    popup.forceActiveFocus();
+                    verify(waitForPolish(popup.Window.window));
+                    const requests = Plasmoid.configureRequests;
+                    activateControl(popup, "Configure monitoring…");
+                    compare(Plasmoid.configureRequests, requests + 1);
+                }
+                verify(!findChild(popup, "connectionSearch").visible);
             } finally {
                 popup.view = "overview";
                 monitor._latest = previous;

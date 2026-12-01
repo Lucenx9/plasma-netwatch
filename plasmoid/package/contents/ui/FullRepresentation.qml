@@ -306,6 +306,7 @@ PlasmaExtras.Representation {
                 backend: full.backend
                 onOpenApp: id => full.openApp(id)
                 onShowApps: full.showApplications()
+                onConfigure: full.configure()
             }
             AppsPage {
                 id: appsPage
@@ -330,6 +331,7 @@ PlasmaExtras.Representation {
                 updating: full.showing && visible
                 backend: full.backend
                 onOpenApp: id => full.openApp(id)
+                onConfigure: full.configure()
             }
             HistoryPage {
                 backend: full.backend
@@ -348,6 +350,7 @@ PlasmaExtras.Representation {
         contentItem: RowLayout {
             PlasmaComponents3.Label {
                 id: statusLabel
+                objectName: "popupStatus"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 font: Kirigami.Theme.smallFont
@@ -355,7 +358,7 @@ PlasmaExtras.Representation {
                 elide: Text.ElideRight
                 readonly property string shortStatus: {
                     const b = full.backend;
-                    if (b.unavailable || !b.live)
+                    if (b.unavailable || !b.live || !b.perApp)
                         return detail;
                     if (b.paused)
                         return i18n("Updates paused");
@@ -386,6 +389,8 @@ PlasmaExtras.Representation {
                     }
                     if (!b.live || b.waitingForSample)
                         return "";
+                    if (!b.perApp)
+                        return b.paused ? i18n("Updates paused") : i18n("Interface totals only");
                     if (b.paused)
                         return i18np("Updates paused · %1 active connection", "Updates paused · %1 active connections", b.activeConnectionCount);
                     return i18np("%1 active connection · since %2", "%1 active connections · since %2", b.activeConnectionCount,

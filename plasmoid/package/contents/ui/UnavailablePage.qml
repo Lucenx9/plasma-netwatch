@@ -64,7 +64,7 @@ PlasmaComponents3.ScrollView {
                     font.family: "monospace"
                     font.pointSize: Kirigami.Theme.smallFont.pointSize
                     textFormat: TextEdit.PlainText
-                    text: [page.backend.lastError.trim(), page.backend.statusLog || i18n("Loading…")].filter(Boolean).join("\n")
+                    text: [(page.backend.lastError || "").trim(), page.backend.statusLog || i18n("Loading…")].filter(Boolean).join("\n")
                 }
             }
         }

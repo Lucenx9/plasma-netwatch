@@ -35,7 +35,7 @@ Item {
         function test_narrowHelpTextFits_data() {
             return [
                 { tag: "appearance", component: appearance, prefix: "In the system tray" },
-                { tag: "sampling-interval", component: appearance, prefix: "Applies to all NetWatch widgets" },
+                { tag: "sampling-interval", component: monitoring, prefix: "Applies to all NetWatch widgets" },
                 { tag: "monitoring", component: monitoring, prefix: "When you turn this off" },
                 { tag: "updates", component: updates, prefix: "Update failed." }
             ];
@@ -57,8 +57,8 @@ Item {
         }
 
         function test_samplingIntervalTypingUsesSeconds() {
-            const page = createTemporaryObject(appearance, host, { width: 500, height: host.height,
-                cfg_panelDisplay: "two", cfg_graphStyle: "area", cfg_units: "bytes", cfg_updateInterval: 1 });
+            const page = createTemporaryObject(monitoring, host, { width: 500, height: host.height,
+                cfg_updateInterval: 1 });
             const interval = findChild(page, "samplingInterval");
             verify(interval);
             interval.locale = Qt.locale("de_DE");

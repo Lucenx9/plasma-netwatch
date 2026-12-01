@@ -9,9 +9,12 @@ ColumnLayout {
     required property var live
     required property bool limited
     required property bool socketFallback
-    required property bool expanded
+    readonly property bool expanded: detailsButton.checked
+    readonly property bool hasDetails: limited || socketFallback
     signal configure()
 
+    visible: hasDetails
+    onHasDetailsChanged: if (!hasDetails) detailsButton.checked = false
     spacing: Kirigami.Units.smallSpacing
     readonly property var reasons: live?.limitedReasons ?? []
     readonly property var coverage: live?.coverage
@@ -30,15 +33,37 @@ ColumnLayout {
 
     readonly property string details: [i18n("Interface totals include unattributed traffic."), reasonText].filter(Boolean).join("\n")
 
-    PlasmaComponents3.Label {
+    RowLayout {
         Layout.fillWidth: true
-        objectName: "coverageSummary"
-        visible: coverageInfo.limited
-        font: Kirigami.Theme.smallFont
-        wrapMode: Text.Wrap
-        text: coverageInfo.coverage != null
-            ? i18n("%1% of traffic matched to apps", Math.round(coverageInfo.coverage * 100))
-            : i18n("App coverage could not be calculated")
+        spacing: Kirigami.Units.smallSpacing
+        Kirigami.InlineMessage {
+            objectName: "coverageSummary"
+            Layout.fillWidth: true
+            visible: coverageInfo.limited
+            type: coverageInfo.coverage != null ? Kirigami.MessageType.Information : Kirigami.MessageType.Warning
+            text: coverageInfo.coverage != null
+                ? i18n("%1% of traffic matched to apps", Math.round(coverageInfo.coverage * 100))
+                : i18n("App coverage could not be calculated")
+        }
+        PlasmaComponents3.Label {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            visible: !coverageInfo.limited
+            font: Kirigami.Theme.smallFont
+            text: i18n("TCP socket counters")
+            wrapMode: Text.Wrap
+        }
+        PlasmaComponents3.ToolButton {
+            id: detailsButton
+            objectName: "coverageDetails"
+            checkable: true
+            icon.name: checked ? "go-up-symbolic" : "go-down-symbolic"
+            text: checked ? i18n("Hide coverage details") : i18n("Show coverage details")
+            display: PlasmaComponents3.AbstractButton.IconOnly
+            PlasmaComponents3.ToolTip.text: text
+            PlasmaComponents3.ToolTip.visible: hovered || visualFocus
+            PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
     }
     PlasmaComponents3.Label {
         Layout.fillWidth: true

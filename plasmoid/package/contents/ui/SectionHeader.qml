@@ -21,11 +21,9 @@ RowLayout {
         elide: Text.ElideRight
     }
     PlasmaComponents3.ToolButton {
+        id: linkButton
         visible: sh.link !== ""
         text: sh.link
-        icon.name: mirrored ? "go-previous-symbolic" : "go-next-symbolic"
-        icon.width: Kirigami.Units.iconSizes.small
-        icon.height: Kirigami.Units.iconSizes.small
         flat: true
         font: Kirigami.Theme.smallFont
         topPadding: 0
@@ -33,5 +31,18 @@ RowLayout {
         implicitHeight: implicitContentHeight + Kirigami.Units.smallSpacing
         Accessible.name: sh.title + " · " + text
         onClicked: sh.linkActivated()
+
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+            PlasmaComponents3.Label {
+                text: linkButton.text
+                font: linkButton.font
+            }
+            Kirigami.Icon {
+                source: linkButton.mirrored ? "go-previous-symbolic" : "go-next-symbolic"
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+            }
+        }
     }
 }

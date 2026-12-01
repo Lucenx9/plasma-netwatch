@@ -362,14 +362,11 @@ ColumnLayout {
             Swatch { color: stat.swatchColor }
             StatLabel { id: l }
         }
-        PlasmaComponents3.Label {
+        LiveRate {
             id: v
-            Layout.fillWidth: true
-            // Keep both directions legible in compact layouts.
-            fontSizeMode: Text.HorizontalFit
-            minimumPointSize: Kirigami.Theme.smallFont.pointSize
-            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.55
-            font.features: { "tnum": 1 }
+            units: page.units
+            scaleFactor: 1.55
+            minimumRateSize: Kirigami.Theme.smallFont.pointSize
         }
         PlasmaComponents3.Label {
             Layout.fillWidth: true

@@ -66,6 +66,10 @@ function short(bytesPerSec, units, locale = Qt.locale()) {
     return txt + ["K", "M", "G", "T"][amount.index - 1];
 }
 
+function shortWidthSample(units) {
+    return units === "binary" ? "8888M" : decimal(88.8, 1) + "M";
+}
+
 // Amount of data, e.g. "6.3 GB", "712 MB". Bits mode still shows bytes:
 // transferred volume is conventionally given in bytes.
 function bytes(n, units, locale = Qt.locale()) {
