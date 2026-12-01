@@ -80,16 +80,26 @@ SettingsPage {
             onActivated: index => page.cfg_units = keys[index]
         }
 
-        QQC2.SpinBox {
-            id: interval
-            Kirigami.FormData.label: i18n("Update every:")
-            from: 5
-            to: 100
-            stepSize: 5
-            value: Math.round(page.cfg_updateInterval * 10)
-            onValueModified: page.cfg_updateInterval = value / 10
-            textFromValue: (v, locale) => i18nc("seconds", "%1 s", Number(v / 10).toLocaleString(locale, "f", v % 10 ? 1 : 0))
-            valueFromText: (text, locale) => Math.round(Number.fromLocaleString(locale, text.replace(/[^\d.,]/g, "")) * 10)
+        ColumnLayout {
+            Kirigami.FormData.label: i18n("Sampling interval:")
+            Kirigami.FormData.buddyFor: interval
+            QQC2.SpinBox {
+                id: interval
+                from: 5
+                to: 100
+                stepSize: 5
+                value: Math.round(page.cfg_updateInterval * 10)
+                onValueModified: page.cfg_updateInterval = value / 10
+                textFromValue: (v, locale) => i18nc("seconds", "%1 s", Number(v / 10).toLocaleString(locale, "f", v % 10 ? 1 : 0))
+                valueFromText: (text, locale) => Math.round(Number.fromLocaleString(locale, text.replace(/[^\d.,]/g, "")) * 10)
+            }
+            QQC2.Label {
+                text: i18n("Applies to all NetWatch widgets for this user.")
+                font: Kirigami.Theme.smallFont
+                opacity: 0.75
+                wrapMode: Text.Wrap
+                Layout.maximumWidth: page.maximumHintWidth(20)
+            }
         }
 
         Kirigami.Separator {

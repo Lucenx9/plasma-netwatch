@@ -32,6 +32,8 @@ PlasmoidItem {
 
     toolTipMainText: i18n("NetWatch")
     toolTipSubText: {
+        if (monitor.waitingForSample)
+            return i18n("Waiting for the first traffic sample…");
         if (monitor.unavailable)
             return i18n("Network statistics unavailable");
         const net = monitor.live && monitor.live.network ? monitor.live.network : {};
@@ -88,6 +90,7 @@ PlasmoidItem {
         PlasmaCore.Action {
             text: monitor.paused ? i18n("Resume Updates") : i18n("Pause Updates")
             icon.name: monitor.paused ? "media-playback-start" : "media-playback-pause"
+            enabled: monitor.canTogglePause
             onTriggered: monitor.togglePause()
         },
         PlasmaCore.Action {

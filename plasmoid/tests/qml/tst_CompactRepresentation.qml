@@ -29,6 +29,8 @@ Item {
         property bool limited: false
         property bool paused: false
         property bool unavailable: false
+        property bool waitingForSample: false
+        readonly property bool available: !unavailable && !waitingForSample
         property real dl: 999500
         property real ul: 3100
         property string units: "bytes"
@@ -128,6 +130,45 @@ Item {
                 compare(compact.mode, initialMode);
                 verifyBounds();
             }
+        }
+
+        function test_firstSample_data() {
+            return [
+                { tag: "horizontal", width: 140, height: 36, vertical: false, tray: false },
+                { tag: "vertical", width: 36, height: 90, vertical: true, tray: false },
+                { tag: "tray-rates", width: 128, height: 60, vertical: false, tray: true },
+                { tag: "tray-icon", width: 22, height: 22, vertical: false, tray: true }
+            ];
+        }
+
+        function test_firstSample(data) {
+            compact.width = data.width;
+            compact.height = data.height;
+            applet.formFactor = data.vertical ? PlasmaCore.Types.Vertical : PlasmaCore.Types.Horizontal;
+            applet.containmentDisplayHints = data.tray ? PlasmaCore.Types.ContainmentForcesSquarePlasmoids : 0;
+            if (data.vertical)
+                compact.height = Qt.binding(() => compact.Layout.preferredHeight);
+            monitor.dl = 0;
+            monitor.ul = 0;
+            monitor.waitingForSample = true;
+            verify(waitForPolish(compact.Window.window));
+            const mode = compact.mode;
+            const rateLabels = labels(compact).filter(label => label.text !== "↓" && label.text !== "↑");
+            if (data.tag === "tray-icon") {
+                compare(mode, "icon");
+                compare(rateLabels.length, 0);
+            } else {
+                compare(rateLabels.map(label => label.text), ["—", "—"]);
+            }
+            const positions = rateLabels.map(label => label.mapToItem(compact, 0, 0));
+            monitor.waitingForSample = false;
+            verify(waitForPolish(compact.Window.window));
+            compare(compact.mode, mode);
+            for (let i = 0; i < rateLabels.length; i++) {
+                verify(rateLabels[i].text.startsWith("0"));
+                compare(rateLabels[i].mapToItem(compact, 0, 0), positions[i]);
+            }
+            verifyBounds();
         }
 
         function test_graphFitsLargeSquare() {
@@ -258,6 +299,7 @@ Item {
             monitor.dl = 999500;
             monitor.ul = 3100;
             monitor.limited = false;
+            monitor.waitingForSample = false;
             monitor.paused = false;
             monitor.unavailable = false;
             compact.plasmoidItem.expanded = false;

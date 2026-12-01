@@ -46,11 +46,11 @@ MouseArea {
 
     readonly property bool showDl: cfg.showDownload || !cfg.showUpload
     readonly property bool showUl: cfg.showUpload
-    readonly property bool dim: backend.paused || backend.unavailable
-    readonly property string dlText: backend.unavailable ? "—" : Fmt.rate(backend.dl, backend.units)
-    readonly property string ulText: backend.unavailable ? "—" : Fmt.rate(backend.ul, backend.units)
-    readonly property string dlShort: backend.unavailable ? "—" : Fmt.short(backend.dl, backend.units)
-    readonly property string ulShort: backend.unavailable ? "—" : Fmt.short(backend.ul, backend.units)
+    readonly property bool dim: backend.paused || !backend.available
+    readonly property string dlText: backend.available ? Fmt.rate(backend.dl, backend.units) : "—"
+    readonly property string ulText: backend.available ? Fmt.rate(backend.ul, backend.units) : "—"
+    readonly property string dlShort: backend.available ? Fmt.short(backend.dl, backend.units) : "—"
+    readonly property string ulShort: backend.available ? Fmt.short(backend.ul, backend.units) : "—"
     readonly property color fg: dim ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
 
     // Status glyph shown in front of the rates: paused / unavailable.

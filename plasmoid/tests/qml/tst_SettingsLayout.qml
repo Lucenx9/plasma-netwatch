@@ -11,6 +11,7 @@ Item {
     function i18n(message, ...args) {
         return args.reduce((text, arg) => text.arg(arg), message);
     }
+    function i18nc(context, message, ...args) { return i18n(message, ...args); }
 
     Component { id: appearance; NetWatch.ConfigAppearance {} }
     Component { id: monitoring; NetWatch.ConfigMonitoring { cfg_attribution: "app" } }
@@ -34,6 +35,7 @@ Item {
         function test_narrowHelpTextFits_data() {
             return [
                 { tag: "appearance", component: appearance, prefix: "In the system tray" },
+                { tag: "sampling-interval", component: appearance, prefix: "Applies to all NetWatch widgets" },
                 { tag: "monitoring", component: monitoring, prefix: "When you turn this off" },
                 { tag: "updates", component: updates, prefix: "Update failed." }
             ];

@@ -65,6 +65,8 @@ PlasmaExtras.Representation {
     }
 
     function netIcon() {
+        if (backend.waitingForSample)
+            return "network-workgroup";
         if (backend.unavailable)
             return "network-disconnect";
         switch (net.kind) {
@@ -87,8 +89,11 @@ PlasmaExtras.Representation {
         }
     }
 
-    readonly property string netTitle: net.name || (net.iface ? kindLabel(net.kind) : i18n("Not connected"))
+    readonly property string netTitle: backend.waitingForSample ? i18n("NetWatch")
+        : net.name || (net.iface ? kindLabel(net.kind) : i18n("Not connected"))
     readonly property string netSubtitle: {
+        if (backend.waitingForSample)
+            return "";
         const parts = [];
         if (net.iface) {
             if (net.name)
@@ -172,18 +177,13 @@ PlasmaExtras.Representation {
                 }
 
                 PlasmaComponents3.ToolButton {
-                    icon.name: "media-playback-pause"
-                    checkable: true
-                    checked: full.backend.paused
-                    enabled: !full.backend.unavailable
-                    onClicked: {
-                        full.backend.togglePause();
-                        checked = Qt.binding(() => full.backend.paused);
-                    }
+                    icon.name: full.backend.paused ? "media-playback-start" : "media-playback-pause"
+                    enabled: full.backend.canTogglePause
+                    onClicked: full.backend.togglePause()
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: full.backend.paused ? i18n("Resume updates") : i18n("Pause updates")
                     PlasmaComponents3.ToolTip.text: text
-                    PlasmaComponents3.ToolTip.visible: hovered
+                    PlasmaComponents3.ToolTip.visible: hovered || visualFocus
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
                 PlasmaComponents3.ToolButton {
@@ -197,7 +197,7 @@ PlasmaExtras.Representation {
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: full.advanced ? i18n("Compact view") : i18n("Advanced view")
                     PlasmaComponents3.ToolTip.text: text
-                    PlasmaComponents3.ToolTip.visible: hovered
+                    PlasmaComponents3.ToolTip.visible: hovered || visualFocus
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
                 PlasmaComponents3.ToolButton {
@@ -206,7 +206,7 @@ PlasmaExtras.Representation {
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: Plasmoid.internalAction("configure").text
                     PlasmaComponents3.ToolTip.text: text
-                    PlasmaComponents3.ToolTip.visible: hovered
+                    PlasmaComponents3.ToolTip.visible: hovered || visualFocus
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
                 PlasmaComponents3.ToolButton {
@@ -220,7 +220,7 @@ PlasmaExtras.Representation {
                     display: PlasmaComponents3.AbstractButton.IconOnly
                     text: i18n("Keep open")
                     PlasmaComponents3.ToolTip.text: text
-                    PlasmaComponents3.ToolTip.visible: hovered
+                    PlasmaComponents3.ToolTip.visible: hovered || visualFocus
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
             }
@@ -253,10 +253,22 @@ PlasmaExtras.Representation {
             backend: full.backend
         }
 
-        PlasmaComponents3.BusyIndicator {
+        ColumnLayout {
             anchors.centerIn: parent
-            visible: full.backend.starting && !full.backend.available
-            running: visible
+            width: Math.max(0, parent.width - 2 * Kirigami.Units.gridUnit)
+            visible: full.backend.waitingForSample
+
+            PlasmaComponents3.BusyIndicator {
+                Layout.alignment: Qt.AlignHCenter
+                running: visible
+                Accessible.ignored: true
+            }
+            PlasmaComponents3.Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: i18n("Waiting for the first traffic sample…")
+            }
         }
 
         AdvancedView {
@@ -356,8 +368,8 @@ PlasmaExtras.Representation {
                         const t = b._latest ? (new Date(b._latest.ts * 1000)).toLocaleTimeString(Qt.locale(), Locale.ShortFormat) : "";
                         return t ? i18n("Last update %1", t) : i18n("No recent traffic sample");
                     }
-                    if (!b.live)
-                        return i18n("Starting…");
+                    if (!b.live || b.waitingForSample)
+                        return "";
                     if (b.paused)
                         return i18np("Updates paused · %1 active connection", "Updates paused · %1 active connections", b.activeConnectionCount);
                     return i18np("%1 active connection · since %2", "%1 active connections · since %2", b.activeConnectionCount,

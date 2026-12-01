@@ -73,4 +73,19 @@ TestCase {
         monitor.togglePause();
         compare(monitor.now, monitor.nextTimestamp);
     }
+
+    function test_pauseWaitsForFirstSample() {
+        monitor._latest = null;
+        monitor.live = null;
+        monitor.starting = true;
+        verify(monitor.waitingForSample);
+        monitor.togglePause();
+        verify(!monitor.paused);
+
+        monitor.poll();
+        verify(!monitor.waitingForSample);
+        monitor.togglePause();
+        verify(monitor.paused);
+        monitor.togglePause();
+    }
 }
