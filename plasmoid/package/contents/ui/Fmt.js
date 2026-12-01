@@ -67,7 +67,7 @@ function short(bytesPerSec, units, locale = Qt.locale()) {
 }
 
 function shortWidthSample(units) {
-    return units === "binary" ? "8888M" : "888M";
+    return units === "binary" ? "8888M" : decimal(88.8, 1) + "M";
 }
 
 // Amount of data, e.g. "6.3 GB", "712 MB". Bits mode still shows bytes:

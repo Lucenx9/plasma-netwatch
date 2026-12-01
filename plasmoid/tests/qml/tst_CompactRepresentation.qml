@@ -115,17 +115,25 @@ Item {
         }
 
         function test_trayStaysStableAsTrafficChanges_data() {
-            return [22, 48, 64].map(size => ({ tag: size + "px", size }));
+            const rows = [];
+            for (const units of ["bytes", "bits"]) {
+                for (const size of [22, 48, 64])
+                    rows.push({ tag: size + "px-" + units, size, units });
+            }
+            return rows;
         }
 
         function test_trayStaysStableAsTrafficChanges(data) {
             config.panelDisplay = "two";
+            monitor.units = data.units;
             compact.width = data.size;
             compact.height = data.size;
             verify(waitForPolish(compact.Window.window));
             const initialMode = compact.mode;
-            for (const dl of [0, 5000, 123e6, 999.99e6, 0]) {
-                monitor.dl = dl;
+            // Just below 10M, rounding keeps one decimal place and yields 10.0M.
+            const unitsPerByte = data.units === "bits" ? 8 : 1;
+            for (const dl of [0, 5000, 9.98e6, 10e6, 123e6, 999.99e6, 0]) {
+                monitor.dl = dl / unitsPerByte;
                 monitor.ul = 0;
                 verify(waitForPolish(compact.Window.window));
                 compare(compact.mode, initialMode);
@@ -311,6 +319,7 @@ Item {
             config.showDownload = true;
             monitor.dl = 999500;
             monitor.ul = 3100;
+            monitor.units = "bytes";
             monitor.limited = false;
             monitor.waitingForSample = false;
             monitor.paused = false;
