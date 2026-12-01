@@ -149,6 +149,12 @@ ColumnLayout {
             id: card
             readonly property var c: row
             readonly property bool expanded: page.expandedId === c.id
+            onHeightChanged: if (expanded) Qt.callLater(() => {
+                if (index >= 0) {
+                    list.forceLayout();
+                    list.positionViewAtIndex(index, ListView.Contain);
+                }
+            })
             readonly property bool closed: !!c.closedAt
             implicitHeight: col.implicitHeight
             radius: Kirigami.Units.cornerRadius / 2

@@ -172,6 +172,10 @@ RowLayout {
             anchors.fill: parent
             ListView {
                 id: sidebar
+                onCurrentItemChanged: {
+                    if (currentItem && currentItem.row.isHeader)
+                        currentIndex = sidebarModel.adjacentItemIndex(currentIndex, -1);
+                }
                 model: SnapshotListModel {
                     id: sidebarModel
                     rows: adv.updating ? adv.sidebarRows() : null
