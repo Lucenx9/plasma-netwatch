@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtTest
 import org.kde.plasma.plasmoid
 import "../../package/contents/ui" as NetWatch
@@ -35,6 +36,8 @@ Item {
         backend: monitor
         plasmoidItem: applet
     }
+
+    QQC2.Button { id: keyboardTrigger }
 
     TestCase {
         name: "PopupEscape"
@@ -85,6 +88,34 @@ Item {
             monitor.starting = false;
             compare(monitor.statusRequests, 2);
             page.showDetails = false;
+        }
+
+        function test_missingAppFocusesBackButton_data() {
+            return [{ tag: "space", key: Qt.Key_Space }, { tag: "escape", key: Qt.Key_Escape }];
+        }
+
+        function test_missingAppFocusesBackButton(data) {
+            const previous = monitor._latest;
+            const previousLive = monitor.live;
+            Plasmoid.configuration.advancedView = false;
+            monitor._latest = { ts: monitor._now, interval: 1, attribution: "app" };
+            monitor.live = monitor._latest;
+            try {
+                host.escapeReachedHost = false;
+                keyboardTrigger.forceActiveFocus(Qt.TabFocusReason);
+                popup.openApp("missing");
+                const focused = host.Window.window.activeFocusItem;
+                verify(focused && focused.visible && focused.visualFocus);
+                compare(focused.text, "Back to Applications");
+                keyClick(data.key);
+                compare(popup.view, "apps");
+                verify(!host.escapeReachedHost);
+                verify(host.Window.window.activeFocusItem?.visualFocus);
+            } finally {
+                popup.view = "overview";
+                monitor._latest = previous;
+                monitor.live = previousLive;
+            }
         }
 
         function test_viewAllConnectionsMovesKeyboardFocusToSearch() {

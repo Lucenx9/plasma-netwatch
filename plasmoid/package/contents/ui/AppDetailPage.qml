@@ -16,7 +16,7 @@ ColumnLayout {
     signal showConnections(string filter, string applicationId)
 
     function focusBack(reason) {
-        (backButton.visible ? backButton : page).forceActiveFocus(reason);
+        (backButton.visible ? backButton : emptyBackButton).forceActiveFocus(reason);
     }
 
     // Keep the last known data so the page doesn't go blank when an app's
@@ -47,13 +47,18 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.margins: Kirigami.Units.gridUnit
+        spacing: Kirigami.Units.largeSpacing
         iconName: "applications-other"
-        helpfulAction: Kirigami.Action {
-            text: i18n("Back to Applications")
-            icon.name: "go-previous"
-            onTriggered: page.back()
-        }
+        type: PlasmaExtras.PlaceholderMessage.Type.Actionable
         text: page.perApp ? i18n("This application is no longer using the network") : i18n("Per-application monitoring is off")
+
+        PlasmaComponents3.Button {
+            id: emptyBackButton
+            Layout.alignment: Qt.AlignHCenter
+            text: i18n("Back to Applications")
+            icon.name: mirrored ? "go-next" : "go-previous"
+            onClicked: page.back()
+        }
     }
 
     PlasmaComponents3.ScrollView {

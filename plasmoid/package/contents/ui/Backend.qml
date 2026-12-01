@@ -25,7 +25,9 @@ Item {
     readonly property string units: cfg.units
     readonly property real interval: _latest ? _latest.interval : Math.max(0.5, cfg.updateInterval)
     readonly property bool available: _latest !== null && (_now - _latest.ts) < Math.max(6, interval * 5)
+    readonly property bool waitingForSample: starting && !available
     readonly property bool unavailable: !available && !starting
+    readonly property bool canTogglePause: available || paused
     readonly property bool limited: available && live !== null && live.limited === true
     readonly property bool perApp: (live ? live.attribution : cfg.attribution) === "app"
 
@@ -179,6 +181,8 @@ Item {
     }
 
     function togglePause() {
+        if (!canTogglePause)
+            return;
         paused = !paused;
         if (!paused && _latest)
             live = _latest;
