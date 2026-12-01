@@ -68,7 +68,7 @@ PlasmaExtras.Representation {
 
     function netIcon() {
         if (backend.waitingForSample)
-            return "network-workgroup";
+            return Qt.resolvedUrl("../icons/netwatch-symbolic.svg");
         if (backend.unavailable)
             return "network-disconnect";
         switch (net.kind) {
@@ -130,6 +130,7 @@ PlasmaExtras.Representation {
 
                 Kirigami.Icon {
                     source: full.netIcon()
+                    isMask: full.backend.waitingForSample
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                     Layout.leftMargin: Kirigami.Units.smallSpacing
@@ -150,6 +151,7 @@ PlasmaExtras.Representation {
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true
                         text: full.netSubtitle
+                        visible: text.length > 0
                         font: Kirigami.Theme.smallFont
                         opacity: 0.75
                         elide: Text.ElideRight

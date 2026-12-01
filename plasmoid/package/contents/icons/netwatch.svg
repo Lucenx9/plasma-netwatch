@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+  <defs>
+    <linearGradient id="face" x1="0" x2="0" y1="4" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#394650"/>
+      <stop offset="1" stop-color="#232629"/>
+    </linearGradient>
+  </defs>
+  <path fill="#13171b" opacity=".24" d="M12 5h20l12 12v20a8 8 0 0 1-8 8H16L4 33V13a8 8 0 0 1 8-8Z"/>
+  <path fill="url(#face)" stroke="#66747f" d="M12 4.5h20L43.5 16v20a7.5 7.5 0 0 1-7.5 7.5H16L4.5 32V12A7.5 7.5 0 0 1 12 4.5Z"/>
+  <path fill="#3daee9" d="M14 12h5v16h5l-7.5 8L9 28h5Z"/>
+  <path fill="#c590e3" d="M29 36h5V20h5l-7.5-8-7.5 8h5Z"/>
+</svg>

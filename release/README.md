@@ -32,6 +32,7 @@ Users who miss the transition must install the new trusted archive manually.
 
 For KDE Store distribution, upload the `.plasmoid` from the **netwatch-widget** CI artifact to the existing Store entry.
 This artifact leaves updates to Discover. Set the Store version to match the tag.
+Use the [NetWatch icon](../plasmoid/package/contents/screenshot.png) for the Store listing. This image also appears in Plasma's widget picker.
 
 For a prerelease, keep the files outside the stable repositories and Store entry.
 To publish optional native repositories, run **Publish the stable NetWatch repositories** from `main`. Select the published tag.
