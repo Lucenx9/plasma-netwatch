@@ -32,8 +32,9 @@ class LifecycleTest(unittest.TestCase):
                                          stdout=subprocess.PIPE)
                 with clear:
                     try:
-                        deadline = time.monotonic() + 3
-                        while not request.exists() and clear.poll() is None and time.monotonic() < deadline:
+                        for _ in range(300):
+                            if request.exists():
+                                break
                             time.sleep(0.01)
                         self.assertTrue(request.exists())
                     finally:

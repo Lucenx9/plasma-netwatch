@@ -26,6 +26,7 @@ The daemon uses socket diagnostics for other traffic. It reports any remaining b
 import argparse
 import collections
 import fcntl
+import functools
 import ipaddress
 import json
 import math
@@ -1151,7 +1152,8 @@ class Daemon:
         self.desk.refresh()
         self.covered_scopes = self.scope_metadata(window.scope_paths)
         my_uid = os.getuid()
-        processes = {}
+        process_info = functools.cache(self.procs.get)
+        alive_pids = set()
         groups = {}   # key -> dict
         attributed = [0, 0]
         current = {}
@@ -1173,11 +1175,10 @@ class Daemon:
                 continue
             key = "%s-%d" % (s.proto, s.inode)
             pid = self.owner_cache.get(s.inode)
-            if pid and pid not in processes:
-                processes[pid] = self.procs.get(pid)
-            info = processes.get(pid)
+            info = process_info(pid) if pid else None
             akey = meta = None
             if info:
+                alive_pids.add(pid)
                 akey, meta = identify(info, self.desk, cfg["unknownProcesses"])
             missed = self.missing_conns.get(key)
             prev = self.last_conns.get(key, missed)
@@ -1294,7 +1295,7 @@ class Daemon:
                 self.app_meta.pop(akey, None)
                 self.app_seen.pop(akey, None)
         apps.sort(key=lambda a: -(a["dl"] + a["ul"] * 0.001))
-        self.procs.prune(processes)
+        self.procs.prune(alive_pids)
 
         out_conns = []
         for c in list(current.values()) + list(reversed(self.closed.values())):
@@ -1581,24 +1582,25 @@ def cmd_stop(_args):
     print(json.dumps({"ok": True, "pid": pid}))
 
 
+def wait_for_history_clear(request):
+    open(request, "w").close()
+    deadline = time.monotonic() + 30
+    while os.path.exists(request) and time.monotonic() < deadline:
+        if not daemon_pid():
+            return False
+        time.sleep(0.05)
+    with suppress(FileNotFoundError):
+        os.unlink(request)
+        sys.exit("The NetWatch daemon did not confirm that it cleared history.")
+    return True
+
+
 def cmd_clear(_args):
     ensure_dirs()
     request = os.path.join(RUN, "clear-history")
     with open(os.path.join(RUN, "control.lock"), "a") as control:
         fcntl.flock(control, fcntl.LOCK_EX)
-        pid = daemon_pid()
-        if pid:
-            open(request, "w").close()
-            deadline = time.monotonic() + 30
-            while os.path.exists(request) and (pid := daemon_pid()):
-                if time.monotonic() >= deadline:
-                    try:
-                        os.unlink(request)
-                    except FileNotFoundError:
-                        break
-                    sys.exit("The NetWatch daemon did not confirm that it cleared history.")
-                time.sleep(0.05)
-        if not pid:
+        if not daemon_pid() or not wait_for_history_clear(request):
             history = History(DB)
             with closing(history.db):
                 history.clear()
