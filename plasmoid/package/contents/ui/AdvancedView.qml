@@ -172,6 +172,9 @@ RowLayout {
             anchors.fill: parent
             ListView {
                 id: sidebar
+                property bool keyboardFocus: false
+                onActiveFocusChanged: if (!activeFocus) keyboardFocus = false
+
                 function moveFocus(index, step) {
                     const next = sidebarModel.adjacentItemIndex(index, step);
                     if (next === index)
@@ -185,9 +188,16 @@ RowLayout {
                         target.focusReason = Qt.TabFocusReason;
                     }
                 }
+                function restoreVisualFocus() {
+                    const target = currentItem?.item;
+                    if (keyboardFocus && target?.activeFocus && target.focusReason === Qt.OtherFocusReason)
+                        target.focusReason = Qt.TabFocusReason;
+                }
                 onCurrentItemChanged: {
                     if (currentItem && currentItem.row.isHeader)
                         currentIndex = sidebarModel.adjacentItemIndex(currentIndex, -1);
+                    if (activeFocus)
+                        Qt.callLater(restoreVisualFocus);
                 }
                 model: SnapshotListModel {
                     id: sidebarModel
@@ -231,7 +241,13 @@ RowLayout {
             objectName: "sidebar-" + row.id
             Accessible.name: row.name
             highlighted: adv.effectiveSelected === row.id
+            function rememberFocusMode() {
+                if (activeFocus && focusReason !== Qt.OtherFocusReason)
+                    sidebar.keyboardFocus = visualFocus;
+            }
+            onFocusReasonChanged: rememberFocusMode()
             onActiveFocusChanged: if (activeFocus) {
+                rememberFocusMode();
                 sidebar.currentIndex = index;
                 sidebar.positionViewAtIndex(index, ListView.Contain);
             }
