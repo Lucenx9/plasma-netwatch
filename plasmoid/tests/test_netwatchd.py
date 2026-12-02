@@ -144,6 +144,33 @@ class IdentifyTest(unittest.TestCase):
                 self.assertEqual(key, f"app:{app_id}")
                 self.assertEqual(meta["name"], entries[app_id][1])
 
+    def test_user_desktop_entries_replace_system_aliases_and_can_hide_apps(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        user, vendor = root / "user", root / "vendor"
+        user.mkdir()
+        vendor.mkdir()
+        entries = (
+            (vendor, "Player", "Name=System Player\nExec=oldplayer\nStartupWMClass=OldPlayer\n"),
+            (user, "Player", "Name=Personal Player\nExec=newplayer\n"),
+            (vendor, "Editor", "Name=System Editor\nExec=editor\n"),
+            (user, "Editor", "Hidden=true\n"),
+        )
+        for directory, name, fields in entries:
+            (directory / f"org.example.{name}.desktop").write_text(f"[Desktop Entry]\nType=Application\n{fields}")
+
+        desk = nw.DesktopIndex()
+        with patch.object(nw, "desktop_dirs", return_value=[user, vendor]):
+            desk.refresh()
+
+        key, meta = nw.identify(self.info(exe="/usr/bin/newplayer", comm="newplayer"), desk, "hide")
+        self.assertEqual((key, meta["name"]), ("app:org.example.Player", "Personal Player"))
+        self.assertEqual(desk.lookup_id("org.example.player")["name"], "Personal Player")
+        for executable, comm in (("oldplayer", "oldplayer"), ("other", "OldPlayer"), ("editor", "editor")):
+            with self.subTest(executable=executable, comm=comm):
+                self.assertEqual(nw.identify(self.info(exe=f"/usr/bin/{executable}", comm=comm), desk, "hide"),
+                                 (None, None))
+        self.assertIsNone(desk.lookup_id("org.example.Editor"))
+
     def test_script_options_do_not_change_interpreter_identity(self):
         for command, expected in (
             ("python3 /opt/sync.py -m nightly", "python3 (sync.py)"),

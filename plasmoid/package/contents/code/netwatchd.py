@@ -43,6 +43,7 @@ import sys
 import threading
 import time
 from contextlib import closing, suppress
+from pathlib import Path
 from typing import NamedTuple
 
 from attribution import AttributionSampler
@@ -445,27 +446,33 @@ class DesktopIndex:
             return
         self.loaded = time.time()
         by_id, by_exec, by_wm = {}, {}, {}
-        for d in reversed(desktop_dirs()):  # earlier dirs win
-            for root, _dirs, files in os.walk(d):
-                for fn in files:
-                    if not fn.endswith(".desktop"):
-                        continue
-                    path = os.path.join(root, fn)
-                    did = os.path.relpath(path, d)[:-8].replace("/", "-")
-                    e = self._parse(path)
-                    if not e or e.get("Type", "Application") != "Application":
-                        continue
-                    entry = {"id": did, "name": e.get("_name") or did, "icon": e.get("Icon") or "application-x-executable"}
-                    by_id[did] = entry
-                    by_id.setdefault(did.lower(), entry)
-                    prog = desktop_executable(e.get("Exec", ""))
-                    if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
-                        base = os.path.basename(prog)
-                        if e.get("NoDisplay") != "true" or base not in by_exec:
-                            by_exec[base] = entry
-                    if e.get("StartupWMClass"):
-                        by_wm[e["StartupWMClass"].lower()] = entry
+        for did, entry_fields in self._desktop_entries().items():
+            if entry_fields.get("Hidden") == "true" or entry_fields.get("Type", "Application") != "Application":
+                continue
+            entry = {"id": did, "name": entry_fields.get("_name") or did,
+                     "icon": entry_fields.get("Icon") or "application-x-executable"}
+            by_id[did] = entry
+            by_id.setdefault(did.lower(), entry)
+            prog = desktop_executable(entry_fields.get("Exec", ""))
+            if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
+                base = os.path.basename(prog)
+                if entry_fields.get("NoDisplay") != "true" or base not in by_exec:
+                    by_exec[base] = entry
+            if entry_fields.get("StartupWMClass"):
+                by_wm[entry_fields["StartupWMClass"].lower()] = entry
         self.by_id, self.by_exec, self.by_wmclass = by_id, by_exec, by_wm
+
+    def _desktop_entries(self):
+        entries = {}
+        for d in reversed(desktop_dirs()):  # earlier dirs win
+            for path in Path(d).rglob("*.desktop"):
+                fields = self._parse(path)
+                if fields is not None:
+                    did = str(path.relative_to(d))[:-8].replace("/", "-")
+                    # Index aliases in directory order after resolving overrides.
+                    entries.pop(did, None)
+                    entries[did] = fields
+        return entries
 
     def _parse(self, path):
         e = {}
