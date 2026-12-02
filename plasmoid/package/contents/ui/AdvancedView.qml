@@ -28,6 +28,10 @@ RowLayout {
         : (backend.apps.find(a => !a.unattributed && a.id === selected) || null)
     readonly property string effectiveSelected: selectedApp ? selectedApp.id : "all"
 
+    function focusMonitoringSettings(reason) {
+        attributionDisabled.focusConfigure(reason);
+    }
+
     function _reconcileSelection() {
         if (selected !== "all" && (!backend.perApp || (backend.available && !backend.apps.some(a => !a.unattributed && a.id === selected))))
             selected = "all";
@@ -471,8 +475,12 @@ RowLayout {
                         table.positionViewAtIndex(index, ListView.Contain);
                     }
                     ListView.onPooled: {
-                        if (activeFocus)
-                            sidebar.forceActiveFocus(focusReason);
+                        if (activeFocus && adv.visible) {
+                            if (adv.backend.perApp)
+                                sidebar.forceActiveFocus(focusReason);
+                            else
+                                adv.focusMonitoringSettings(focusReason);
+                        }
                         pooled = true;
                     }
                     ListView.onReused: pooled = false
@@ -573,6 +581,7 @@ RowLayout {
         }
 
         AttributionDisabled {
+            id: attributionDisabled
             visible: !adv.backend.perApp
             Layout.fillWidth: true
             Layout.fillHeight: true

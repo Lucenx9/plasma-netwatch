@@ -30,7 +30,10 @@ ColumnLayout {
     }
 
     function focusSearch(reason) {
-        search.forceActiveFocus(reason);
+        if (backend.perApp)
+            search.forceActiveFocus(reason);
+        else
+            attributionDisabled.focusConfigure(reason);
     }
 
     function connectionRows() {
@@ -118,8 +121,12 @@ ColumnLayout {
             }
 
             function restoreConnectionFocus() {
-                if (!activeFocus)
+                if (!activeFocus || !page.visible)
                     return;
+                if (!page.backend.perApp) {
+                    attributionDisabled.focusConfigure(Qt.TabFocusReason);
+                    return;
+                }
                 const focused = list.Window.window?.activeFocusItem;
                 // ListView's automatic replacement uses OtherFocusReason.
                 const implicitRowFocus = focused === currentItem?.item?.button && focused?.focusReason === Qt.OtherFocusReason;
@@ -139,6 +146,7 @@ ColumnLayout {
             }
 
             onCurrentItemChanged: if (activeFocus) Qt.callLater(restoreConnectionFocus)
+            onVisibleChanged: if (!visible && page.visible && !page.backend.perApp) Qt.callLater(restoreConnectionFocus)
 
             delegate: Loader {
                 required property int index
@@ -159,6 +167,7 @@ ColumnLayout {
     }
 
     AttributionDisabled {
+        id: attributionDisabled
         visible: !page.backend.perApp
         Layout.fillWidth: true
         Layout.fillHeight: true

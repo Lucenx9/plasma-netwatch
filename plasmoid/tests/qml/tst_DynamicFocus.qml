@@ -24,6 +24,14 @@ Item {
         plasmoidItem: applet
     }
     Component {
+        id: shortOverview
+        NetWatch.OverviewPage {
+            width: 540
+            height: 300
+            backend: monitor
+        }
+    }
+    Component {
         id: minimumPopup
         NetWatch.FullRepresentation {
             width: Layout.minimumWidth
@@ -46,6 +54,7 @@ Item {
             snapshot([{id: "browser", name: "Browser", dl: 1000, ul: 100, procs: 1, conns: 1}], []);
         }
         function cleanup() {
+            popup.endTemporaryCompact();
             Plasmoid.configuration.advancedView = false;
             popup.view = "apps";
         }
@@ -75,6 +84,27 @@ Item {
             snapshot([], []);
             tryVerify(() => popup.Window.window.activeFocusItem?.text === "Overview");
             verify(popup.Window.window.activeFocusItem.visualFocus);
+        }
+
+        function test_overviewScrollsFocusedApplicationIntoView() {
+            snapshot(["Browser", "Mail", "Music", "Chat"].map((name, index) =>
+                ({id: name.toLowerCase(), name: name, dl: 1000 - index, ul: 100})), []);
+            const overview = createTemporaryObject(shortOverview, popup.parent);
+            verify(overview !== null);
+            verify(waitForPolish(overview));
+            const viewport = overview.contentItem;
+            overview.forceActiveFocus(Qt.TabFocusReason);
+            const row = overview.nextItemInFocusChain();
+            row.forceActiveFocus(Qt.TabFocusReason);
+            const focusedRow = () => overview.Window.window.activeFocusItem;
+            for (let index = 0; index < 5 && focusedRow().text !== "Chat"; ++index)
+                keyClick(Qt.Key_Tab);
+            compare(focusedRow().text, "Chat");
+            verify(focusedRow().visualFocus);
+            tryVerify(() => focusedRow().mapToItem(viewport, 0, focusedRow().height).y <= viewport.height);
+            keyClick(Qt.Key_Backtab);
+            compare(focusedRow().text, "Music");
+            tryVerify(() => focusedRow().mapToItem(viewport, 0, 0).y >= 0);
         }
 
         function test_removedAppDetailConnectionKeepsVisibleFocus() {
@@ -117,6 +147,65 @@ Item {
             verify(Plasmoid.configuration.advancedView);
             keyClick(Qt.Key_Escape);
             tryVerify(() => row.visible && row.activeFocus && row.visualFocus);
+        }
+
+        function test_advancedAppCanReturnViaApplications_data() {
+            return [{tag: "applications-tab", overview: false}, {tag: "overview-link", overview: true}];
+        }
+
+        function test_advancedAppCanReturnViaApplications(data) {
+            Plasmoid.configuration.advancedView = true;
+            tryVerify(() => findChild(popup, "sidebar-browser")?.visible);
+            const row = findChild(popup, "sidebar-browser");
+            row.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
+            compare(popup.view, "app");
+            try {
+                if (data.overview) {
+                    focusControl("Overview");
+                    keyClick(Qt.Key_Space);
+                    compare(popup.view, "overview");
+                    focusControl("View all");
+                } else {
+                    popup.showConnections("Browser", "browser");
+                    compare(popup.view, "conns");
+                    focusControl("Applications");
+                }
+                keyClick(Qt.Key_Space);
+                tryVerify(() => popup.advanced && row.visible && row.activeFocus && row.visualFocus, 300);
+            } finally {
+                popup.showConnections("");
+            }
+        }
+
+        function test_disablingAttributionKeepsFocusVisible_data() {
+            return [
+                {tag: "apps", advanced: false, view: "apps", row: "app-browser"},
+                {tag: "app-sort", advanced: false, view: "apps", row: "applicationSort"},
+                {tag: "connections", advanced: false, view: "conns", row: "connection-c1"},
+                {tag: "connection-search", advanced: false, view: "conns", row: "connectionSearch"},
+                {tag: "advanced", advanced: true, view: "conns", row: "advanced-connection-c1"},
+                {tag: "advanced-sidebar", advanced: true, view: "conns", row: "sidebar-browser"},
+                {tag: "advanced-search", advanced: true, view: "conns", row: "advancedSearch"}
+            ];
+        }
+
+        function test_disablingAttributionKeepsFocusVisible(data) {
+            Plasmoid.configuration.advancedView = data.advanced;
+            popup.view = data.view;
+            snapshot(monitor.apps, [{id: "c1", app: "browser", appName: "Browser", ip: "192.0.2.1",
+                port: 443, proto: "TCP", state: "Established", dl: 100, ul: 10, rx: 100}]);
+            verify(waitForPolish(popup.Window.window));
+            tryVerify(() => findChild(popup, data.row)?.visible);
+            const control = findChild(popup, data.row);
+            control.forceActiveFocus(Qt.TabFocusReason);
+            verify(control.activeFocus);
+
+            monitor.live = Object.assign({}, monitor.live, {attribution: "totals", apps: [], connections: []});
+            tryVerify(() => {
+                const focus = popup.Window.window.activeFocusItem;
+                return focus?.visible && focus.visualFocus && focus.text === "Configure monitoring…";
+            }, 300);
         }
 
         function test_unattributedTrafficHasNoPressFeedback() {

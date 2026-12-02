@@ -54,6 +54,11 @@ Item {
     }
 
     Component {
+        id: overview
+        NetWatch.OverviewPage { backend: monitor; width: 360; height: 600 }
+    }
+
+    Component {
         id: rateValue
         NetWatch.RateValue { units: "bits"; value: "9.0 kbit/s"; direction: "↓" }
     }
@@ -98,6 +103,52 @@ Item {
             verify(usage.includes("100 GB") && usage.includes("250 GB"), usage);
             historyPage.width = 760;
             tryVerify(() => Math.abs(legend.y - period.y) < period.height / 2);
+        }
+
+        function textLabel(item, prefix) {
+            if (item.visible && typeof item.contentWidth === "number" && typeof item.text === "string"
+                && item.text.startsWith(prefix))
+                return item;
+            for (const child of item.children) {
+                const label = textLabel(child, prefix);
+                if (label)
+                    return label;
+            }
+            return null;
+        }
+
+        function test_monthlyLimitTextFitsNarrowPopup() {
+            const previous = monitor.history;
+            historyPage.visible = true;
+            historyPage.width = 360;
+            monitor.history = Object.assign({}, previous, {limit: Object.assign({}, previous.limit, {used: 225e9})});
+            try {
+                for (const prefix of ["Monthly data limit", "225 GB of 250 GB used"]) {
+                    const label = textLabel(historyPage, prefix);
+                    verify(label);
+                    tryVerify(() => label.contentWidth <= label.width + 0.5 && !label.truncated,
+                              300, label.text + " exceeds the label");
+                }
+            } finally {
+                monitor.history = previous;
+            }
+        }
+
+        function test_overviewAppNameFitsNarrowPopup() {
+            const previous = monitor.apps;
+            const units = monitor.units;
+            monitor.apps = [{id: "browser", name: "Mozilla Firefox", dl: 6250000, ul: 1250000}];
+            monitor.units = "bits";
+            try {
+                const page = createTemporaryObject(overview, historyPage.parent);
+                tryVerify(() => {
+                    const name = textLabel(page, "Mozilla Firefox");
+                    return name?.contentWidth > 0 && !name.truncated;
+                }, 300);
+            } finally {
+                monitor.apps = previous;
+                monitor.units = units;
+            }
         }
 
         function test_historyTotalsFitLargeText() {

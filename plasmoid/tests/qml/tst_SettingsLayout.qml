@@ -21,11 +21,12 @@ Item {
         name: "SettingsLayout"
         when: windowShown
 
-        function labelWithText(item, prefix) {
-            if (item.visible && typeof item.text === "string" && item.text.startsWith(prefix))
+        function labelWithText(item, prefix, textOnly = false) {
+            if (item.visible && typeof item.text === "string" && item.text.startsWith(prefix)
+                && (!textOnly || typeof item.truncated === "boolean"))
                 return item;
             for (const child of item.children) {
-                const match = labelWithText(child, prefix);
+                const match = labelWithText(child, prefix, textOnly);
                 if (match)
                     return match;
             }
@@ -98,8 +99,40 @@ Item {
             editor.selectAll();
             for (const digit of "1250")
                 keyClick(digit);
+            compare(page.cfg_fixedMaximumMB, 1250);
             keyClick(Qt.Key_Return);
             compare(page.cfg_fixedMaximumMB, 1250);
+        }
+
+        function test_fixedMaximumMiddleEditKeepsCaret() {
+            failOnWarning(/Binding loop detected for property ".*text/);
+            const page = createTemporaryObject(appearance, host, {width: 500, height: host.height,
+                cfg_panelDisplay: "two", cfg_autoScale: false, cfg_fixedMaximumMB: 125});
+            const maximum = findChild(page, "fixedMaximum");
+            maximum.locale = Qt.locale("en_US");
+            const editor = maximum.contentItem;
+            editor.forceActiveFocus(Qt.TabFocusReason);
+            editor.cursorPosition = 1;
+            keyClick(Qt.Key_0);
+            compare(page.cfg_fixedMaximumMB, 1025);
+            compare(editor.cursorPosition, 2);
+            keyClick(Qt.Key_Delete);
+            keyClick(Qt.Key_9);
+            compare(page.cfg_fixedMaximumMB, 1095);
+        }
+
+        function test_connectionNameOptionsFitNarrowSettings() {
+            const page = createTemporaryObject(monitoring, host, {width: 360, height: host.height});
+            for (const prefix of ["Look up", "Show service names"]) {
+                const control = labelWithText(page, prefix);
+                verify(control);
+                control.font.pixelSize = 24;
+                verify(waitForPolish(page.Window.window));
+                tryVerify(() => control.mapToItem(page.flickable, control.width, 0).x <= page.flickable.width,
+                          300, control.text + " exceeds the viewport");
+                const label = labelWithText(control.contentItem, prefix, true);
+                verify(label && !label.truncated, control.text + " is truncated");
+            }
         }
     }
 }

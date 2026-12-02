@@ -117,6 +117,14 @@ PlasmaComponents3.ScrollView {
                     enabled: !modelData.unattributed
                     activeFocusOnTab: !modelData.unattributed
                     hoverEnabled: !modelData.unattributed
+                    onActiveFocusChanged: {
+                        if (!activeFocus)
+                            return;
+                        const viewport = page.contentItem;
+                        const top = mapToItem(viewport, 0, 0).y;
+                        const bottom = top + Math.min(height, viewport.height);
+                        viewport.contentY += Math.min(top, 0) + Math.max(bottom - viewport.height, 0);
+                    }
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
                     onClicked: if (!modelData.unattributed) page.openApp(modelData.id)
@@ -143,17 +151,20 @@ PlasmaComponents3.ScrollView {
                                     textFormat: Text.PlainText
                                     color: Kirigami.Theme.textColor
                                 }
-                                RateValue {
-                                    units: page.units
-                                    value: Fmt.rate(row.modelData.dl, units)
-                                    direction: "↓"
-                                    directionColor: page.backend.dlColor
-                                }
-                                RateValue {
-                                    units: page.units
-                                    value: Fmt.rate(row.modelData.ul, units)
-                                    direction: "↑"
-                                    directionColor: page.backend.ulColor
+                                ColumnLayout {
+                                    spacing: 0
+                                    RateValue {
+                                        units: page.units
+                                        value: Fmt.rate(row.modelData.dl, units)
+                                        direction: "↓"
+                                        directionColor: page.backend.dlColor
+                                    }
+                                    RateValue {
+                                        units: page.units
+                                        value: Fmt.rate(row.modelData.ul, units)
+                                        direction: "↑"
+                                        directionColor: page.backend.ulColor
+                                    }
                                 }
                             }
                             StackedBar {

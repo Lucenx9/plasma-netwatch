@@ -52,6 +52,33 @@ PlasmaExtras.Representation {
         tabs.itemAt(tabs.currentIndex).forceActiveFocus(reason);
     }
 
+    function restoreAttributionFocus() {
+        const focused = Window.window?.activeFocusItem;
+        if (!showing || !backend.available || backend.perApp || !focused || focused.visible)
+            return;
+        let owner = focused.parent;
+        while (owner && owner !== full)
+            owner = owner.parent;
+        if (owner !== full)
+            return;
+        if (advanced)
+            advancedPage.focusMonitoringSettings(Qt.TabFocusReason);
+        else if (view === "apps")
+            appsPage.focusMonitoringSettings(Qt.TabFocusReason);
+        else if (view === "conns")
+            connectionsPage.focusSearch(Qt.TabFocusReason);
+        else
+            focusCurrentTab(Qt.TabFocusReason);
+    }
+
+    Connections {
+        target: full.backend
+        function onPerAppChanged() {
+            if (!full.backend.perApp)
+                Qt.callLater(full.restoreAttributionFocus);
+        }
+    }
+
     function backToApps(reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason) {
         view = "apps";
         if (temporaryCompact && preferAdvanced) {
@@ -76,6 +103,10 @@ PlasmaExtras.Representation {
 
     function showApplications() {
         const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
+        if (temporaryCompact) {
+            backToApps(reason);
+            return;
+        }
         view = "apps";
         const first = appsPage.apps.find(app => !app.unattributed);
         if (!first || !appsPage.focusApp(first.id, reason))
@@ -279,7 +310,7 @@ PlasmaExtras.Representation {
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
                 onNavigate: destination => {
-                    if (destination === "apps" && full.temporaryCompact && full.view === "app")
+                    if (destination === "apps" && full.temporaryCompact)
                         full.backToApps();
                     else if (destination === "conns")
                         full.showConnections("");
@@ -319,6 +350,7 @@ PlasmaExtras.Representation {
         }
 
         AdvancedView {
+            id: advancedPage
             anchors.fill: parent
             visible: full.advanced && full.backend.available
             updating: full.showing && visible

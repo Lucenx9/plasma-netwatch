@@ -212,7 +212,13 @@ PlasmaComponents3.ScrollView {
                 readonly property real frac: lim.limit > 0 ? lim.used / lim.limit : 0
                 RowLayout {
                     Layout.fillWidth: true
-                    PlasmaComponents3.Label { Layout.fillWidth: true; text: i18n("Monthly data limit"); font.weight: Font.DemiBold }
+                    PlasmaComponents3.Label {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        wrapMode: Text.Wrap
+                        text: i18n("Monthly data limit")
+                        font.weight: Font.DemiBold
+                    }
                     PlasmaComponents3.Label {
                         text: i18n("Resets %1", Qt.formatDate(page.d(limCol.lim.end), "d MMM"))
                         font: Kirigami.Theme.smallFont
@@ -229,6 +235,8 @@ PlasmaComponents3.ScrollView {
                     Layout.fillWidth: true
                     PlasmaComponents3.Label {
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        wrapMode: Text.Wrap
                         objectName: "limitUsage"
                         text: i18n("%1 of %2 used", Fmt.bytes(limCol.lim.used), Fmt.bytes(limCol.lim.limit))
                         font: Kirigami.Theme.smallFont
