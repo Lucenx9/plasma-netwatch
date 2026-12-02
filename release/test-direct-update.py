@@ -22,6 +22,9 @@ def install_widget(profile):
         os.environ[variable] = str(path)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
+    plasma_data = profile / "plasma-data"
+    plasma_data.mkdir()
+    (data / "plasma").symlink_to(plasma_data, target_is_directory=True)
     subprocess.run(["kpackagetool6", "-t", "Plasma/Applet", "-i", str(archive)], check=True)
     root = data / "plasma/plasmoids/org.kde.plasma.netwatch"
     sys.path.insert(0, str(root / "contents/code"))

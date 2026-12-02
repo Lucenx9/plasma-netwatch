@@ -30,7 +30,7 @@ def version(value):
 
 def user_install():
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    target = data.resolve() / "plasma/plasmoids" / PLUGIN
+    target = Path(os.path.realpath(data / "plasma/plasmoids")) / PLUGIN
     return ROOT == target and KEY.is_file()
 
 

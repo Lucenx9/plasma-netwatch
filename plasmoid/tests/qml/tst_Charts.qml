@@ -162,6 +162,33 @@ Item {
             }
         }
 
+        function test_historyLabelsFitAndKeepTheLastLabelAtNarrowWidths() {
+            const chart = createTemporaryObject(barChart, root, {
+                width: 280,
+                bars: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Today"]
+                    .map(label => ({ label, tip: label, rx: 5, tx: 1 }))
+            });
+            const labels = findChild(chart, "historyLabels");
+            verify(waitForPolish(root.Window.window));
+            let right = 0;
+            let visible = 0;
+            for (let i = 0; i < labels.count; ++i) {
+                const label = labels.itemAt(i);
+                if (!label.visible)
+                    continue;
+                verify(label.x >= right, label.text + " overlaps its preceding label");
+                right = label.x + label.width;
+                verify(right <= label.parent.width);
+                ++visible;
+            }
+            verify(visible > 1 && visible < labels.count);
+            verify(labels.itemAt(labels.count - 1).visible);
+            chart.width = 920;
+            verify(waitForPolish(root.Window.window));
+            for (let i = 0; i < labels.count; ++i)
+                verify(labels.itemAt(i).visible);
+        }
+
         function test_historyKeyboardStopsAtLastRecordedPeriod() {
             const chart = createTemporaryObject(barChart, root, {
                 width: 400,
