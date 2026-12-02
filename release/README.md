@@ -25,6 +25,12 @@ In the transition release notes, publish both signing fingerprints and link to t
 Follow the [installation guide](install.md) to verify the transition archive with the previous key.
 Users who miss the transition must install the new trusted archive manually.
 
+If you publish the native repositories, publish the transition tag with both keys still configured.
+The APT index uses the old signer for that tag. The new `netwatch-archive` package contains both public keys.
+Leave the transition index available while existing APT systems upgrade `netwatch-archive`.
+The next tag uses the new signer and ships only the new key.
+For Fedora and Arch, announce the new fingerprint before publishing. Users must enroll the new key using the [native installation guide](install.md#optional-system-packages).
+
 ## Publish an update
 
 1. Set the same numeric version in `metadata.json`, `collector/Cargo.toml`, and `collector/arch/PKGBUILD`. Update the Cargo lockfile.

@@ -49,14 +49,16 @@ jobs:
         env:
           SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
           FINGERPRINT: ${{ vars.PACKAGE_SIGNING_FINGERPRINT }}
+          ARCHIVE_FINGERPRINT: ${{ vars.PACKAGE_ARCHIVE_SIGNING_FINGERPRINT }}
         run: |
           [[ $FINGERPRINT =~ ^[A-F0-9]{40}$ ]]
+          [[ -z $ARCHIVE_FINGERPRINT || $ARCHIVE_FINGERPRINT =~ ^[A-F0-9]{40}$ ]]
           export GNUPGHOME
           GNUPGHOME=$(mktemp -d)
           trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
           printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
           release/publish-repositories "$TAG" "$RUNNER_TEMP/archive" "$RUNNER_TEMP/packages" "$FINGERPRINT" \
-            "https://raw.githubusercontent.com/$GH_REPO/packages-stable"
+            "https://raw.githubusercontent.com/$GH_REPO/packages-stable" "$ARCHIVE_FINGERPRINT"
       - name: Publish the signed repositories
         working-directory: ${{ runner.temp }}/archive
         run: |

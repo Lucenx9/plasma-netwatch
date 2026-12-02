@@ -310,6 +310,12 @@ jobs:
           release/sign-widget "$tag" "$key" /tmp/assets
           mkdir /tmp/channel
           release/publish-repositories "$tag" /tmp/channel /tmp/assets "$key" file:///channel
+      - name: Upgrade through an APT signing key transition
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src ubuntu:24.04 bash -ec '
+            apt-get update -qq
+            apt-get install -y --no-install-recommends apt-utils dpkg-dev gnupg
+            release/test-apt-key-transition'
       - name: Update a per-user widget and check its collector packages
         run: |
           docker run --rm -v "$PWD:/src:ro" -v /tmp/assets:/assets:ro -w /src debian:trixie sh -ec '
