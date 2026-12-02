@@ -141,8 +141,12 @@ Item {
         function test_disablingAttributionKeepsFocusVisible_data() {
             return [
                 {tag: "apps", advanced: false, view: "apps", row: "app-browser"},
+                {tag: "app-sort", advanced: false, view: "apps", row: "applicationSort"},
                 {tag: "connections", advanced: false, view: "conns", row: "connection-c1"},
-                {tag: "advanced", advanced: true, view: "conns", row: "advanced-connection-c1"}
+                {tag: "connection-search", advanced: false, view: "conns", row: "connectionSearch"},
+                {tag: "advanced", advanced: true, view: "conns", row: "advanced-connection-c1"},
+                {tag: "advanced-sidebar", advanced: true, view: "conns", row: "sidebar-browser"},
+                {tag: "advanced-search", advanced: true, view: "conns", row: "advancedSearch"}
             ];
         }
 
@@ -151,9 +155,11 @@ Item {
             popup.view = data.view;
             snapshot(monitor.apps, [{id: "c1", app: "browser", appName: "Browser", ip: "192.0.2.1",
                 port: 443, proto: "TCP", state: "Established", dl: 100, ul: 10, rx: 100}]);
+            verify(waitForPolish(popup.Window.window));
             tryVerify(() => findChild(popup, data.row)?.visible);
-            findChild(popup, data.row).forceActiveFocus(Qt.TabFocusReason);
-            compare(popup.Window.window.activeFocusItem.objectName, data.row);
+            const control = findChild(popup, data.row);
+            control.forceActiveFocus(Qt.TabFocusReason);
+            verify(control.activeFocus);
 
             monitor.live = Object.assign({}, monitor.live, {attribution: "totals", apps: [], connections: []});
             tryVerify(() => {

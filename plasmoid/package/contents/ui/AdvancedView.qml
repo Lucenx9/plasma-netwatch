@@ -28,6 +28,10 @@ RowLayout {
         : (backend.apps.find(a => !a.unattributed && a.id === selected) || null)
     readonly property string effectiveSelected: selectedApp ? selectedApp.id : "all"
 
+    function focusMonitoringSettings(reason) {
+        attributionDisabled.focusConfigure(reason);
+    }
+
     function _reconcileSelection() {
         if (selected !== "all" && (!backend.perApp || (backend.available && !backend.apps.some(a => !a.unattributed && a.id === selected))))
             selected = "all";
@@ -475,7 +479,7 @@ RowLayout {
                             if (adv.backend.perApp)
                                 sidebar.forceActiveFocus(focusReason);
                             else
-                                attributionDisabled.focusConfigure(focusReason);
+                                adv.focusMonitoringSettings(focusReason);
                         }
                         pooled = true;
                     }

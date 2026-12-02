@@ -37,6 +37,10 @@ ColumnLayout {
         return a;
     }
 
+    function focusMonitoringSettings(reason) {
+        attributionDisabled.focusConfigure(reason);
+    }
+
     spacing: Kirigami.Units.smallSpacing
 
     RowLayout {
@@ -54,6 +58,7 @@ ColumnLayout {
         }
         PlasmaComponents3.ComboBox {
             id: sortBox
+            objectName: "applicationSort"
             implicitWidth: implicitContentWidth + leftPadding + rightPadding
             model: [i18nc("@item:inlistbox sort by", "Sort: Download"), i18nc("@item:inlistbox sort by", "Sort: Upload"),
                     i18nc("@item:inlistbox sort by", "Sort: Name")]
@@ -132,7 +137,7 @@ ColumnLayout {
                         if (page.backend.perApp)
                             sortBox.forceActiveFocus(focusReason);
                         else
-                            attributionDisabled.focusConfigure(focusReason);
+                            page.focusMonitoringSettings(focusReason);
                     }
                     pooled = true;
                 }
