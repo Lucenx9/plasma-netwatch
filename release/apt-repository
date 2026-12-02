@@ -10,7 +10,13 @@ key=$4
 uri=$5
 signer=${6:-$key}
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=release/archive-signer.sh
+source "$here/archive-signer.sh"
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected a stable release tag." >&2; exit 1; }
+signing_selector=$signer
+if [[ $signer != "$key" ]]; then
+    signing_selector=$(archive_signer "$signer")
+fi
 version=${tag#v}-1
 cd "$archive"
 mkdir -p pool
@@ -61,4 +67,4 @@ apt-ftparchive -o APT::FTPArchive::Release::Origin=NetWatch \
     -o APT::FTPArchive::Release::Acquire-By-Hash=yes \
     -o APT::FTPArchive::SHA512=false release . > Release.tmp
 mv Release.tmp Release
-gpg --batch --yes --local-user "$signer" --clearsign -o InRelease Release
+gpg --batch --yes --local-user "$signing_selector" --clearsign -o InRelease Release

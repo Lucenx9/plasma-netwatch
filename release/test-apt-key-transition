@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Run as root inside a disposable Ubuntu container.
 set -euo pipefail
+if [[ $# == 0 ]]; then
+    "$0" primary
+    exec "$0" subkey
+fi
 work=$(mktemp -d)
 trap 'gpgconf --kill gpg-agent; rm -rf "$work"' EXIT
 chmod 755 "$work"
@@ -13,9 +17,22 @@ make_key() {
     gpg --batch --passphrase '' --quick-generate-key "$1" ed25519 sign 1d
     gpg --with-colons --list-secret-keys "$1" | awk -F: '$1=="fpr"{print $10; exit}'
 }
-old_key=$(make_key 'NetWatch old test key')
-new_key=$(make_key 'NetWatch new test key')
-test "$old_key" != "$new_key"
+if [[ ${1:-} == subkey ]]; then
+    old_time=$(($(date +%s) - 60))
+    gpg --batch --passphrase '' --faked-system-time "$old_time" --quick-generate-key \
+        'NetWatch subkey test' ed25519 cert 1d
+    old_key=$(gpg --with-colons --list-secret-keys | awk -F: '$1=="fpr"{print $10; exit}')
+    gpg --batch --passphrase '' --faked-system-time "$old_time" --quick-add-key "$old_key" ed25519 sign 1d
+    new_key=$old_key
+    old_signer=$(gpg --with-colons --with-subkey-fingerprint --list-secret-keys "$old_key" |
+        awk -F: '$1=="ssb"{subkey=1} subkey && $1=="fpr"{print $10; exit}')
+    test -n "$old_signer"
+else
+    old_key=$(make_key 'NetWatch old test key')
+    new_key=$(make_key 'NetWatch new test key')
+    test "$old_key" != "$new_key"
+    old_signer=$old_key
+fi
 
 publish() {
     local version=$1
@@ -47,7 +64,10 @@ dpkg -i "$work/archive/netwatch-archive.deb"
 cp /etc/apt/sources.list.d/netwatch.sources "$work/sources/"
 apt_archive update -qq
 
-publish 0.0.2 "$new_key" "$old_key"
+if [[ ${1:-} == subkey ]]; then
+    gpg --batch --passphrase '' --quick-add-key "$new_key" ed25519 sign 1d
+fi
+publish 0.0.2 "$new_key" "$old_signer"
 apt_archive update -qq
 apt_archive install -y --only-upgrade netwatch-archive=0.0.2-1
 
