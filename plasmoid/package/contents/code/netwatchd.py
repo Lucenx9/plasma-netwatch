@@ -204,7 +204,7 @@ def default_route_iface():
         with open("/proc/net/route") as f:
             for line in f.readlines()[1:]:
                 c = line.split()
-                if c[1] == "00000000" and int(c[3], 16) & 1:
+                if c[1] == c[7] == "00000000" and int(c[3], 16) & 1:
                     metric = int(c[6])
                     if best is None or metric < best[1]:
                         best = (c[0], metric)
