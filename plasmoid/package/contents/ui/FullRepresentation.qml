@@ -42,11 +42,14 @@ PlasmaExtras.Representation {
         appDetail.focusBack(reason);
     }
 
-    function backToApps() {
-        const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
+    function focusCurrentTab(reason) {
+        tabs.itemAt(tabs.currentIndex).forceActiveFocus(reason);
+    }
+
+    function backToApps(reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason) {
         view = "apps";
         if (!appsPage.focusApp(appId, reason))
-            tabs.itemAt(tabs.currentIndex).forceActiveFocus(reason);
+            focusCurrentTab(reason);
     }
 
     function showApplications() {
@@ -54,7 +57,7 @@ PlasmaExtras.Representation {
         view = "apps";
         const first = appsPage.apps.find(app => !app.unattributed);
         if (!first || !appsPage.focusApp(first.id, reason))
-            tabs.itemAt(tabs.currentIndex).forceActiveFocus(reason);
+            focusCurrentTab(reason);
     }
 
     function showConnections(filter, applicationId = "") {
@@ -113,7 +116,7 @@ PlasmaExtras.Representation {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape && view === "app" && appDetail.visible) {
-            backToApps();
+            backToApps(Qt.BacktabFocusReason);
             event.accepted = true;
         }
     }
@@ -307,6 +310,7 @@ PlasmaExtras.Representation {
                 onOpenApp: id => full.openApp(id)
                 onShowApps: full.showApplications()
                 onConfigure: full.configure()
+                onRestoreTabFocus: reason => full.focusCurrentTab(reason)
             }
             AppsPage {
                 id: appsPage

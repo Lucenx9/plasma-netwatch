@@ -49,6 +49,64 @@ Item {
             Plasmoid.configuration.advancedView = false;
             popup.view = "apps";
         }
+        function focusControl(text) {
+            const first = popup.nextItemInFocusChain();
+            let control = first;
+            do {
+                if (control.text === text) {
+                    control.forceActiveFocus(Qt.TabFocusReason);
+                    verify(control.visualFocus);
+                    return;
+                }
+                control = control.nextItemInFocusChain();
+            } while (control !== first);
+            fail("Missing control: " + text);
+        }
+
+        function test_removedOverviewAppKeepsVisibleFocus() {
+            const mail = {id: "mail", name: "Mail", dl: 500, ul: 10, procs: 1, conns: 1};
+            snapshot(monitor.apps.concat(mail), []);
+            popup.view = "overview";
+            verify(waitForPolish(popup.Window.window));
+            focusControl("Browser");
+            snapshot([mail], []);
+            tryVerify(() => popup.Window.window.activeFocusItem?.text === "Mail");
+            verify(popup.Window.window.activeFocusItem.visualFocus);
+            snapshot([], []);
+            tryVerify(() => popup.Window.window.activeFocusItem?.text === "Overview");
+            verify(popup.Window.window.activeFocusItem.visualFocus);
+        }
+
+        function test_removedAppDetailConnectionKeepsVisibleFocus() {
+            const first = {id: "c0", app: "browser", host: "first.example.org", ip: "1.1.1.1", port: 443,
+                proto: "TCP", state: "Established", rx: 100, dl: 100, ul: 10};
+            const second = Object.assign({}, first, {id: "c1", host: "second.example.org"});
+            snapshot(monitor.apps, [first, second]);
+            popup.openApp("browser");
+            verify(waitForPolish(popup.Window.window));
+            focusControl(first.host);
+            snapshot(monitor.apps, [second]);
+            tryVerify(() => popup.Window.window.activeFocusItem?.text === second.host);
+            verify(popup.Window.window.activeFocusItem.visualFocus);
+            snapshot(monitor.apps, []);
+            tryVerify(() => popup.Window.window.activeFocusItem?.text === "Back to Applications");
+            verify(popup.Window.window.activeFocusItem.visualFocus);
+        }
+
+        function test_escapeFromAppRateGraphRestoresVisibleFocus() {
+            const browser = Object.assign({}, monitor.apps[0], {hist: {dl: [100], ul: [10]}});
+            snapshot([browser], []);
+            popup.openApp("browser");
+            verify(waitForPolish(popup.Window.window));
+            keyClick(Qt.Key_Tab);
+            compare(popup.Window.window.activeFocusItem.lastIndex, 0);
+            keyClick(Qt.Key_Escape);
+            compare(popup.view, "apps");
+            const target = popup.Window.window.activeFocusItem;
+            compare(target.objectName, "app-browser");
+            verify(target.visualFocus);
+        }
+
         function test_removedApplicationCannotBeActivated() {
             tryVerify(() => findChild(popup, "app-browser") !== null);
             const row = findChild(popup, "app-browser");

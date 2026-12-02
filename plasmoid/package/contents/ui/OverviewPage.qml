@@ -13,6 +13,7 @@ PlasmaComponents3.ScrollView {
     signal openApp(string id)
     signal showApps()
     signal configure()
+    signal restoreTabFocus(int reason)
 
     readonly property int gutter: Kirigami.Units.smallSpacing * 3
     readonly property string units: backend.units
@@ -101,7 +102,9 @@ PlasmaComponents3.ScrollView {
                 Layout.bottomMargin: Kirigami.Units.smallSpacing
             }
 
-            Repeater {
+            SnapshotRepeater {
+                view: page
+                onFocusFallback: reason => page.restoreTabFocus(reason)
                 model: SnapshotListModel {
                     rows: page.visible ? page.topApps : null
                     payloadFields: ["id", "name", "icon", "dl", "ul", "unattributed"]
