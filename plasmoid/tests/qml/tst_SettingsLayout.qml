@@ -56,6 +56,14 @@ Item {
                 1000, "Help text exceeds viewport");
         }
 
+        function test_smallForwardSkewKeepsCollectorStatusFresh() {
+            const page = createTemporaryObject(monitoring, host, { width: 500, height: host.height });
+            const now = Date.now() / 1000;
+            compare(page.sourceFromSnapshot({ ts: now + 1, interval: 1, appCollector: "cgroup" }), "cgroup");
+            compare(page.sourceFromSnapshot({ ts: now + 120, interval: 1, appCollector: "cgroup" }), "stale");
+            compare(page.sourceFromSnapshot({ ts: now - 120, interval: 1, appCollector: "cgroup" }), "stale");
+        }
+
         function test_samplingIntervalTypingUsesSeconds() {
             const page = createTemporaryObject(monitoring, host, { width: 500, height: host.height,
                 cfg_updateInterval: 1 });

@@ -27,8 +27,8 @@ SettingsPage {
     function sourceFromSnapshot(snapshot) {
         if (!Number.isFinite(snapshot?.ts) || !Number.isFinite(snapshot.interval) || snapshot.interval <= 0)
             return "";
-        const age = Date.now() / 1000 - snapshot.ts;
-        if (age < 0 || age >= Math.max(6, snapshot.interval * 5))
+        const age = Math.abs(Date.now() / 1000 - snapshot.ts);
+        if (age >= Math.max(6, snapshot.interval * 5))
             return "stale";
         if (snapshot.appCollector === "socket")
             return snapshot.limitedReasons?.includes("nocounters") ? "nocounters" : "socket";
