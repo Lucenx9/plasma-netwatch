@@ -238,25 +238,27 @@ def route_interface_index(reply):
     return None
 
 
-def lookup_ipv6_default():
+def lookup_ipv6_default(source=None):
+    """Return the kernel's interface, or raise OSError if the lookup is unavailable."""
     # Look up :: through the kernel's policy rules without sending any traffic.
-    route = struct.pack("=BBBBBBBBI", socket.AF_INET6, 128, 0, 0, 0, 0, 0, 0, 0)
-    destination = struct.pack("=HH16s", 20, 1, bytes(16))  # RTA_DST
-    header = struct.pack("=IHHII", 16 + len(route) + len(destination), 26, 1, 1, 0)  # RTM_GETROUTE
-    try:
-        with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as sock:
-            sock.settimeout(0.05)
-            sock.sendto(header + route + destination, (0, 0))
-            reply = sock.recv(4096)
-        if index := route_interface_index(reply):
-            return socket.if_indextoname(index)
-    except OSError:
-        pass
-    return None
+    route = struct.pack("=BBBBBBBBI", socket.AF_INET6, 128, 128 if source else 0, 0, 0, 0, 0, 0, 0)
+    attributes = struct.pack("=HH16s", 20, 1, bytes(16))  # RTA_DST
+    if source:
+        attributes += struct.pack("=HH16s", 20, 2, source.packed)  # RTA_SRC
+    header = struct.pack("=IHHII", 16 + len(route) + len(attributes), 26, 1, 1, 0)  # RTM_GETROUTE
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as sock:
+        sock.settimeout(0.05)
+        sock.sendto(header + route + attributes, (0, 0))
+        reply = sock.recv(4096)
+    if index := route_interface_index(reply):
+        return socket.if_indextoname(index)
+    if len(reply) >= 20 and struct.unpack_from("=H", reply, 4)[0] == 2:  # NLMSG_ERROR
+        return None  # The kernel rejected this route lookup.
+    raise OSError("Unusable IPv6 route lookup reply")
 
 
-def ipv6_default_candidates():
-    candidates = {}
+def ipv6_default_routes():
+    routes = []
     try:
         with open("/proc/net/ipv6_route") as f:
             for line in f:
@@ -265,21 +267,51 @@ def ipv6_default_candidates():
                     continue
                 metric, flags = int(c[5], 16), int(c[8], 16)
                 if flags & 0x201 == 0x1:  # RTF_UP without RTF_REJECT
-                    rank = (c[3] != "00", metric)
-                    candidates[c[9]] = min(candidates.get(c[9], rank), rank)
+                    source = ipaddress.IPv6Network((int(c[2], 16), int(c[3], 16)), strict=False)
+                    routes.append((metric, c[9], source))
     except OSError:
         pass
-    return candidates
+    return sorted(routes, key=lambda route: route[0])
+
+
+def ipv6_source_addresses():
+    try:
+        with open("/proc/net/if_inet6") as f:
+            for line in f:
+                address, _, _, scope, flags, _ = line.split()
+                if scope == "00" and not int(flags, 16) & 0x48:  # Global, neither tentative nor DAD failed
+                    yield ipaddress.IPv6Address(int(address, 16))
+    except OSError:
+        pass
+
+
+def ipv6_default_probes(routes):
+    generic = [iface for _, iface, prefix in routes if prefix.prefixlen == 0]
+    if generic:
+        yield None, generic
+    scoped = [(iface, prefix) for _, iface, prefix in routes if prefix.prefixlen]
+    if scoped:
+        for source in dict.fromkeys(ipv6_source_addresses()):
+            matching = [iface for iface, prefix in scoped if source in prefix]
+            if matching:
+                yield source, matching + generic
 
 
 def default_route_iface():
     if iface := default_ipv4_iface():
         return iface
-    candidates = ipv6_default_candidates()
-    # Procfs combines all policy tables. Compare metrics only as a fallback.
-    if len(candidates) > 1 and (iface := lookup_ipv6_default()) in candidates:
-        return iface
-    return min(candidates, key=candidates.get, default=None)
+    checked = False
+    for source, interfaces in ipv6_default_probes(ipv6_default_routes()):
+        try:
+            iface = lookup_ipv6_default(source)
+        except OSError:
+            # Procfs combines all policy tables. Use metrics only if the
+            # kernel lookup failed before it could return a verdict.
+            return None if checked else interfaces[0]
+        if iface in interfaces:
+            return iface
+        checked = True
+    return None
 
 
 def iface_ipv4(name):
@@ -504,9 +536,10 @@ class DesktopIndex:
             by_id.setdefault(did.lower(), entry)
             prog = desktop_executable(entry_fields.get("Exec", ""))
             if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
-                base = os.path.basename(prog)
-                if entry_fields.get("NoDisplay") != "true" or base not in by_exec:
-                    by_exec[base] = entry
+                aliases = {prog, os.path.basename(prog)}
+                if entry_fields.get("NoDisplay") == "true":
+                    aliases -= by_exec.keys()
+                by_exec.update(dict.fromkeys(aliases, entry))
             if entry_fields.get("StartupWMClass"):
                 by_wm[entry_fields["StartupWMClass"].lower()] = entry
         self.by_id, self.by_exec, self.by_wmclass = by_id, by_exec, by_wm
@@ -693,10 +726,12 @@ def identify(info, desk, unknown_mode):
     """Return (key, meta) for a process."""
     entry, flatpak = desktop_for_scope(info["cgroup"], desk)
     exe = info.get("exe") or ""
-    base = os.path.basename(exe.split(" (deleted)")[0]) if exe else info["comm"]
+    path = exe.removesuffix(" (deleted)")
+    base = os.path.basename(path) if path else info["comm"]
     interp = base in INTERPRETERS or re.match(r"(python|perl|ruby|node)[\d.]*$", base or "")
     if entry is None and not interp:
-        entry = desk.by_exec.get(base) or desk.by_exec.get(info["comm"]) or desk.by_wmclass.get(info["comm"].lower())
+        entry = (desk.by_exec.get(path, desk.by_exec.get(base))
+                 or desk.by_exec.get(info["comm"]) or desk.by_wmclass.get(info["comm"].lower()))
     if entry is not None:
         return "app:" + entry["id"], {"name": entry["name"], "icon": entry["icon"], "unknown": False,
                                       "flatpak": flatpak, "desktopId": entry["id"]}

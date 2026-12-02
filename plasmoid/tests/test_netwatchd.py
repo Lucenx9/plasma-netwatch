@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Test the daemon helpers. Run `python3 -m unittest discover plasmoid/tests` from the repository root."""
+import errno
 import importlib.util
 import os
 from pathlib import Path
@@ -124,6 +125,23 @@ class IdentifyTest(unittest.TestCase):
         key, meta = nw.identify(self.info(exe="/usr/bin/kmail", comm="kmail"), self.desk, "exe")
         self.assertEqual((key, meta["name"], meta["unknown"]), ("app:org.kde.kmail2", "KMail", False))
 
+    def test_identifies_apps_with_the_same_executable_basename_by_path(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        user, vendor = root / "user", root / "vendor"
+        user.mkdir()
+        vendor.mkdir()
+        apps = (("firefox", "/usr/bin/firefox", vendor),
+                ("nightly", "/opt/Firefox Nightly/firefox", user))
+        for app_id, exe, directory in apps:
+            (directory / f"{app_id}.desktop").write_text(f'[Desktop Entry]\nName={app_id}\nExec="{exe}" %u\n')
+        with patch.object(nw, "desktop_dirs", return_value=[user, vendor]):
+            desk = nw.DesktopIndex()
+            desk.refresh()
+        for app_id, exe, _ in apps:
+            with self.subTest(app_id=app_id):
+                key, _ = nw.identify(self.info(exe=exe, comm="firefox"), desk, "hide")
+                self.assertEqual(key, f"app:{app_id}")
+
     def test_quoted_desktop_exec_identifies_apps_without_a_scope(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         entries = {
@@ -243,11 +261,29 @@ class HistoryTest(unittest.TestCase):
 class RouteTest(unittest.TestCase):
     def test_ipv6_default_can_use_a_source_specific_route(self):
         zero = "0" * 32
-        source = "20010db8" + "0" * 24
-        route = f"{zero} 00 {source} 40 {zero} 00000400 00000001 00000000 00000001 uplink\n"
+        routes = "".join(
+            f"{zero} 00 {int(nw.ipaddress.IPv6Address(prefix)):032x} 40 {zero} "
+            f"{metric:08x} 00000001 00000000 00000001 {iface}\n"
+            for prefix, metric, iface in (("2001:db8:1::", 10, "other"), ("2001:db8:2::", 100, "uplink"))
+        )
+        address = nw.ipaddress.IPv6Address("2001:db8:2::1")
+        addresses = f"{int(address):032x} 04 40 00 80 uplink\n"
+        files = {"/proc/net/ipv6_route": mock_open(read_data=routes),
+                 "/proc/net/if_inet6": mock_open(read_data=addresses)}
         with (patch.object(nw, "default_ipv4_iface", return_value=None),
-              patch.object(nw, "open", mock_open(read_data=route), create=True)):
+              patch.object(nw, "open", side_effect=lambda path: files[path](), create=True),
+              patch.object(nw, "lookup_ipv6_default", side_effect=lambda source=None: "uplink" if source == address else None)):
             self.assertEqual(nw.default_route_iface(), "uplink")
+
+    def test_ipv6_default_route_respects_policy_rejection(self):
+        zero = "0" * 32
+        route = f"{zero} 00 {zero} 00 {zero} 00000001 00000001 00000000 00000001 other-table\n"
+        reply = struct.pack("=IHHIIi", 20, 2, 0, 1, 0, -errno.ENETUNREACH)
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", mock_open(read_data=route), create=True),
+              patch.object(nw.socket, "socket") as socket_factory):
+            socket_factory.return_value.__enter__.return_value.recv.return_value = reply
+            self.assertIsNone(nw.default_route_iface())
 
     def test_ipv4_default_route_uses_split_prefixes_only_for_a_full_tunnel(self):
         half = f"{nw.socket.htonl(0x80000000):08X}"
@@ -277,7 +313,7 @@ eth1 00000000 0102A8C0 0003 0 0 200 00000000 0 0 0
             )
         )
         with (patch.object(nw, "default_ipv4_iface", return_value=None),
-              patch.object(nw, "lookup_ipv6_default", return_value=None),
+              patch.object(nw, "lookup_ipv6_default", side_effect=TimeoutError),
               patch.object(nw, "open", mock_open(read_data=routes), create=True)):
             self.assertEqual(nw.default_route_iface(), "primary")
 
