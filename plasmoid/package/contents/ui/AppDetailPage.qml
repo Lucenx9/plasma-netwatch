@@ -226,7 +226,9 @@ ColumnLayout {
                     onLinkActivated: page.showConnections(page.a.name, page.appId)
                     Layout.bottomMargin: Kirigami.Units.smallSpacing
                 }
-                Repeater {
+                SnapshotRepeater {
+                    view: scroll
+                    onFocusFallback: reason => page.focusBack(reason)
                     model: SnapshotListModel {
                         rows: page.visible ? page.activeConns.slice(0, 5) : null
                     }

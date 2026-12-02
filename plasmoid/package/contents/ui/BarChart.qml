@@ -220,17 +220,40 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: axis.width + Kirigami.Units.smallSpacing // align with the plot
         implicitHeight: fm.height
+        readonly property var positions: {
+            fm.font; // Track font changes as well as chart dimensions.
+            const result = [];
+            const gap = Kirigami.Units.smallSpacing;
+            let nextLeft = width + gap;
+            // Start at the latest labelled period so it remains visible.
+            for (let i = chart.bars.length - 1; i >= 0; --i) {
+                const text = chart.bars[i].label;
+                if (!text || width <= 0)
+                    continue;
+                const labelWidth = Math.min(width, Math.ceil(fm.advanceWidth(text)));
+                const center = i * (chart.slotWidth + chart.slotSpacing) + chart.slotWidth / 2;
+                const left = Math.max(0, Math.min(width - labelWidth, center - labelWidth / 2));
+                if (left + labelWidth + gap <= nextLeft) {
+                    result[i] = {x: left, width: labelWidth};
+                    nextLeft = left;
+                }
+            }
+            return result;
+        }
         Repeater {
             objectName: "historyLabels"
             model: chart.bars
             PlasmaComponents3.Label {
                 required property var modelData
                 required property int index
-                readonly property real center: index * (chart.slotWidth + chart.slotSpacing) + chart.slotWidth / 2
-                // centred under its bar, but kept inside the chart
-                x: Math.max(0, Math.min(labels.width - implicitWidth, center - implicitWidth / 2))
+                readonly property var geometry: labels.positions[index]
+                visible: geometry !== undefined
+                x: geometry?.x ?? 0
+                width: geometry?.width ?? 0
                 text: modelData.label
-                font: Kirigami.Theme.smallFont
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font: fm.font
                 opacity: 0.7
             }
         }
