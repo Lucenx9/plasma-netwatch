@@ -107,6 +107,33 @@ Item {
             verify(target.visualFocus);
         }
 
+        function test_escapeFromAdvancedAppRestoresSidebarFocus() {
+            Plasmoid.configuration.advancedView = true;
+            tryVerify(() => findChild(popup, "sidebar-browser") !== null);
+            const row = findChild(popup, "sidebar-browser");
+            row.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
+            compare(popup.Window.window.activeFocusItem?.text, "Back to Applications");
+            verify(Plasmoid.configuration.advancedView);
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => row.visible && row.activeFocus && row.visualFocus);
+        }
+
+        function test_unattributedTrafficHasNoPressFeedback() {
+            snapshot(monitor.apps.concat({id: "unattributed", name: "Unattributed traffic",
+                dl: 500, ul: 10, unattributed: true}), []);
+            tryVerify(() => findChild(popup, "app-unattributed") !== null);
+            const browser = findChild(popup, "app-browser");
+            const unattributed = findChild(popup, "app-unattributed");
+            verify(browser && unattributed);
+            browser.forceActiveFocus(Qt.TabFocusReason);
+            mousePress(unattributed);
+            const pressed = unattributed.pressed;
+            mouseRelease(unattributed);
+            verify(!pressed);
+            verify(browser.activeFocus);
+        }
+
         function test_removedApplicationCannotBeActivated() {
             tryVerify(() => findChild(popup, "app-browser") !== null);
             const row = findChild(popup, "app-browser");

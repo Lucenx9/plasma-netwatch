@@ -90,6 +90,28 @@ Item {
             page.showDetails = false;
         }
 
+        function test_advancedHeaderWaitsForFirstSample() {
+            const previous = monitor._latest;
+            const wasStarting = monitor.starting;
+            const wasAdvanced = Plasmoid.configuration.advancedView;
+            try {
+                Plasmoid.configuration.advancedView = true;
+                monitor._latest = null;
+                monitor.starting = true;
+                const search = findChild(popup, "advancedSearch");
+                const rates = findChild(popup, "advancedHeaderRates");
+                verify(!search.visible);
+                verify(!rates.visible);
+                monitor._latest = { ts: monitor._now, interval: 1 };
+                verify(search.visible);
+                verify(rates.visible);
+            } finally {
+                monitor._latest = previous;
+                monitor.starting = wasStarting;
+                Plasmoid.configuration.advancedView = wasAdvanced;
+            }
+        }
+
         function test_missingAppFocusesBackButton_data() {
             return [{ tag: "space", key: Qt.Key_Space }, { tag: "escape", key: Qt.Key_Escape }];
         }

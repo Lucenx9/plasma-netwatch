@@ -99,6 +99,7 @@ ColumnLayout {
                 readonly property var modelData: JSON.parse(payload)
                 property bool pooled: false
                 objectName: "app-" + modelData.id
+                enabled: !modelData.unattributed
                 width: ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin
                 onActiveFocusChanged: if (activeFocus && !pooled && index >= 0) {
                     list.currentIndex = index;
@@ -134,6 +135,7 @@ ColumnLayout {
                 ListView.onReused: pooled = false
                 onClicked: if (!pooled && index >= 0 && !modelData.unattributed) page.openApp(modelData.id)
                 text: modelData.name
+                Accessible.role: modelData.unattributed ? Accessible.StaticText : Accessible.ListItem
                 Accessible.description: sub + " · " + i18n("Download %1, upload %2", Fmt.rate(modelData.dl, page.backend.units), Fmt.rate(modelData.ul, page.backend.units))
 
                 readonly property string sub: {

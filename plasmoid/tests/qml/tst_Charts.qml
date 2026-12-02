@@ -213,7 +213,7 @@ Item {
             compare(plot.selectedIndex, 1);
         }
 
-        function test_historyHoverOverridesKeyboardTooltip() {
+        function test_historyInspectionFollowsLastInput() {
             const chart = createTemporaryObject(barChart, root, {
                 width: 400,
                 barSpacing: 10,
@@ -236,9 +236,21 @@ Item {
             tryCompare(earlierTip, "visible", true);
             compare(laterTip.visible, false);
             verify(plot.activeFocus);
+            keyClick(Qt.Key_End);
+            tryCompare(laterTip, "visible", true);
+            compare(earlierTip.visible, false);
+            mouseMove(earlier, earlier.width / 2 + 5, earlier.height / 2);
+            tryCompare(earlierTip, "visible", true);
             mouseMove(plot, plot.periodWidth + chart.barSpacing / 2, plot.height / 2);
             tryCompare(laterTip, "visible", true);
             compare(earlierTip.visible, false);
+
+            mouseMove(later, later.width / 2, later.height / 2);
+            keyClick(Qt.Key_Home);
+            tryCompare(earlierTip, "visible", true);
+            mouseMove(later, later.width / 2 + 5, later.height / 2);
+            tryCompare(laterTip, "visible", true);
+            compare(plot.selectedIndex, 0);
         }
 
         function test_narrowBarsAndByteTicks() {
