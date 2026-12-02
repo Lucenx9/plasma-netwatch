@@ -198,6 +198,32 @@ eth1 00000000 0102A8C0 0003 0 0 200 00000000 0 0 0
                     self.assertEqual(nw.default_route_iface(), expected)
 
 
+class ResolverTest(unittest.TestCase):
+    def test_reverse_dns_cache_evicts_the_least_recently_used_peer(self):
+        with patch.object(nw.threading, "Thread"):
+            resolver = nw.Resolver()
+        queue_get = resolver.q.get
+
+        def finish_lookups():
+            with patch.object(resolver.q, "get", side_effect=lambda: queue_get(block=False)):
+                with self.assertRaises(nw.queue.Empty):
+                    resolver._work()
+
+        first, second, third = "192.0.2.1", "192.0.2.2", "192.0.2.3"
+        with (patch.object(nw.Resolver, "CACHE_LIMIT", 2),
+              patch.object(nw.socket, "gethostbyaddr", side_effect=lambda ip: ("host-" + ip, [], []))):
+            self.assertIsNone(resolver.get(first))
+            self.assertIsNone(resolver.get(second))
+            finish_lookups()
+            self.assertEqual(resolver.get(first), "host-" + first)
+
+            self.assertIsNone(resolver.get(third))
+            finish_lookups()
+            self.assertEqual(resolver.get(first), "host-" + first)
+            self.assertEqual(resolver.get(third), "host-" + third)
+            self.assertIsNone(resolver.get(second))
+
+
 class AddressTest(unittest.TestCase):
     def test_lan(self):
         self.assertTrue(nw.is_lan("192.168.1.42"))

@@ -319,21 +319,27 @@ def service_name(port, proto):
 class Resolver:
     """Resolve IP addresses in background threads and cache the host names."""
 
+    CACHE_LIMIT = 4096
+
     def __init__(self):
-        self.cache = {}
+        self.cache = collections.OrderedDict()
         self.q = queue.Queue()
         self.pending = set()
+        self.lock = threading.Lock()
         for _ in range(3):
             threading.Thread(target=self._work, daemon=True).start()
 
     def get(self, ip):
-        hit = self.cache.get(ip)
-        if hit and time.time() - hit[1] < 3600:
-            return hit[0]
-        if ip not in self.pending and len(self.pending) < 256:
-            self.pending.add(ip)
-            self.q.put(ip)
-        return hit[0] if hit else None
+        with self.lock:
+            hit = self.cache.get(ip)
+            if hit:
+                self.cache.move_to_end(ip)
+                if time.time() - hit[1] < 3600:
+                    return hit[0]
+            if ip not in self.pending and len(self.pending) < 256:
+                self.pending.add(ip)
+                self.q.put(ip)
+            return hit[0] if hit else None
 
     def _work(self):
         while True:
@@ -342,8 +348,12 @@ class Resolver:
                 host = socket.gethostbyaddr(ip)[0]
             except (OSError, UnicodeError):
                 host = None
-            self.cache[ip] = (host, time.time())
-            self.pending.discard(ip)
+            with self.lock:
+                self.cache[ip] = (host, time.time())
+                self.cache.move_to_end(ip)
+                if len(self.cache) > self.CACHE_LIMIT:
+                    self.cache.popitem(last=False)
+                self.pending.discard(ip)
 
 # --------------------------------------------------------------------------
 # Processes and applications
