@@ -550,29 +550,76 @@ class SamplingTest(unittest.TestCase):
         self.assertTrue(all("closedAt" not in conn for conn in conns))
 
     def test_reappearing_socket_has_one_connection_entry(self):
-        for keep_closed in (0, 600):
-            with self.subTest(keep_closed=keep_closed):
+        for keep_closed, missing_samples in ((0, 1), (600, 1), (0, 2), (600, 2)):
+            with self.subTest(keep_closed=keep_closed, missing_samples=missing_samples):
                 daemon = self.daemon(keepClosed=keep_closed)
                 since = self.now
-                self.sockets = [self.sock(1000)]
+                self.sockets = [self.sock(10**9)]
                 daemon.tick()
                 self.now += 1
-                self.sockets = [self.sock(1100)]
+                self.sockets = [self.sock(10**9 + 100)]
                 daemon.tick()
 
-                self.now += 1
                 self.sockets = []
-                daemon.tick()
+                for _ in range(missing_samples):
+                    self.now += 1
+                    daemon.tick()
                 conns = self.live()["connections"]
                 self.assertEqual([c["id"] for c in conns if c.get("closedAt")], ["tcp-42"] if keep_closed else [])
 
                 self.now += 1
-                self.sockets = [self.sock(1200)]
+                self.sockets = [self.sock(10**9 + 200)]
                 daemon.tick()
                 live = self.live()
+                self.assertEqual(live["apps"][0]["todayRx"], 200)
                 self.assertEqual([(c["id"], c["since"]) for c in live["connections"]], [("tcp-42", since)])
                 self.assertNotIn("closedAt", live["connections"][0])
-                self.assertEqual(live["apps"][0]["todayRx"], 200)
+
+    def test_duplicate_socket_is_counted_once(self):
+        daemon = self.daemon()
+        for counters in ([1000], [1100], [1200, 1200]):
+            self.sockets = [self.sock(rx) for rx in counters]
+            daemon.tick()
+            self.now += 1
+
+        live = self.live()
+        self.assertEqual(len(live["connections"]), 1)
+        app = live["apps"][0]
+        self.assertEqual((app["todayRx"], app["conns"]), (200, 1))
+
+    def test_return_after_two_ip_windows_does_not_repeat_collector_bytes(self):
+        daemon = self.daemon(keepClosed=0)
+        peer = "8.8.8.8"
+        cg = self.scope_fixture([[], [(peer, 100, 0)], [(peer, 100, 0)], None])
+        self.enterContext(patch.object(nw, "identify", return_value=("app:org.example.Player", {
+            "name": "Player", "icon": "player", "unknown": False, "flatpak": True})))
+        for counters in ([1000], [], [], [1200]):
+            self.sockets = [self.sock(rx, peer)._replace(cgroup=cg) for rx in counters]
+            daemon.tick()
+            self.now += 1
+
+        live = self.live()
+        self.assertEqual(live["appCollector"], "socket")
+        self.assertEqual(live["connections"][0]["dl"], 200)
+        self.assertEqual(live["apps"][0]["todayRx"], 200)
+
+    def test_slow_minute_flush_does_not_skew_interface_rate(self):
+        self.now = timestamp(2026, 11, 29, 12, 0, 57)
+        daemon = self.daemon(attribution="totals")
+        flush = daemon.flush
+
+        def slow_flush():
+            flush()
+            self.now += 0.5
+
+        rates = []
+        with patch.object(daemon, "flush", side_effect=slow_flush), \
+             patch.object(nw, "read_ifaces", side_effect=lambda: {"eth0": (int(self.now * 1000), 0)}):
+            for _ in range(6):
+                daemon.tick()
+                rates.append(self.live()["dl"])
+                self.now += 1
+        self.assertEqual(rates, [0, 1000, 1000, 1000, 1000, 1000])
 
     def test_invalid_history_config_falls_back_to_defaults_on_reload(self):
         daemon = self.daemon(attribution="totals", interval=2, cycleDay=2, minuteHours=72)
