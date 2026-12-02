@@ -19,6 +19,18 @@ ColumnLayout {
         (backButton.visible ? backButton : emptyBackButton).forceActiveFocus(reason);
     }
 
+    function restoreHiddenFocus() {
+        const focused = Window.window?.activeFocusItem;
+        if (!visible || !focused || focused.visible)
+            return;
+        for (let item = focused.parent; item; item = item.parent) {
+            if (item === page) {
+                focusBack(focused.focusReason ?? Qt.TabFocusReason);
+                return;
+            }
+        }
+    }
+
     // Keep the last known data so the page doesn't go blank when an app's
     // last connection closes while it's open.
     property var lastApp: null
@@ -28,6 +40,8 @@ ColumnLayout {
     onLiveAppChanged: if (liveApp) lastApp = liveApp
     onAppIdChanged: lastApp = liveApp
     readonly property var app: liveApp || (lastApp && lastApp.id === appId ? lastApp : null)
+    readonly property bool hasApp: app !== null
+    onHasAppChanged: Qt.callLater(restoreHiddenFocus)
     readonly property bool gone: app !== null && liveApp === null
 
     readonly property var conns: backend.connections.filter(c => c.app === appId)
@@ -43,7 +57,7 @@ ColumnLayout {
     spacing: 0
 
     PlasmaExtras.PlaceholderMessage {
-        visible: page.app === null
+        visible: !page.hasApp
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.margins: Kirigami.Units.gridUnit
@@ -63,7 +77,7 @@ ColumnLayout {
 
     PlasmaComponents3.ScrollView {
         id: scroll
-        visible: page.app !== null
+        visible: page.hasApp
         Layout.fillWidth: true
         Layout.fillHeight: true
         contentWidth: availableWidth

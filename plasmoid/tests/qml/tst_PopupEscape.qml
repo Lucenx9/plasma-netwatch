@@ -118,6 +118,40 @@ Item {
             }
         }
 
+        function test_disablingAttributionKeepsTheDetailsBackButtonFocused() {
+            const previous = monitor._latest;
+            const previousLive = monitor.live;
+            Plasmoid.configuration.advancedView = false;
+            monitor._latest = {
+                ts: monitor._now, interval: 1, attribution: "app",
+                dl: 0, ul: 0,
+                apps: [{ id: "browser", name: "Browser", dl: 0, ul: 0 }]
+            };
+            monitor.live = monitor._latest;
+            try {
+                keyboardTrigger.forceActiveFocus(Qt.TabFocusReason);
+                popup.openApp("browser");
+                const oldBackButton = host.Window.window.activeFocusItem;
+                compare(oldBackButton.text, "Back to Applications");
+                verify(oldBackButton.visualFocus);
+
+                monitor._latest = { ts: monitor._now, interval: 1, attribution: "totals", dl: 0, ul: 0 };
+                monitor.live = monitor._latest;
+                verify(!oldBackButton.visible);
+                tryVerify(() => host.Window.window.activeFocusItem?.visualFocus
+                    && host.Window.window.activeFocusItem.visible, 250, "The visible back button should have keyboard focus");
+                compare(host.Window.window.activeFocusItem.text, "Back to Applications");
+                host.escapeReachedHost = false;
+                keyClick(Qt.Key_Escape);
+                compare(popup.view, "apps");
+                verify(!host.escapeReachedHost);
+            } finally {
+                popup.view = "overview";
+                monitor._latest = previous;
+                monitor.live = previousLive;
+            }
+        }
+
         function test_viewAllConnectionsMovesKeyboardFocusToSearch() {
             Plasmoid.configuration.advancedView = false;
             const previous = monitor._latest;
