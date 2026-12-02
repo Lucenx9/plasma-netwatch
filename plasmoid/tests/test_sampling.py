@@ -621,6 +621,32 @@ class SamplingTest(unittest.TestCase):
                 self.now += 1
         self.assertEqual(rates, [0, 1000, 1000, 1000, 1000, 1000])
 
+    def test_slow_minute_flush_keeps_interface_and_app_windows_aligned(self):
+        self.now = timestamp(2026, 11, 29, 12, 0, 57)
+        start = self.now
+        daemon = self.daemon()
+        flush = daemon.flush
+
+        def slow_flush():
+            flush()
+            self.now += 0.5
+
+        def counter():
+            return int((self.now - start) * 1000)
+
+        rates = []
+        with (patch.object(daemon, "flush", side_effect=slow_flush),
+              patch.object(nw, "read_ifaces", side_effect=lambda: {"test-ethernet": (counter(), 0)}),
+              patch.object(nw, "iface_kind", return_value="ethernet"),
+              patch.object(attribution, "netlink_sockets", side_effect=lambda: [self.sock(counter())])):
+            for _ in range(6):
+                daemon.tick()
+                live = self.live()
+                rates.append((live["dl"], live["apps"][0]["dl"]))
+                self.assertNotIn("unattributed", [app["id"] for app in live["apps"]])
+                self.now += 1
+        self.assertEqual(rates, [(0, 0)] + [(1000, 1000)] * 5)
+
     def test_invalid_history_config_falls_back_to_defaults_on_reload(self):
         daemon = self.daemon(attribution="totals", interval=2, cycleDay=2, minuteHours=72)
         self.now += 1

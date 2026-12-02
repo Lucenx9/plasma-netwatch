@@ -918,21 +918,27 @@ class Daemon:
             start = now - dt
         return start, dt
 
-    def tick(self):
-        # Choose the history bucket from the same clock reading as the counters.
-        now, clock = time.time(), time.monotonic()
-        ifs, indices, deltas = sample_interfaces(self.prev_if, self.prev_if_indices)
-        cfg = self.cfg
-        day = time.strftime("%Y-%m-%d", time.localtime(now))
-        day_changed = day != self.day
-        minute = int(now // 60 * 60)
-        if self.minute != minute or day_changed:
-            if self.minute is not None:
+    def prepare_history_sample(self):
+        previous_day = self.day
+        # A flush or day reload can cross a bucket boundary. Take the clocks
+        # again afterward, before reading either interface or app counters.
+        while True:
+            now, clock = time.time(), time.monotonic()
+            day = time.strftime("%Y-%m-%d", time.localtime(now))
+            minute = int(now // 60 * 60)
+            if self.minute is not None and (self.minute, self.day) != (minute, day):
                 self.flush()
-            self.minute = minute
-        if day_changed:
-            self._load_today(now)
+                self.minute = None
+            elif self.day != day:
+                self._load_today(now)
+            else:
+                self.minute = minute
+                return now, clock, day != previous_day
 
+    def tick(self):
+        cfg = self.cfg
+        now, clock, day_changed = self.prepare_history_sample()
+        ifs, indices, deltas = sample_interfaces(self.prev_if, self.prev_if_indices)
         start, dt = self.sample_timing(now, clock)
         ifaces = []
         tot_rx = tot_tx = 0
