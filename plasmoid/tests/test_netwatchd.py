@@ -142,6 +142,23 @@ class IdentifyTest(unittest.TestCase):
                 key, _ = nw.identify(self.info(exe=exe, comm="firefox"), desk, "hide")
                 self.assertEqual(key, f"app:{app_id}")
 
+    def test_nodisplay_entry_does_not_override_an_executable_found_on_path(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        executable = root / "example-app"
+        executable.touch(mode=0o755)
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / executable.name).symlink_to(executable)
+        (root / "App.desktop").write_text("[Desktop Entry]\nName=App\nExec=example-app\n")
+        (root / "Helper.desktop").write_text(
+            f'[Desktop Entry]\nName=Helper\nExec="{executable}"\nNoDisplay=true\n')
+        with (patch.dict(os.environ, {"PATH": str(bin_dir)}),
+              patch.object(nw, "desktop_dirs", return_value=[root])):
+            desk = nw.DesktopIndex()
+            desk.refresh()
+        key, _ = nw.identify(self.info(exe=str(executable), comm=executable.name), desk, "hide")
+        self.assertEqual(key, "app:App")
+
     def test_quoted_desktop_exec_identifies_apps_without_a_scope(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         entries = {
@@ -272,15 +289,52 @@ class RouteTest(unittest.TestCase):
                  "/proc/net/if_inet6": mock_open(read_data=addresses)}
         with (patch.object(nw, "default_ipv4_iface", return_value=None),
               patch.object(nw, "open", side_effect=lambda path: files[path](), create=True),
-              patch.object(nw, "lookup_ipv6_default", side_effect=lambda source=None: "uplink" if source == address else None)):
+              patch.object(nw, "lookup_ipv6_default", side_effect=lambda destination, source=None: "uplink" if source == address else None)):
             self.assertEqual(nw.default_route_iface(), "uplink")
+
+    def test_ipv6_default_can_use_a_source_based_policy_rule(self):
+        zero = "0" * 32
+        route = f"{zero} 00 {zero} 00 {zero} 00000064 00000001 00000000 00000001 uplink\n"
+        address = nw.ipaddress.IPv6Address("2001:db8:2::1")
+        addresses = f"{int(address):032x} 04 40 00 80 uplink\n"
+        files = {"/proc/net/ipv6_route": mock_open(read_data=route),
+                 "/proc/net/if_inet6": mock_open(read_data=addresses)}
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", side_effect=lambda path: files[path](), create=True),
+              patch.object(nw, "lookup_ipv6_default", side_effect=[None, "uplink"]) as lookup):
+            self.assertEqual(nw.default_route_iface(), "uplink")
+            self.assertEqual(lookup.call_args.args[-1], address)
+
+    def test_ipv6_default_lookup_uses_a_destination_outside_specific_routes(self):
+        zero = "0" * 32
+        routes = "".join(
+            f"{int(nw.ipaddress.IPv6Address(prefix)):032x} {bits:02x} {zero} 00 {zero} "
+            f"00000064 00000001 00000000 00000001 {iface}\n"
+            for prefix, bits, iface in (("::", 0, "uplink"), ("::", 64, "internal"), ("2000::", 4, "tunnel"))
+        )
+        reply = struct.pack("=IHHIIBBBBBBBBIHHI", 36, 24, 0, 1, 0,
+                            nw.socket.AF_INET6, 128, 0, 0, 254, 0, 0, 1, 0, 8, 4, 7)
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", mock_open(read_data=routes), create=True),
+              patch.object(nw.socket, "socket") as socket_factory,
+              patch.object(nw.socket, "if_indextoname", return_value="uplink")):
+            sock = socket_factory.return_value.__enter__.return_value
+            sock.recv.return_value = reply
+            self.assertEqual(nw.default_route_iface(), "uplink")
+            self.assertEqual(sock.sendto.call_args.args[0][32:48], nw.ipaddress.IPv6Address("3000::").packed)
+            routes += f"3000{'0' * 28} 04 {zero} 00 {zero} 00000064 00000001 00000000 00000001 tunnel\n"
+            with patch.object(nw, "open", mock_open(read_data=routes), create=True):
+                self.assertEqual(nw.default_route_iface(), "uplink")
+                self.assertEqual(sock.sendto.call_args.args[0][32:48], nw.ipaddress.IPv6Address("4000::").packed)
 
     def test_ipv6_default_route_respects_policy_rejection(self):
         zero = "0" * 32
         route = f"{zero} 00 {zero} 00 {zero} 00000001 00000001 00000000 00000001 other-table\n"
         reply = struct.pack("=IHHIIi", 20, 2, 0, 1, 0, -errno.ENETUNREACH)
+        files = {"/proc/net/ipv6_route": mock_open(read_data=route),
+                 "/proc/net/if_inet6": mock_open(read_data="")}
         with (patch.object(nw, "default_ipv4_iface", return_value=None),
-              patch.object(nw, "open", mock_open(read_data=route), create=True),
+              patch.object(nw, "open", side_effect=lambda path: files[path](), create=True),
               patch.object(nw.socket, "socket") as socket_factory):
             socket_factory.return_value.__enter__.return_value.recv.return_value = reply
             self.assertIsNone(nw.default_route_iface())

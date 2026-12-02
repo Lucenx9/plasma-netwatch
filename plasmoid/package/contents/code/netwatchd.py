@@ -34,6 +34,7 @@ import os
 import queue
 import re
 import shlex
+import shutil
 import signal
 import socket
 import sqlite3
@@ -238,11 +239,11 @@ def route_interface_index(reply):
     return None
 
 
-def lookup_ipv6_default(source=None):
+def lookup_ipv6_default(destination, source=None):
     """Return the kernel's interface, or raise OSError if the lookup is unavailable."""
-    # Look up :: through the kernel's policy rules without sending any traffic.
+    # Apply the kernel's policy rules without sending any traffic.
     route = struct.pack("=BBBBBBBBI", socket.AF_INET6, 128, 128 if source else 0, 0, 0, 0, 0, 0, 0)
-    attributes = struct.pack("=HH16s", 20, 1, bytes(16))  # RTA_DST
+    attributes = struct.pack("=HH16s", 20, 1, destination.packed)  # RTA_DST
     if source:
         attributes += struct.pack("=HH16s", 20, 2, source.packed)  # RTA_SRC
     header = struct.pack("=IHHII", 16 + len(route) + len(attributes), 26, 1, 1, 0)  # RTM_GETROUTE
@@ -257,21 +258,35 @@ def lookup_ipv6_default(source=None):
     raise OSError("Unusable IPv6 route lookup reply")
 
 
-def ipv6_default_routes():
-    routes = []
+def read_ipv6_routes():
+    defaults, specific_ranges = [], []
     try:
         with open("/proc/net/ipv6_route") as f:
             for line in f:
                 c = line.split()
-                if c[:2] != ["0" * 32, "00"] or c[9] == "lo":
-                    continue
-                metric, flags = int(c[5], 16), int(c[8], 16)
-                if flags & 0x201 == 0x1:  # RTF_UP without RTF_REJECT
+                flags = int(c[8], 16)
+                if bits := int(c[1], 16):
+                    start = int(c[0], 16)
+                    specific_ranges.append((start, start + (1 << (128 - bits))))
+                elif c[9] != "lo" and flags & 0x201 == 0x1:  # RTF_UP without RTF_REJECT
                     source = ipaddress.IPv6Network((int(c[2], 16), int(c[3], 16)), strict=False)
-                    routes.append((metric, c[9], source))
+                    defaults.append((int(c[5], 16), c[9], source))
     except OSError:
         pass
-    return sorted(routes, key=lambda route: route[0])
+    return sorted(defaults, key=lambda route: route[0]), specific_ranges
+
+
+def ipv6_probe_destination(specific_ranges):
+    # Start in the global unicast allocation and skip more specific routes.
+    # A split tunnel can cover that entire allocation.
+    destination = int(ipaddress.IPv6Address("2000::"))
+    for start, end in sorted(specific_ranges):
+        if start > destination:
+            break
+        destination = max(destination, end)
+    if destination < int(ipaddress.IPv6Address("fe80::")):
+        return ipaddress.IPv6Address(destination)
+    return None
 
 
 def ipv6_source_addresses():
@@ -289,21 +304,22 @@ def ipv6_default_probes(routes):
     generic = [iface for _, iface, prefix in routes if prefix.prefixlen == 0]
     if generic:
         yield None, generic
-    scoped = [(iface, prefix) for _, iface, prefix in routes if prefix.prefixlen]
-    if scoped:
-        for source in dict.fromkeys(ipv6_source_addresses()):
-            matching = [iface for iface, prefix in scoped if source in prefix]
-            if matching:
-                yield source, matching + generic
+    for source in dict.fromkeys(ipv6_source_addresses()):
+        matching = [iface for _, iface, prefix in routes if source in prefix]
+        if matching:
+            yield source, matching
 
 
 def default_route_iface():
     if iface := default_ipv4_iface():
         return iface
+    routes, specific_ranges = read_ipv6_routes()
+    if not routes or (destination := ipv6_probe_destination(specific_ranges)) is None:
+        return None
     checked = False
-    for source, interfaces in ipv6_default_probes(ipv6_default_routes()):
+    for source, interfaces in ipv6_default_probes(routes):
         try:
-            iface = lookup_ipv6_default(source)
+            iface = lookup_ipv6_default(destination, source)
         except OSError:
             # Procfs combines all policy tables. Use metrics only if the
             # kernel lookup failed before it could return a verdict.
@@ -512,6 +528,13 @@ def desktop_executable(command):
     return program
 
 
+def desktop_executable_aliases(program):
+    aliases = {program, os.path.basename(program)}
+    if path := shutil.which(program):
+        aliases.add(os.path.realpath(path))
+    return aliases
+
+
 class DesktopIndex:
     def __init__(self):
         self.by_id = {}
@@ -536,7 +559,7 @@ class DesktopIndex:
             by_id.setdefault(did.lower(), entry)
             prog = desktop_executable(entry_fields.get("Exec", ""))
             if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
-                aliases = {prog, os.path.basename(prog)}
+                aliases = desktop_executable_aliases(prog)
                 if entry_fields.get("NoDisplay") == "true":
                     aliases -= by_exec.keys()
                 by_exec.update(dict.fromkeys(aliases, entry))
