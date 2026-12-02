@@ -347,13 +347,16 @@ jobs:
           TAG: ${{ github.ref_name }}
           SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
           FINGERPRINT: ${{ vars.PACKAGE_SIGNING_FINGERPRINT }}
+          ARCHIVE_FINGERPRINT: ${{ vars.PACKAGE_ARCHIVE_SIGNING_FINGERPRINT }}
         run: |
+          archive_fingerprint=${ARCHIVE_FINGERPRINT:-$FINGERPRINT}
           [[ $FINGERPRINT =~ ^[A-F0-9]{40}$ ]]
+          [[ $archive_fingerprint =~ ^[A-F0-9]{40}$ ]]
           export GNUPGHOME
           GNUPGHOME=$(mktemp -d)
           trap 'gpgconf --kill gpg-agent; rm -rf "$GNUPGHOME"' EXIT
           printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
-          release/sign-widget "$TAG" "$FINGERPRINT" packages
+          release/sign-widget "$TAG" "$FINGERPRINT" packages "$archive_fingerprint"
       - name: Prepare release assets
         env:
           GH_TOKEN: ${{ github.token }}
