@@ -120,7 +120,11 @@ Item {
             tryVerify(() => row.visible && row.activeFocus && row.visualFocus);
         }
 
-        function test_advancedAppCanReturnViaApplicationsTab() {
+        function test_advancedAppCanReturnViaApplications_data() {
+            return [{tag: "applications-tab", overview: false}, {tag: "overview-link", overview: true}];
+        }
+
+        function test_advancedAppCanReturnViaApplications(data) {
             Plasmoid.configuration.advancedView = true;
             tryVerify(() => findChild(popup, "sidebar-browser")?.visible);
             const row = findChild(popup, "sidebar-browser");
@@ -128,9 +132,16 @@ Item {
             keyClick(Qt.Key_Return);
             compare(popup.view, "app");
             try {
-                popup.showConnections("Browser", "browser");
-                compare(popup.view, "conns");
-                focusControl("Applications");
+                if (data.overview) {
+                    focusControl("Overview");
+                    keyClick(Qt.Key_Space);
+                    compare(popup.view, "overview");
+                    focusControl("View all");
+                } else {
+                    popup.showConnections("Browser", "browser");
+                    compare(popup.view, "conns");
+                    focusControl("Applications");
+                }
                 keyClick(Qt.Key_Space);
                 tryVerify(() => popup.advanced && row.visible && row.activeFocus && row.visualFocus, 300);
             } finally {

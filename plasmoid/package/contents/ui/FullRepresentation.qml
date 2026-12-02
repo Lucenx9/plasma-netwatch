@@ -103,6 +103,10 @@ PlasmaExtras.Representation {
 
     function showApplications() {
         const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
+        if (temporaryCompact) {
+            backToApps(reason);
+            return;
+        }
         view = "apps";
         const first = appsPage.apps.find(app => !app.unattributed);
         if (!first || !appsPage.focusApp(first.id, reason))

@@ -191,12 +191,12 @@ SettingsPage {
             id: resolve
             Kirigami.FormData.label: i18n("Name resolution:")
             Layout.maximumWidth: page.hintWidth
-            text: i18n("Look up domain names for remote addresses")
+            text: i18n("Look up hostnames")
         }
         QQC2.CheckBox {
             id: services
             Layout.maximumWidth: page.hintWidth
-            text: i18n("Show service names for well-known ports")
+            text: i18n("Show service names")
         }
 
         QQC2.CheckBox {
