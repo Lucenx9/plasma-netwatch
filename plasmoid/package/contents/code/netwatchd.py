@@ -239,10 +239,9 @@ def route_interface_index(reply):
     return None
 
 
-def lookup_ipv6_default(destination, source=None):
-    """Return the kernel's interface, or raise OSError if the lookup is unavailable."""
+def ipv6_route_reply(destination, source, flags):
     # Apply the kernel's policy rules without sending any traffic.
-    route = struct.pack("=BBBBBBBBI", socket.AF_INET6, 128, 128 if source else 0, 0, 0, 0, 0, 0, 0)
+    route = struct.pack("=BBBBBBBBI", socket.AF_INET6, 128, 128 if source else 0, 0, 0, 0, 0, 0, flags)
     attributes = struct.pack("=HH16s", 20, 1, destination.packed)  # RTA_DST
     if source:
         attributes += struct.pack("=HH16s", 20, 2, source.packed)  # RTA_SRC
@@ -251,11 +250,29 @@ def lookup_ipv6_default(destination, source=None):
         sock.settimeout(0.05)
         sock.sendto(header + route + attributes, (0, 0))
         reply = sock.recv(4096)
-    if index := route_interface_index(reply):
-        return socket.if_indextoname(index)
-    if len(reply) >= 20 and struct.unpack_from("=H", reply, 4)[0] == 2:  # NLMSG_ERROR
-        return None  # The kernel rejected this route lookup.
-    raise OSError("Unusable IPv6 route lookup reply")
+    if len(reply) < 20:
+        raise OSError("Truncated IPv6 route lookup reply")
+    length, message_type = struct.unpack_from("=IH", reply)
+    if message_type == 2:  # NLMSG_ERROR: the kernel rejected the route lookup.
+        return b""
+    if message_type != 24 or not 28 <= length <= len(reply):  # RTM_NEWROUTE
+        raise OSError("Unusable IPv6 route lookup reply")
+    return reply
+
+
+def lookup_ipv6_default(destination, source):
+    """Return the kernel's default interface, or raise OSError if the lookup is unavailable."""
+    reply = ipv6_route_reply(destination, source, 0x2000)  # RTM_F_FIB_MATCH returns the matched prefix.
+    if not reply or (reply[17], reply[23]) != (0, 1):  # rtm_dst_len, rtm_type (RTN_UNICAST)
+        return None
+    index = route_interface_index(reply)
+    if not index:
+        # A multipath or nexthop group can omit RTA_OIF until a nexthop is selected.
+        index = route_interface_index(ipv6_route_reply(destination, source, 0))
+    if index:
+        with suppress(OSError):
+            return socket.if_indextoname(index)
+    return None
 
 
 def read_ipv6_routes():
@@ -276,7 +293,7 @@ def read_ipv6_routes():
     return sorted(defaults, key=lambda route: route[0]), specific_ranges
 
 
-def ipv6_probe_destination(specific_ranges):
+def ipv6_probe_destinations(specific_ranges):
     # Start in the global unicast allocation and skip more specific routes.
     # A split tunnel can cover that entire allocation.
     destination = int(ipaddress.IPv6Address("2000::"))
@@ -284,9 +301,12 @@ def ipv6_probe_destination(specific_ranges):
         if start > destination:
             break
         destination = max(destination, end)
+    # Procfs combines all policy tables, and rules can match a destination
+    # prefix. Retry in other parts of the global unicast allocation.
+    alternatives = ("2000::", "2600::", "2a00::")
     if destination < int(ipaddress.IPv6Address("fe80::")):
-        return ipaddress.IPv6Address(destination)
-    return None
+        alternatives = (destination, *alternatives[1:])
+    return tuple(dict.fromkeys(map(ipaddress.IPv6Address, alternatives)))
 
 
 def ipv6_source_addresses():
@@ -314,19 +334,20 @@ def default_route_iface():
     if iface := default_ipv4_iface():
         return iface
     routes, specific_ranges = read_ipv6_routes()
-    if not routes or (destination := ipv6_probe_destination(specific_ranges)) is None:
+    if not routes:
         return None
+    destinations = ipv6_probe_destinations(specific_ranges)
     checked = False
     for source, interfaces in ipv6_default_probes(routes):
-        try:
-            iface = lookup_ipv6_default(destination, source)
-        except OSError:
-            # Procfs combines all policy tables. Use metrics only if the
-            # kernel lookup failed before it could return a verdict.
-            return None if checked else interfaces[0]
-        if iface in interfaces:
-            return iface
-        checked = True
+        for destination in destinations:
+            try:
+                iface = lookup_ipv6_default(destination, source)
+            except OSError:
+                # Use metrics only when the kernel lookup is unavailable.
+                return None if checked else interfaces[0]
+            if iface in interfaces:
+                return iface
+            checked = True
     return None
 
 
@@ -535,6 +556,17 @@ def desktop_executable_aliases(program):
     return aliases
 
 
+def index_desktop_executable(index, program, entry, hidden):
+    explicit = program if os.path.isabs(program) else None
+    for alias in desktop_executable_aliases(program):
+        if hidden:
+            index.setdefault(alias, (0, entry))
+            continue
+        priority = 2 if alias == explicit else 1
+        if priority >= index.get(alias, (0, None))[0]:
+            index[alias] = (priority, entry)
+
+
 class DesktopIndex:
     def __init__(self):
         self.by_id = {}
@@ -559,13 +591,11 @@ class DesktopIndex:
             by_id.setdefault(did.lower(), entry)
             prog = desktop_executable(entry_fields.get("Exec", ""))
             if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
-                aliases = desktop_executable_aliases(prog)
-                if entry_fields.get("NoDisplay") == "true":
-                    aliases -= by_exec.keys()
-                by_exec.update(dict.fromkeys(aliases, entry))
+                index_desktop_executable(by_exec, prog, entry, entry_fields.get("NoDisplay") == "true")
             if entry_fields.get("StartupWMClass"):
                 by_wm[entry_fields["StartupWMClass"].lower()] = entry
-        self.by_id, self.by_exec, self.by_wmclass = by_id, by_exec, by_wm
+        self.by_id, self.by_wmclass = by_id, by_wm
+        self.by_exec = {alias: entry for alias, (_, entry) in by_exec.items()}
 
     def _desktop_entries(self):
         entries = {}
