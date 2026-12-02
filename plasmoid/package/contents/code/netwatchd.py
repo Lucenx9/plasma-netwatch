@@ -33,6 +33,8 @@ import math
 import os
 import queue
 import re
+import shlex
+import shutil
 import signal
 import socket
 import sqlite3
@@ -42,6 +44,7 @@ import sys
 import threading
 import time
 from contextlib import closing, suppress
+from pathlib import Path
 from typing import NamedTuple
 
 from attribution import AttributionSampler
@@ -224,17 +227,132 @@ def default_ipv4_iface():
     return (lower if lower == upper else None) or prefixes[zero, zero][1]
 
 
-def default_route_iface():
-    if iface := default_ipv4_iface():
-        return iface
+def route_interface_index(reply):
+    if len(reply) < 28:
+        return None
+    length, message_type = struct.unpack_from("=IH", reply)
+    if message_type != 24 or length > len(reply):  # RTM_NEWROUTE
+        return None
+    offset = 28
+    while offset + 4 <= length:
+        size, attribute = struct.unpack_from("=HH", reply, offset)
+        if size < 4 or offset + size > length:
+            break
+        if (attribute, size) == (4, 8):  # RTA_OIF with a u32 interface index
+            return struct.unpack_from("=I", reply, offset + 4)[0]
+        offset += (size + 3) & ~3
+    return None
+
+
+def ipv6_route_reply(destination, source, flags):
+    # Apply the kernel's policy rules without sending any traffic.
+    route = struct.pack("=BBBBBBBBI", socket.AF_INET6, 128, 128 if source else 0, 0, 0, 0, 0, 0, flags)
+    attributes = struct.pack("=HH16s", 20, 1, destination.packed)  # RTA_DST
+    if source:
+        attributes += struct.pack("=HH16s", 20, 2, source.packed)  # RTA_SRC
+    header = struct.pack("=IHHII", 16 + len(route) + len(attributes), 26, 1, 1, 0)  # RTM_GETROUTE
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as sock:
+        sock.settimeout(0.05)
+        sock.sendto(header + route + attributes, (0, 0))
+        reply = sock.recv(4096)
+    if len(reply) < 20:
+        raise OSError("Truncated IPv6 route lookup reply")
+    length, message_type = struct.unpack_from("=IH", reply)
+    if message_type == 2:  # NLMSG_ERROR: the kernel rejected the route lookup.
+        return b""
+    if message_type != 24 or not 28 <= length <= len(reply):  # RTM_NEWROUTE
+        raise OSError("Unusable IPv6 route lookup reply")
+    return reply
+
+
+def lookup_ipv6_default(destination, source):
+    """Return the kernel's default interface, or raise OSError if the lookup is unavailable."""
+    reply = ipv6_route_reply(destination, source, 0x2000)  # RTM_F_FIB_MATCH returns the matched prefix.
+    if not reply or (reply[17], reply[23]) != (0, 1):  # rtm_dst_len, rtm_type (RTN_UNICAST)
+        return None
+    index = route_interface_index(reply)
+    if not index:
+        # A multipath or nexthop group can omit RTA_OIF until a nexthop is selected.
+        index = route_interface_index(ipv6_route_reply(destination, source, 0))
+    if index:
+        with suppress(OSError):
+            return socket.if_indextoname(index)
+    return None
+
+
+def read_ipv6_routes():
+    defaults, specific_ranges = [], []
     try:
         with open("/proc/net/ipv6_route") as f:
             for line in f:
                 c = line.split()
-                if c[0] == "0" * 32 and c[1] == "00" and c[9] != "lo":
-                    return c[9]
+                flags = int(c[8], 16)
+                if bits := int(c[1], 16):
+                    start = int(c[0], 16)
+                    specific_ranges.append((start, start + (1 << (128 - bits))))
+                elif c[9] != "lo" and flags & 0x201 == 0x1:  # RTF_UP without RTF_REJECT
+                    source = ipaddress.IPv6Network((int(c[2], 16), int(c[3], 16)), strict=False)
+                    defaults.append((int(c[5], 16), c[9], source))
     except OSError:
         pass
+    return sorted(defaults, key=lambda route: route[0]), specific_ranges
+
+
+def ipv6_probe_destinations(specific_ranges):
+    # Start in the global unicast allocation and skip more specific routes.
+    # A split tunnel can cover that entire allocation.
+    destination = int(ipaddress.IPv6Address("2000::"))
+    for start, end in sorted(specific_ranges):
+        if start > destination:
+            break
+        destination = max(destination, end)
+    # Procfs combines all policy tables, and rules can match a destination
+    # prefix. Retry in other parts of the global unicast allocation.
+    alternatives = ("2000::", "2600::", "2a00::")
+    if destination < int(ipaddress.IPv6Address("fe80::")):
+        alternatives = (destination, *alternatives[1:])
+    return tuple(dict.fromkeys(map(ipaddress.IPv6Address, alternatives)))
+
+
+def ipv6_source_addresses():
+    try:
+        with open("/proc/net/if_inet6") as f:
+            for line in f:
+                address, _, _, scope, flags, _ = line.split()
+                if scope == "00" and not int(flags, 16) & 0x48:  # Global, neither tentative nor DAD failed
+                    yield ipaddress.IPv6Address(int(address, 16))
+    except OSError:
+        pass
+
+
+def ipv6_default_probes(routes):
+    generic = [iface for _, iface, prefix in routes if prefix.prefixlen == 0]
+    if generic:
+        yield None, generic
+    for source in dict.fromkeys(ipv6_source_addresses()):
+        matching = [iface for _, iface, prefix in routes if source in prefix]
+        if matching:
+            yield source, matching
+
+
+def default_route_iface():
+    if iface := default_ipv4_iface():
+        return iface
+    routes, specific_ranges = read_ipv6_routes()
+    if not routes:
+        return None
+    destinations = ipv6_probe_destinations(specific_ranges)
+    checked = False
+    for source, interfaces in ipv6_default_probes(routes):
+        for destination in destinations:
+            try:
+                iface = lookup_ipv6_default(destination, source)
+            except OSError:
+                # Use metrics only when the kernel lookup is unavailable.
+                return None if checked else interfaces[0]
+            if iface in interfaces:
+                return iface
+            checked = True
     return None
 
 
@@ -418,6 +536,42 @@ def desktop_dirs():
     return out
 
 
+def desktop_executable(command):
+    escapes = {"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
+    command = re.sub(r"\\([sntr\\])", lambda match: escapes[match[1]], command)
+    # shlex handles quoted backslashes and double quotes. Decode the two
+    # remaining Exec escapes without changing pairs of literal backslashes.
+    command = re.sub(r'\\(?:[\\"]|([$`]))', lambda match: match[1] or match[0], command)
+    args = shlex.shlex(command, posix=True)
+    args.whitespace_split = True
+    args.commenters = ""
+    try:
+        program = next(args, "")
+        if program in ("env", "/usr/bin/env"):
+            program = next((arg for arg in args if "=" not in arg), "")
+    except ValueError:
+        return ""
+    return program
+
+
+def desktop_executable_aliases(program):
+    aliases = {program, os.path.basename(program)}
+    if path := shutil.which(program):
+        aliases.add(os.path.realpath(path))
+    return aliases
+
+
+def index_desktop_executable(index, program, entry, hidden):
+    explicit = program if os.path.isabs(program) else None
+    for alias in desktop_executable_aliases(program):
+        if hidden:
+            index.setdefault(alias, (0, entry))
+            continue
+        priority = 2 if alias == explicit else 1
+        if priority >= index.get(alias, (0, None))[0]:
+            index[alias] = (priority, entry)
+
+
 class DesktopIndex:
     def __init__(self):
         self.by_id = {}
@@ -433,31 +587,32 @@ class DesktopIndex:
             return
         self.loaded = time.time()
         by_id, by_exec, by_wm = {}, {}, {}
+        for did, entry_fields in self._desktop_entries().items():
+            if entry_fields.get("Hidden") == "true" or entry_fields.get("Type", "Application") != "Application":
+                continue
+            entry = {"id": did, "name": entry_fields.get("_name") or did,
+                     "icon": entry_fields.get("Icon") or "application-x-executable"}
+            by_id[did] = entry
+            by_id.setdefault(did.lower(), entry)
+            prog = desktop_executable(entry_fields.get("Exec", ""))
+            if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
+                index_desktop_executable(by_exec, prog, entry, entry_fields.get("NoDisplay") == "true")
+            if entry_fields.get("StartupWMClass"):
+                by_wm[entry_fields["StartupWMClass"].lower()] = entry
+        self.by_id, self.by_wmclass = by_id, by_wm
+        self.by_exec = {alias: entry for alias, (_, entry) in by_exec.items()}
+
+    def _desktop_entries(self):
+        entries = {}
         for d in reversed(desktop_dirs()):  # earlier dirs win
-            for root, _dirs, files in os.walk(d):
-                for fn in files:
-                    if not fn.endswith(".desktop"):
-                        continue
-                    path = os.path.join(root, fn)
-                    did = os.path.relpath(path, d)[:-8].replace("/", "-")
-                    e = self._parse(path)
-                    if not e or e.get("Type", "Application") != "Application":
-                        continue
-                    entry = {"id": did, "name": e.get("_name") or did, "icon": e.get("Icon") or "application-x-executable"}
-                    by_id[did] = entry
-                    by_id.setdefault(did.lower(), entry)
-                    ex = e.get("Exec", "").split()
-                    if ex:
-                        prog = ex[0]
-                        if prog in ("env", "/usr/bin/env"):
-                            prog = next((x for x in ex[1:] if "=" not in x), "")
-                        if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
-                            base = os.path.basename(prog)
-                            if not e.get("NoDisplay") == "true" or base not in by_exec:
-                                by_exec[base] = entry
-                    if e.get("StartupWMClass"):
-                        by_wm[e["StartupWMClass"].lower()] = entry
-        self.by_id, self.by_exec, self.by_wmclass = by_id, by_exec, by_wm
+            for path in Path(d).rglob("*.desktop"):
+                fields = self._parse(path)
+                if fields is not None:
+                    did = str(path.relative_to(d))[:-8].replace("/", "-")
+                    # Index aliases in directory order after resolving overrides.
+                    entries.pop(did, None)
+                    entries[did] = fields
+        return entries
 
     def _parse(self, path):
         e = {}
@@ -629,10 +784,12 @@ def identify(info, desk, unknown_mode):
     """Return (key, meta) for a process."""
     entry, flatpak = desktop_for_scope(info["cgroup"], desk)
     exe = info.get("exe") or ""
-    base = os.path.basename(exe.split(" (deleted)")[0]) if exe else info["comm"]
+    path = exe.removesuffix(" (deleted)")
+    base = os.path.basename(path) if path else info["comm"]
     interp = base in INTERPRETERS or re.match(r"(python|perl|ruby|node)[\d.]*$", base or "")
     if entry is None and not interp:
-        entry = desk.by_exec.get(base) or desk.by_exec.get(info["comm"]) or desk.by_wmclass.get(info["comm"].lower())
+        entry = (desk.by_exec.get(path, desk.by_exec.get(base))
+                 or desk.by_exec.get(info["comm"]) or desk.by_wmclass.get(info["comm"].lower()))
     if entry is not None:
         return "app:" + entry["id"], {"name": entry["name"], "icon": entry["icon"], "unknown": False,
                                       "flatpak": flatpak, "desktopId": entry["id"]}
