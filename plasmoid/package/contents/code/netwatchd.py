@@ -1442,6 +1442,29 @@ class Daemon:
         self.last_history = now
 
     # ---- main loop --------------------------------------------------------
+    def clear_history(self, request):
+        self.hist.clear()
+        self.pend_if.clear()
+        self.pend_kinds.clear()
+        self.pend_app.clear()
+        self.pend_host.clear()
+        self._pending_tcp_recovery.clear()
+        self.iface_kinds.clear()
+        self.app_today.clear()
+        self.host_today.clear()
+        self.today_if.clear()
+        try:
+            self.write_history(time.time())
+        except (OSError, sqlite3.Error) as error:
+            with suppress(OSError):
+                os.unlink(HISTORY)
+            log("history snapshot refresh after clear failed: %r" % error)
+        finally:
+            # A failed snapshot refresh must not repeat a committed deletion.
+            with suppress(FileNotFoundError):
+                os.unlink(request)
+        log("history cleared")
+
     def _heartbeat_expired(self, clock):
         observed_mtime = self._mtime(HEARTBEAT)
         if observed_mtime != self.heartbeat_mtime:
@@ -1471,20 +1494,7 @@ class Daemon:
                     break
                 self.tick()
                 if os.path.exists(clear_request):
-                    self.hist.clear()
-                    self.pend_if.clear()
-                    self.pend_kinds.clear()
-                    self.pend_app.clear()
-                    self.pend_host.clear()
-                    self._pending_tcp_recovery.clear()
-                    self.iface_kinds.clear()
-                    self.app_today.clear()
-                    self.host_today.clear()
-                    self.today_if = collections.defaultdict(lambda: [0, 0])
-                    self.write_history(time.time())
-                    with suppress(FileNotFoundError):
-                        os.unlink(clear_request)
-                    log("history cleared")
+                    self.clear_history(clear_request)
             except Exception as e:  # keep running, but tell the widget
                 log("daemon iteration failed: %r" % e)
                 import traceback
