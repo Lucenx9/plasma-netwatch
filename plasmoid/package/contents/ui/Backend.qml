@@ -80,6 +80,7 @@ Item {
             minuteHours: cfg.minuteResolutionHours,
             countVirtual: cfg.countVirtual,
             excludedInterfaces: cfg.excludedInterfaces || [],
+            includedInterfaces: cfg.includedInterfaces || [],
             limitEnabled: cfg.limitEnabled,
             limitBytes: cfg.limitGB * 1e9,
             cycleDay: cfg.cycleDay,

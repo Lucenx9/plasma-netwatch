@@ -15,6 +15,7 @@ SettingsPage {
     property alias cfg_perAppHistory: perApp.checked
     property alias cfg_countVirtual: countVirtual.checked
     property var cfg_excludedInterfaces: []
+    property var cfg_includedInterfaces: []
     property alias cfg_limitEnabled: limitEnabled.checked
     property alias cfg_limitGB: limitGB.value
     property alias cfg_cycleDay: cycleDay.value
@@ -62,11 +63,11 @@ SettingsPage {
         }
     }
 
-    function setExcluded(name, excluded) {
-        const list = (cfg_excludedInterfaces || []).filter(n => n !== name);
-        if (excluded)
-            list.push(name);
-        cfg_excludedInterfaces = list;
+    function editInterfaceList(names, name, include) {
+        const updated = (names || []).filter(n => n !== name);
+        if (include)
+            updated.push(name);
+        return updated;
     }
 
     P5Support.DataSource {
@@ -170,7 +171,7 @@ SettingsPage {
                     text: modelData.name + "  —  " + page.ifaceKind(modelData.kind)
                     icon.name: page.ifaceIcon(modelData.kind)
                     checked: (page.cfg_excludedInterfaces || []).indexOf(modelData.name) < 0
-                    onToggled: page.setExcluded(modelData.name, !checked)
+                    onToggled: page.cfg_excludedInterfaces = page.editInterfaceList(page.cfg_excludedInterfaces, modelData.name, !checked)
                 }
             }
             QQC2.CheckBox {
@@ -189,6 +190,17 @@ SettingsPage {
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7
+            }
+            Repeater {
+                model: page.interfaces.filter(i => i.kind === "vpn" && i.name.startsWith("ppp"))
+                QQC2.CheckBox {
+                    required property var modelData
+                    objectName: "count-" + modelData.name
+                    text: i18n("Count %1 (PPP)", modelData.name)
+                    enabled: !countVirtual.checked
+                    checked: countVirtual.checked || (page.cfg_includedInterfaces || []).includes(modelData.name)
+                    onToggled: page.cfg_includedInterfaces = page.editInterfaceList(page.cfg_includedInterfaces, modelData.name, checked)
+                }
             }
             QQC2.Label {
                 visible: page.interfaces.length === 0
