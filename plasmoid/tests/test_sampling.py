@@ -621,6 +621,32 @@ class SamplingTest(unittest.TestCase):
                 self.now += 1
         self.assertEqual(rates, [0, 1000, 1000, 1000, 1000, 1000])
 
+    def test_slow_minute_flush_keeps_interface_and_app_windows_aligned(self):
+        self.now = timestamp(2026, 11, 29, 12, 0, 57)
+        start = self.now
+        daemon = self.daemon()
+        flush = daemon.flush
+
+        def slow_flush():
+            flush()
+            self.now += 0.5
+
+        def counter():
+            return int((self.now - start) * 1000)
+
+        rates = []
+        with (patch.object(daemon, "flush", side_effect=slow_flush),
+              patch.object(nw, "read_ifaces", side_effect=lambda: {"test-ethernet": (counter(), 0)}),
+              patch.object(nw, "iface_kind", return_value="ethernet"),
+              patch.object(attribution, "netlink_sockets", side_effect=lambda: [self.sock(counter())])):
+            for _ in range(6):
+                daemon.tick()
+                live = self.live()
+                rates.append((live["dl"], live["apps"][0]["dl"]))
+                self.assertNotIn("unattributed", [app["id"] for app in live["apps"]])
+                self.now += 1
+        self.assertEqual(rates, [(0, 0)] + [(1000, 1000)] * 5)
+
     def test_invalid_history_config_falls_back_to_defaults_on_reload(self):
         daemon = self.daemon(attribution="totals", interval=2, cycleDay=2, minuteHours=72)
         self.now += 1
@@ -926,6 +952,31 @@ class SamplingTest(unittest.TestCase):
                          [("2026-11-29", 20), ("2026-11-30", 30)])
         self.assertEqual(list(daemon.hist.db.execute("SELECT day, SUM(rx) FROM host_day GROUP BY day")),
                          [("2026-11-29", 20), ("2026-11-30", 30)])
+
+    def test_delayed_flush_keeps_interface_bytes_in_the_sample_day(self):
+        self.use_timezone("UTC")
+        midnight = timestamp(2026, 12, 1)
+        self.now = midnight - 62
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"test-ethernet": (0, 0)}
+        flush = daemon.flush
+
+        def cross_midnight():
+            flush()
+            self.now = midnight + 0.25
+            self.ifaces = {"test-ethernet": (100, 0)}
+
+        with (patch.object(daemon, "flush", side_effect=cross_midnight),
+              patch.object(nw, "iface_kind", return_value="ethernet")):
+            daemon.tick()
+            self.now = midnight - 0.25
+            daemon.tick()
+        daemon.tick()
+        daemon.flush()
+
+        self.assertEqual(daemon.hist.rows(midnight - 60, midnight + 60),
+                         [(midnight, "test-ethernet", 100, 0)])
+        self.assertEqual(self.live()["todayRx"], 100)
 
     def test_dst_day_chart_uses_real_elapsed_hours(self):
         self.use_timezone("Europe/Rome")
