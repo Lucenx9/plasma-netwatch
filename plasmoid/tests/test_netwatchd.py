@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "package", "contents", "code", "netwatchd.py")
@@ -181,6 +181,21 @@ class HistoryTest(unittest.TestCase):
         self.assertEqual(sum(r[3] for r in rows), 180 * 10)
         res = {r[0] for r in h.db.execute("SELECT res FROM traffic")}
         self.assertEqual(res, {3600})
+
+
+class RouteTest(unittest.TestCase):
+    def test_ipv4_default_route_uses_split_prefixes_only_for_a_full_tunnel(self):
+        half = f"{nw.socket.htonl(0x80000000):08X}"
+        routes = f"""Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
+tun0 00000000 00000000 0001 0 0 5 {half} 0 0 0
+eth0 00000000 0101A8C0 0003 0 0 100 00000000 0 0 0
+eth1 00000000 0102A8C0 0003 0 0 200 00000000 0 0 0
+"""
+        for extra, expected in (("", "eth0"), ("tun0", "tun0"), ("tun1", "eth0")):
+            with self.subTest(extra=extra):
+                second_half = f"{extra} {half} 00000000 0001 0 0 300 {half} 0 0 0\n" if extra else ""
+                with patch.object(nw, "open", mock_open(read_data=routes + second_half), create=True):
+                    self.assertEqual(nw.default_route_iface(), expected)
 
 
 class AddressTest(unittest.TestCase):
