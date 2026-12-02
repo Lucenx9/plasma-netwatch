@@ -15,11 +15,16 @@ For later updates, the installed widget checks the new archive against that key.
 Installations need a new trusted key export before they can check a signature from a new subkey.
 For a key change, sign a transition release with the old signing key. Include the new verification key in that release.
 For a GitHub Actions transition, set `PACKAGE_SIGNING_FINGERPRINT` to the new primary fingerprint.
-Set `PACKAGE_ARCHIVE_SIGNING_FINGERPRINT` to the old primary fingerprint and import both signing subkeys through `PACKAGE_SIGNING_KEY`.
+If the primary key changes, set `PACKAGE_ARCHIVE_SIGNING_FINGERPRINT` to the old primary fingerprint.
+If you replace only a signing subkey, keep the same primary fingerprint in `PACKAGE_SIGNING_FINGERPRINT`.
+Set `PACKAGE_ARCHIVE_SIGNING_FINGERPRINT` to the old signing subkey's uppercase fingerprint.
+The release scripts select that exact subkey. Keep the old subkey valid until you publish the transition.
+Import both signing subkeys through `PACKAGE_SIGNING_KEY`.
 After the transition, remove `PACKAGE_ARCHIVE_SIGNING_FINGERPRINT` and the old signing subkey from the environment.
 
 To build the archive locally, run `release/sign-widget vMAJOR.MINOR.PATCH NEW_FINGERPRINT ASSET_DIRECTORY OLD_FINGERPRINT`.
 The fourth argument selects the archive signer. The second selects the embedded verification key and the collector manifest signer.
+For a subkey replacement, use the old signing subkey's fingerprint as the fourth argument.
 Omit the fourth argument for ordinary releases.
 In the transition release notes, publish both signing fingerprints and link to the preceding stable release for manual verification.
 Follow the [installation guide](install.md) to verify the transition archive with the previous key.
@@ -28,7 +33,7 @@ Users who miss the transition must install the new trusted archive manually.
 If you publish the native repositories, publish the transition tag with both keys still configured.
 The APT index uses the old signer for that tag. The new `netwatch-archive` package contains both public keys.
 Leave the transition index available while existing APT systems upgrade `netwatch-archive`.
-The next tag uses the new signer and ships only the new key.
+The next tag uses the new signer. After a primary-key change, it ships only the new primary key and its subkeys.
 For Fedora and Arch, announce the new fingerprint before publishing. Users must enroll the new key using the [native installation guide](install.md#optional-system-packages).
 
 ## Publish an update

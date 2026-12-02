@@ -6,6 +6,12 @@ version=${1#v}
 key=$2
 archive_key=${4:-$key}
 assets=$(realpath "$3")
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=release/archive-signer.sh
+source "$here/archive-signer.sh"
+if [[ $archive_key != "$key" ]]; then
+    archive_key=$(archive_signer "$archive_key")
+fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 name=org.kde.plasma.netwatch-$version.plasmoid
 stage=$(mktemp -d)
