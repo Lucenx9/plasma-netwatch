@@ -673,6 +673,46 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(self.history()["limit"]["used"], 0)
         self.assertEqual(self.live()["todayRx"], 0)
 
+    def test_snapshot_failure_after_clear_keeps_new_traffic(self):
+        daemon = self.daemon(attribution="totals", limitEnabled=True)
+        self.ifaces = {"test-ethernet": (1000, 0)}
+        daemon.tick()
+        self.now += 1
+        self.ifaces = {"test-ethernet": (2000, 0)}
+        daemon.tick()
+        daemon.flush()
+        daemon.write_history(self.now)
+        self.assertEqual(self.history()["limit"]["used"], 1000)
+        Path(nw.HEARTBEAT).touch()
+        request = Path(nw.RUN, "clear-history")
+        request.touch()
+
+        original_write = nw.write_atomic
+        failed = False
+
+        def write(path, text):
+            nonlocal failed
+            if path == nw.HISTORY and not failed:
+                failed = True
+                raise OSError("history snapshot is temporarily unavailable")
+            original_write(path, text)
+
+        def wait(_):
+            if self.ifaces["test-ethernet"] == (2040, 0):
+                daemon.stop.set()
+            self.now += 1
+            self.ifaces = {"test-ethernet": (2040, 0)}
+
+        with patch.object(nw, "write_atomic", side_effect=write), \
+             patch.object(daemon.stop, "wait", side_effect=wait):
+            daemon.run()
+
+        self.assertTrue(failed)
+        self.assertFalse(request.exists())
+        self.assertFalse(Path(nw.HISTORY).exists())
+        daemon.write_history(self.now)
+        self.assertEqual(self.history()["limit"]["used"], 40)
+
     def test_interface_counter_reset_keeps_bytes_from_the_new_counter(self):
         daemon = self.daemon(attribution="totals", limitEnabled=True)
         with patch.object(nw, "iface_kind", return_value="mobile"):
