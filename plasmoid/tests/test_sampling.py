@@ -237,6 +237,48 @@ class SamplingTest(unittest.TestCase):
             daemon.run()
         self.assertEqual(tick.call_count, 2)
 
+    def test_graceful_stop_keeps_traffic_after_the_last_poll(self):
+        self.use_timezone("UTC")
+        midnight = timestamp(2026, 12, 1)
+        self.now = midnight - 0.25
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"test-ethernet": (100, 10)}
+        Path(nw.HEARTBEAT).touch()
+        os.utime(nw.HEARTBEAT, (self.now, self.now))
+
+        def stop_after_traffic(_):
+            self.now += 0.5
+            self.ifaces = {"test-ethernet": (200, 30)}
+            daemon.stop.set()
+
+        with (patch.object(daemon.stop, "wait", side_effect=stop_after_traffic),
+              patch.object(nw, "iface_kind", return_value="ethernet")):
+            daemon.run()
+
+        self.assertEqual(daemon.hist.rows(midnight - 60, midnight + 60),
+                         [(midnight, "test-ethernet", 100, 20)])
+
+    def test_final_sample_failure_preserves_pending_history(self):
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"test-ethernet": (100, 10)}
+        daemon.tick()
+        self.now += 1
+        self.ifaces = {"test-ethernet": (150, 15)}
+        Path(nw.HEARTBEAT).touch()
+        os.utime(nw.HEARTBEAT, (self.now, self.now))
+
+        def stop_before_failed_sample(_):
+            self.now += 0.5
+            daemon.stop.set()
+            self.enterContext(patch.object(nw, "sample_interfaces", side_effect=ValueError("invalid interface counters")))
+
+        with patch.object(daemon.stop, "wait", side_effect=stop_before_failed_sample):
+            with self.assertRaisesRegex(ValueError, "invalid interface counters"):
+                daemon.run()
+
+        self.assertEqual(daemon.hist.rows(self.now - 60, self.now + 60),
+                         [(self.now // 60 * 60, "test-ethernet", 50, 5)])
+
     def test_exited_scope_keeps_its_final_collector_window(self):
         daemon = self.daemon()
         cg = self.scope_fixture([[], [], [("8.8.8.8", 160, 0)], [], []])
