@@ -18,6 +18,39 @@ class TruncatedSocket:
 
 
 class UpdateTest(unittest.TestCase):
+    def test_invalid_preferences_pause_automatic_updates_and_can_be_replaced(self):
+        for damaged in ('{"automatic":', 'null', '{"automatic":"false"}'):
+            with self.subTest(damaged=damaged), tempfile.TemporaryDirectory() as directory:
+                config = Path(directory) / "config.json"
+                state = Path(directory) / "cache.json"
+                config.write_text(damaged)
+                with (patch.object(updater, "paths", return_value=(config, state)),
+                      patch.object(updater, "user_install", return_value=True),
+                      patch.object(updater, "metadata", return_value="1.0.0"),
+                      patch.object(updater, "check_release", return_value={"result": "current"}) as check):
+                    status = updater.action("status")
+                    self.assertTrue(status["direct"])
+                    self.assertFalse(status["automatic"])
+                    self.assertFalse(updater.action("tick")["automatic"])
+                    check.assert_not_called()
+                    self.assertEqual(updater.action("update")["result"], "current")
+                    check.assert_called_once_with(False)
+                    self.assertTrue(updater.action("on")["automatic"])
+                    self.assertTrue(updater.action("status")["automatic"])
+                    self.assertFalse(updater.action("off")["automatic"])
+                    self.assertFalse(updater.action("status")["automatic"])
+
+    def test_automatic_install_pauses_if_preferences_become_invalid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "config.json"
+            config.write_text('null')
+            with (patch.object(updater, "paths", return_value=(config, root / "cache.json")),
+                  patch.object(updater, "user_install", return_value=True),
+                  patch.object(updater, "metadata", return_value="1.0.0"),
+                  patch.object(updater, "stage_release", return_value=root / "candidate")):
+                self.assertEqual(updater.apply(root, "v1.1.0", automatic=True), "paused")
+
     def test_invalid_cached_status_does_not_block_updates(self):
         for damaged in ('{"checked":', 'null', '{"checked":"yesterday"}'):
             for verb in ("tick", "update"):

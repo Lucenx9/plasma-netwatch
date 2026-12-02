@@ -265,6 +265,7 @@ class NetName:
 TCP_STATES = {1: "Established", 2: "Connecting", 3: "Connecting", 4: "Closing", 5: "Closing",
               6: "Time wait", 7: "Closed", 8: "Close wait", 9: "Closing", 10: "Listen", 11: "Closing"}
 IPV4_LINK_LOCAL_MULTICAST = ipaddress.IPv4Network("224.0.0.0/24")
+IPV4_LOCAL_SCOPE_MULTICAST = ipaddress.IPv4Network("239.255.0.0/16")
 
 def is_loopback(ip):
     try:
@@ -280,9 +281,9 @@ def is_lan(ip):
         return False
     if a.is_multicast:
         if a.version == 4:
-            return a in IPV4_LINK_LOCAL_MULTICAST
+            return a in IPV4_LINK_LOCAL_MULTICAST or a in IPV4_LOCAL_SCOPE_MULTICAST
         # The low nibble of the second byte is the IPv6 multicast scope.
-        return (a.packed[1] & 0x0F) in (1, 2)
+        return 1 <= (a.packed[1] & 0x0F) <= 5
     return a.is_private or a.is_link_local
 
 
@@ -1120,6 +1121,14 @@ class Daemon:
         self._scope_credits[key] = (scope_rx - overlap_rx, scope_tx - overlap_tx)
         return rx - overlap_rx, tx - overlap_tx
 
+    def connection_rows(self, current):
+        active = sorted(current.values(), key=lambda c: -(c["dl"] + c["ul"]))
+        closed = list(reversed(self.closed.values()))
+        rows = [dict(conn) for conn in active[:400] + closed[:150]]
+        for row in rows:
+            row.pop("tuple")
+        return rows
+
     def sample_sockets(self, start, now, dt):
         cfg = self.cfg
         window = self.sources.sample()
@@ -1159,6 +1168,7 @@ class Daemon:
         current = {}
         time_wait = {}
         visible_scope_tcp = collections.defaultdict(lambda: [0, 0])
+        returning_scope_tcp = []
         for s in window.sockets:
             if s.proto == "tcp" and s.state == 10:
                 continue  # listening
@@ -1215,24 +1225,34 @@ class Daemon:
                 visible = visible_scope_tcp[s.cgroup, s.rip]
                 visible[0] += drx
                 visible[1] += dtx
-            if akey:
-                g = self.app_group(groups, akey, meta)
-                g["conns"] += 1
-                if pid not in g["pids"]:
-                    g["pids"].add(pid)
-                    g["infos"].append(info)
-                # Socket rates remain visible on the individual connection.
-                if not covered:
-                    if returning:
-                        drx, dtx = self.subtract_scope_overlap(s.cgroup, s.rip, drx, dtx)
-                    self.credit(g, host or s.rip, drx, dtx)
-                    if not loop:
-                        attributed[0] += drx
-                        attributed[1] += dtx
+            if not akey:
+                continue
+            g = self.app_group(groups, akey, meta)
+            g["conns"] += 1
+            if pid not in g["pids"]:
+                g["pids"].add(pid)
+                g["infos"].append(info)
+            if returning:
+                drx, dtx = self.subtract_scope_overlap(s.cgroup, s.rip, drx, dtx)
+            if not covered:
+                self.credit(g, host or s.rip, drx, dtx)
+                if not loop:
+                    attributed[0] += drx
+                    attributed[1] += dtx
+            elif returning:
+                returning_scope_tcp.append((g, s, host, drx, dtx))
 
         (scope_rx, scope_tx), self._scope_credits = self.credit_scope_rows(window.scope_rows, groups, visible_scope_tcp)
         attributed[0] += scope_rx
         attributed[1] += scope_tx
+        # A returning socket spans two windows. Recover its TCP bytes after
+        # removing overlap with IP bytes from both windows.
+        for group, sock, host, rx, tx in returning_scope_tcp:
+            rx, tx = self.subtract_scope_overlap(sock.cgroup, sock.rip, rx, tx)
+            self.credit(group, host or sock.rip, rx, tx)
+            if not is_loopback(sock.rip):
+                attributed[0] += rx
+                attributed[1] += tx
 
         keep = cfg["keepClosed"]
         self.update_connection_history(current, time_wait, now)
@@ -1297,15 +1317,7 @@ class Daemon:
         apps.sort(key=lambda a: -(a["dl"] + a["ul"] * 0.001))
         self.procs.prune(alive_pids)
 
-        out_conns = []
-        for c in list(current.values()) + list(reversed(self.closed.values())):
-            c = dict(c)
-            c.pop("tuple", None)
-            out_conns.append(c)
-        active = [c for c in out_conns if not c.get("closedAt")]
-        active.sort(key=lambda c: -(c["dl"] + c["ul"]))
-        closed = [c for c in out_conns if c.get("closedAt")]
-        return active[:400] + closed[:150], apps, attributed, sample_start
+        return self.connection_rows(current), apps, attributed, sample_start
 
     # ---- persistence ------------------------------------------------------
     def flush(self, drop_hosts=False):

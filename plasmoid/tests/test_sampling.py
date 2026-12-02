@@ -177,11 +177,13 @@ class SamplingTest(unittest.TestCase):
         daemon.flush()
         self.assertEqual(daemon.hist.app_today(daemon.day), {})
 
-    def test_scope_lan_filter_excludes_link_local_multicast(self):
-        daemon = self.daemon(includeLan=False)
+    def test_scope_lan_filter_excludes_local_multicast(self):
+        daemon = self.daemon(includeLan=False, storeDomains=True)
         self.scope_fixture([[], [
             ("224.0.0.251", 0, 200), ("ff02::fb", 0, 300),
-            ("ff12::42", 0, 400), ("8.8.8.8", 0, 100),
+            ("ff12::42", 0, 400), ("239.255.255.250", 0, 500),
+            ("ff05::c", 0, 600), ("8.8.8.8", 0, 100),
+            ("233.252.0.1", 0, 50), ("ff0e::c", 0, 25),
         ]])
         daemon.tick()
         self.now += 1
@@ -189,8 +191,10 @@ class SamplingTest(unittest.TestCase):
 
         app = self.live()["apps"][0]
         self.assertEqual(app["id"], "app:org.example.Player")
-        self.assertEqual(app["todayTx"], 100)
-        self.assertEqual(app["domains"], [["8.8.8.8", 100]])
+        self.assertEqual(app["todayTx"], 175)
+        self.assertEqual(app["domains"], [["8.8.8.8", 100], ["233.252.0.1", 50], ["ff0e::c", 25]])
+        daemon.flush()
+        self.assertEqual(daemon.hist.hosts_today(daemon.day)[app["id"]], dict(app["domains"]))
 
     def test_filter_change_marks_both_collector_handoffs(self):
         daemon = self.daemon()
@@ -293,6 +297,31 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(sample(210), ("socket", 220))
         daemon.flush()
         self.assertEqual(daemon.hist.hosts_today(daemon.day)[app_id]["8.8.8.8"], 220)
+
+    def test_returning_socket_keeps_bytes_from_the_tcp_window(self):
+        peer = "8.8.8.8"
+        app_id = "app:org.example.Player"
+        daemon = self.daemon(storeDomains=True)
+        cg = self.scope_fixture(["overflow", [], [(peer, 50, 0)]])
+        with patch.object(nw, "identify", return_value=(app_id, {
+            "name": "Player", "icon": "player", "unknown": False, "flatpak": True,
+        })):
+            self.sockets = [self.sock(100)._replace(cgroup=cg)]
+            daemon.tick()
+            self.now += 1
+            self.sockets = []
+            daemon.tick()
+            self.assertEqual(self.live()["appCollector"], "socket")
+            self.now += 1
+            self.sockets = [self.sock(180)._replace(cgroup=cg)]
+            daemon.tick()
+        live = self.live()
+        self.assertEqual(live["appCollector"], "cgroup")
+        self.assertEqual(live["connections"][0]["dl"], 80)
+        app = next(app for app in live["apps"] if app["id"] == app_id)
+        self.assertEqual(app["todayRx"], 80)
+        daemon.flush()
+        self.assertEqual(daemon.hist.app_today(daemon.day)[app_id], (80, 0))
 
     def test_returning_socket_does_not_subtract_credit_of_visible_socket(self):
         daemon = self.daemon(storeDomains=True)

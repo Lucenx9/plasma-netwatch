@@ -47,6 +47,14 @@ def read(path):
         return {}
 
 
+def automatic_enabled(path):
+    try:
+        config = read(path)
+    except (OSError, ValueError):
+        return False
+    return isinstance(config, dict) and config.get("automatic", True) is True
+
+
 def read_cached_status(path):
     try:
         state = read(path)
@@ -116,7 +124,7 @@ def apply(directory, tag, automatic):
     candidate = stage_release(directory, tag)
     if not user_install() or version(metadata(ROOT)) >= version(tag[1:]):
         return "current"
-    if automatic and not read(paths()[0]).get("automatic", True):
+    if automatic and not automatic_enabled(paths()[0]):
         return "paused"
     # Linux RENAME_EXCHANGE leaves the running copy intact on failure.
     exchange = ctypes.CDLL(None, use_errno=True).renameat2
@@ -171,10 +179,11 @@ def action(verb):
     if not user_install():
         return {"direct": False, "version": metadata(ROOT)}
     config, state = paths()
-    automatic = read(config).get("automatic", True)
     if verb in ("on", "off"):
         automatic = verb == "on"
         write(config, {"automatic": automatic})
+    else:
+        automatic = automatic_enabled(config)
     if verb in ("status", "on", "off"):
         result = read_cached_status(state)
     elif verb in ("tick", "update"):
