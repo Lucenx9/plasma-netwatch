@@ -66,12 +66,17 @@ Item {
             editor.forceActiveFocus(Qt.TabFocusReason);
             editor.selectAll();
             keyClick(Qt.Key_Backspace);
+            compare(page.cfg_updateInterval, 1);
             keyClick(Qt.Key_2);
+            compare(page.cfg_updateInterval, 2);
             keyClick(Qt.Key_Return);
             compare(page.cfg_updateInterval, 2);
 
-            editor.clear();
-            editor.insert(0, "2,5");
+            editor.selectAll();
+            keyClick(Qt.Key_Backspace);
+            for (const character of "2,5")
+                keyClick(character);
+            compare(page.cfg_updateInterval, 2.5);
             keyClick(Qt.Key_Return);
             compare(page.cfg_updateInterval, 2.5);
         }

@@ -90,6 +90,14 @@ SettingsPage {
                             return interval.value;
                         }
                     }
+                    // Enable Plasma's Apply button as soon as the edit is valid.
+                    Connections {
+                        target: interval.contentItem
+                        function onTextEdited() {
+                            if (target.acceptableInput)
+                                page.cfg_updateInterval = interval.valueFromText(target.text, interval.locale) / 10;
+                        }
+                    }
                 }
                 QQC2.Label { text: i18nc("Unit symbol for seconds", "s"); Accessible.ignored: true }
             }

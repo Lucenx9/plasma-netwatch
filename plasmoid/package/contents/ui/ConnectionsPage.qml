@@ -106,13 +106,39 @@ ColumnLayout {
 
             function moveFocus(index, step) {
                 const next = rowModel.adjacentItemIndex(index, step);
-                if (next === index)
-                    return;
-                currentIndex = next;
-                positionViewAtIndex(next, ListView.Contain);
-                forceLayout();
-                itemAtIndex(next)?.item?.focusButton();
+                if (next !== index)
+                    focusConnection(next);
             }
+
+            function focusConnection(index) {
+                currentIndex = index;
+                positionViewAtIndex(index, ListView.Contain);
+                forceLayout();
+                itemAtIndex(index)?.item?.focusButton?.();
+            }
+
+            function restoreConnectionFocus() {
+                if (!activeFocus)
+                    return;
+                const focused = list.Window.window?.activeFocusItem;
+                // ListView's automatic replacement uses OtherFocusReason.
+                const implicitRowFocus = focused === currentItem?.item?.button && focused?.focusReason === Qt.OtherFocusReason;
+                if (focused !== list && focused !== currentItem && !implicitRowFocus)
+                    return;
+                if (count === 0) {
+                    page.focusSearch(Qt.TabFocusReason);
+                    return;
+                }
+                let next = currentIndex;
+                if (next < 0 || currentItem?.row.isHeader) {
+                    next = rowModel.adjacentItemIndex(currentIndex, 1);
+                    if (next === currentIndex)
+                        next = rowModel.adjacentItemIndex(currentIndex, -1);
+                }
+                focusConnection(next);
+            }
+
+            onCurrentItemChanged: if (activeFocus) Qt.callLater(restoreConnectionFocus)
 
             delegate: Loader {
                 required property int index
@@ -166,6 +192,7 @@ ColumnLayout {
         id: connComp
         Rectangle {
             id: card
+            readonly property alias button: connectionButton
             readonly property var c: row
             readonly property bool expanded: page.expandedId === c.id
             onHeightChanged: if (expanded) Qt.callLater(() => {
