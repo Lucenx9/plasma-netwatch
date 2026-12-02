@@ -1583,9 +1583,11 @@ class Daemon:
             dt = self.cfg["interval"] - (time.monotonic() - t0)
             if dt > 0:
                 self.stop.wait(dt)
-        self.sources.reset(disconnect=True)
-        self.sample_final_interfaces()
-        self.flush()
+        try:
+            self.sources.reset(disconnect=True)
+            self.sample_final_interfaces()
+        finally:
+            self.flush()
         log("netwatchd stopped")
 
 # --------------------------------------------------------------------------

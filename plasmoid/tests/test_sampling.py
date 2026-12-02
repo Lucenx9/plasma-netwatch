@@ -258,6 +258,27 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(daemon.hist.rows(midnight - 60, midnight + 60),
                          [(midnight, "test-ethernet", 100, 20)])
 
+    def test_final_sample_failure_preserves_pending_history(self):
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"test-ethernet": (100, 10)}
+        daemon.tick()
+        self.now += 1
+        self.ifaces = {"test-ethernet": (150, 15)}
+        Path(nw.HEARTBEAT).touch()
+        os.utime(nw.HEARTBEAT, (self.now, self.now))
+
+        def stop_before_failed_sample(_):
+            self.now += 0.5
+            daemon.stop.set()
+            self.enterContext(patch.object(nw, "sample_interfaces", side_effect=ValueError("invalid interface counters")))
+
+        with patch.object(daemon.stop, "wait", side_effect=stop_before_failed_sample):
+            with self.assertRaisesRegex(ValueError, "invalid interface counters"):
+                daemon.run()
+
+        self.assertEqual(daemon.hist.rows(self.now - 60, self.now + 60),
+                         [(self.now // 60 * 60, "test-ethernet", 50, 5)])
+
     def test_exited_scope_keeps_its_final_collector_window(self):
         daemon = self.daemon()
         cg = self.scope_fixture([[], [], [("8.8.8.8", 160, 0)], [], []])
