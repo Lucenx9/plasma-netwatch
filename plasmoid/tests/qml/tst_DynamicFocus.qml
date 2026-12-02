@@ -24,6 +24,14 @@ Item {
         plasmoidItem: applet
     }
     Component {
+        id: shortOverview
+        NetWatch.OverviewPage {
+            width: 540
+            height: 300
+            backend: monitor
+        }
+    }
+    Component {
         id: minimumPopup
         NetWatch.FullRepresentation {
             width: Layout.minimumWidth
@@ -76,6 +84,27 @@ Item {
             snapshot([], []);
             tryVerify(() => popup.Window.window.activeFocusItem?.text === "Overview");
             verify(popup.Window.window.activeFocusItem.visualFocus);
+        }
+
+        function test_overviewScrollsFocusedApplicationIntoView() {
+            snapshot(["Browser", "Mail", "Music", "Chat"].map((name, index) =>
+                ({id: name.toLowerCase(), name: name, dl: 1000 - index, ul: 100})), []);
+            const overview = createTemporaryObject(shortOverview, popup.parent);
+            verify(overview !== null);
+            verify(waitForPolish(overview));
+            const viewport = overview.contentItem;
+            overview.forceActiveFocus(Qt.TabFocusReason);
+            const row = overview.nextItemInFocusChain();
+            row.forceActiveFocus(Qt.TabFocusReason);
+            const focusedRow = () => overview.Window.window.activeFocusItem;
+            for (let index = 0; index < 5 && focusedRow().text !== "Chat"; ++index)
+                keyClick(Qt.Key_Tab);
+            compare(focusedRow().text, "Chat");
+            verify(focusedRow().visualFocus);
+            tryVerify(() => focusedRow().mapToItem(viewport, 0, focusedRow().height).y <= viewport.height);
+            keyClick(Qt.Key_Backtab);
+            compare(focusedRow().text, "Music");
+            tryVerify(() => focusedRow().mapToItem(viewport, 0, 0).y >= 0);
         }
 
         function test_removedAppDetailConnectionKeepsVisibleFocus() {
