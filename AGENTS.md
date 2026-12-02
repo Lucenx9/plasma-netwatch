@@ -2,6 +2,12 @@
 
 Run commands from the repository root.
 
+## Check current sources
+
+For every project task, search the web for current sources, including when you write, debug, or review code.
+Prefer official documentation, release notes, and upstream source code.
+Check that the guidance applies to the versions NetWatch supports.
+
 ## Choose the component
 
 - **Widget and daemon.** The Plasma 6 widget reads JSON snapshots from one [Python daemon](plasmoid/package/contents/code/netwatchd.py) per user. For monitoring settings, check `daemonConfig()` in [Backend.qml](plasmoid/package/contents/ui/Backend.qml). These settings affect all widgets for that user, including how often they sample traffic. Each widget keeps its own appearance settings. For [snapshot paths](plasmoid/README.md#how-the-widget-receives-data) and [QML views](plasmoid/README.md#qml-source-files), use the widget guide.
