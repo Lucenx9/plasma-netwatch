@@ -42,6 +42,7 @@ import sys
 import threading
 import time
 from contextlib import closing, suppress
+from typing import NamedTuple
 
 from attribution import AttributionSampler
 from scope_collector import ScopeCollector
@@ -92,6 +93,7 @@ DEFAULT_CONFIG = {
 }
 
 IDLE_EXIT = 900  # exit when no widget touched the heartbeat for 15 min
+SOCKET_BASELINE_TTL = 60
 
 
 def ensure_dirs():
@@ -769,6 +771,17 @@ def cycle_bounds(now, day):
 # --------------------------------------------------------------------------
 # Daemon
 
+class MissedConnection(NamedTuple):
+    connection: dict
+    missed_at: float
+    multiple_samples: bool
+    scope_covered: bool
+
+    def has_untracked_scope_overlap(self, covered):
+        # Only one missed IP window has overlap credits for TCP recovery.
+        return self.multiple_samples and (self.scope_covered or covered)
+
+
 class Daemon:
     def __init__(self, collector=None):
         self.cfg = load_config()
@@ -907,7 +920,6 @@ class Daemon:
 
     def tick(self):
         now = time.time()
-        clock = time.monotonic()
         cfg = self.cfg
         day = time.strftime("%Y-%m-%d", time.localtime(now))
         day_changed = day != self.day
@@ -919,6 +931,8 @@ class Daemon:
         if day_changed:
             self._load_today(now)
 
+        # Match the clocks to the counter reads after any SQLite work.
+        now, clock = time.time(), time.monotonic()
         ifs, indices, deltas = sample_interfaces(self.prev_if, self.prev_if_indices)
         start, dt = self.sample_timing(now, clock)
         ifaces = []
@@ -1098,15 +1112,38 @@ class Daemon:
                 attributed_tx += tx
         return (attributed_rx, attributed_tx), scope_credits, scope_bytes
 
-    def update_connection_history(self, current, time_wait, now):
+    def remember_missing_connections(self, current, clock):
         cfg = self.cfg
-        keep = cfg["keepClosed"]
-        # Keep a counter baseline for a socket missed in one diagnostic dump.
+        covered = self.covered_scopes
+        # Keep counter baselines independently of the recently closed list.
         self.missing_conns = {
+            key: MissedConnection(miss.connection, miss.missed_at, True,
+                                  miss.scope_covered or miss.connection["cgroup"] in covered)
+            for key, miss in self.missing_conns.items()
+            if key not in current and clock - miss.missed_at <= SOCKET_BASELINE_TTL
+            and self.socket_included(cfg, is_loopback(miss.connection["ip"]), miss.connection["lan"])
+        }
+        newly_missing = {
             key: conn for key, conn in self.last_conns.items()
             if key not in current and self.socket_included(cfg, is_loopback(conn["ip"]), conn["lan"])
         }
-        recently_closed = self.missing_conns.items() if keep > 0 else ()
+        self.missing_conns.update((key, MissedConnection(conn, clock, False, conn["cgroup"] in covered))
+                                  for key, conn in newly_missing.items())
+        return newly_missing
+
+    def previous_connection(self, key, tup, clock):
+        prev = self.last_conns.get(key)
+        if prev:
+            return (prev, None) if prev["tuple"] == tup else (None, None)
+        missed = self.missing_conns.get(key)
+        if missed is None or clock - missed.missed_at > SOCKET_BASELINE_TTL:
+            return None, None
+        return (missed.connection, missed) if missed.connection["tuple"] == tup else (None, None)
+
+    def update_connection_history(self, current, time_wait, now, clock):
+        keep = self.cfg["keepClosed"]
+        newly_missing = self.remember_missing_connections(current, clock)
+        recently_closed = newly_missing.items() if keep > 0 else ()
         for key, conn in recently_closed:
             state = "Time wait" if conn["tuple"] in time_wait else "Closed"
             self.closed[key] = dict(conn, dl=0, ul=0, state=state, closedAt=now)
@@ -1149,6 +1186,7 @@ class Daemon:
         rows = [dict(conn) for conn in active[:400] + closed[:150]]
         for row in rows:
             row.pop("tuple")
+            row.pop("cgroup")
         return rows
 
     def sample_sockets(self, start, now, dt):
@@ -1206,17 +1244,15 @@ class Daemon:
                     time_wait[tup] = s
                 continue
             key = "%s-%d" % (s.proto, s.inode)
+            if key in current:
+                continue
             pid = self.owner_cache.get(s.inode)
             info = process_info(pid) if pid else None
             akey = meta = None
             if info:
                 alive_pids.add(pid)
                 akey, meta = identify(info, self.desk, cfg["unknownProcesses"])
-            missed = self.missing_conns.get(key)
-            prev = self.last_conns.get(key, missed)
-            if prev and prev["tuple"] != tup:
-                prev = None
-            returning = missed is not None and prev is missed
+            prev, missed = self.previous_connection(key, tup, clock)
             closed = self.closed.pop(key, None)
             drx = dtx = 0
             if s.rx is not None and not baseline:
@@ -1238,11 +1274,11 @@ class Daemon:
                 "user": self.procs.user(s.uid) if s.uid != my_uid else None,
                 "pid": pid if info else None, "exe": info.get("exe") if info else None,
                 "app": akey, "appName": meta["name"] if meta else None, "icon": meta["icon"] if meta else None,
-                "tuple": tup,
+                "tuple": tup, "cgroup": s.cgroup if s.uid == my_uid else None,
             }
             current[key] = conn
             covered = s.uid == my_uid and s.cgroup in self.covered_scopes
-            if covered and not returning:
+            if covered and missed is None:
                 # The delta covers this window, including a new socket's first bytes.
                 visible = visible_scope_tcp[s.cgroup, s.rip]
                 visible[0] += drx
@@ -1254,11 +1290,13 @@ class Daemon:
             if pid not in g["pids"]:
                 g["pids"].add(pid)
                 g["infos"].append(info)
+            if missed and missed.has_untracked_scope_overlap(covered):
+                continue
             if covered:
-                if returning and self.sources.source_changed:
+                if missed and self.sources.source_changed:
                     returning_scope_tcp.append((akey, meta, (s.cgroup, s.rip), host or s.rip, drx, dtx))
                 continue
-            if returning:
+            if missed:
                 drx, dtx = self.subtract_scope_overlap(self._scope_credits, (s.cgroup, s.rip), drx, dtx)
             self.credit(g, host or s.rip, drx, dtx)
             if not loop:
@@ -1272,7 +1310,7 @@ class Daemon:
         attributed[1] += scope_tx + recovered_tx
 
         keep = cfg["keepClosed"]
-        self.update_connection_history(current, time_wait, now)
+        self.update_connection_history(current, time_wait, now, clock)
         self.socket_cfg = cfg
 
         # Applications
@@ -1442,6 +1480,29 @@ class Daemon:
         self.last_history = now
 
     # ---- main loop --------------------------------------------------------
+    def clear_history(self, request):
+        self.hist.clear()
+        self.pend_if.clear()
+        self.pend_kinds.clear()
+        self.pend_app.clear()
+        self.pend_host.clear()
+        self._pending_tcp_recovery.clear()
+        self.iface_kinds.clear()
+        self.app_today.clear()
+        self.host_today.clear()
+        self.today_if.clear()
+        try:
+            self.write_history(time.time())
+        except (OSError, sqlite3.Error) as error:
+            with suppress(OSError):
+                os.unlink(HISTORY)
+            log("history snapshot refresh after clear failed: %r" % error)
+        finally:
+            # A failed snapshot refresh must not repeat a committed deletion.
+            with suppress(FileNotFoundError):
+                os.unlink(request)
+        log("history cleared")
+
     def _heartbeat_expired(self, clock):
         observed_mtime = self._mtime(HEARTBEAT)
         if observed_mtime != self.heartbeat_mtime:
@@ -1471,20 +1532,7 @@ class Daemon:
                     break
                 self.tick()
                 if os.path.exists(clear_request):
-                    self.hist.clear()
-                    self.pend_if.clear()
-                    self.pend_kinds.clear()
-                    self.pend_app.clear()
-                    self.pend_host.clear()
-                    self._pending_tcp_recovery.clear()
-                    self.iface_kinds.clear()
-                    self.app_today.clear()
-                    self.host_today.clear()
-                    self.today_if = collections.defaultdict(lambda: [0, 0])
-                    self.write_history(time.time())
-                    with suppress(FileNotFoundError):
-                        os.unlink(clear_request)
-                    log("history cleared")
+                    self.clear_history(clear_request)
             except Exception as e:  # keep running, but tell the widget
                 log("daemon iteration failed: %r" % e)
                 import traceback
