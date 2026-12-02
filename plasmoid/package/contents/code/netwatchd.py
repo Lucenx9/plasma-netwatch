@@ -89,6 +89,7 @@ DEFAULT_CONFIG = {
     "minuteHours": 48,
     "countVirtual": False,
     "excludedInterfaces": [],
+    "includedInterfaces": [],
     "limitEnabled": False,
     "limitBytes": 250 * 10**9,
     "cycleDay": 1,
@@ -123,6 +124,14 @@ def log(msg):
         pass
 
 
+def numeric_setting(value, default):
+    try:
+        value = type(default)(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return default if isinstance(value, float) and not math.isfinite(value) else value
+
+
 def load_config():
     cfg = dict(DEFAULT_CONFIG)
     try:
@@ -133,14 +142,10 @@ def load_config():
     except (OSError, ValueError):
         pass
     for key in ("interval", "cycleDay", "minuteHours", "retentionDays", "keepClosed", "limitBytes", "warnPercent"):
-        default = DEFAULT_CONFIG[key]
-        try:
-            value = type(default)(cfg[key])
-            cfg[key] = default if isinstance(value, float) and not math.isfinite(value) else value
-        except (TypeError, ValueError, OverflowError):
-            cfg[key] = default
-    if not isinstance(cfg["excludedInterfaces"], list):
-        cfg["excludedInterfaces"] = DEFAULT_CONFIG["excludedInterfaces"]
+        cfg[key] = numeric_setting(cfg[key], DEFAULT_CONFIG[key])
+    for key in ("excludedInterfaces", "includedInterfaces"):
+        if not isinstance(cfg[key], list):
+            cfg[key] = DEFAULT_CONFIG[key]
     cfg["interval"] = min(10.0, max(0.5, cfg["interval"]))
     cfg["cycleDay"] = min(28, max(1, cfg["cycleDay"]))
     return cfg
@@ -1040,9 +1045,8 @@ class Daemon:
             return False
         # VPN tunnels carry traffic that is also counted on the physical
         # interface underneath; adding both would double the totals.
-        if kind in ("virtual", "vpn") and not self.cfg["countVirtual"]:
-            return False
-        return True
+        return (kind not in ("virtual", "vpn") or self.cfg["countVirtual"]
+                or name in self.cfg["includedInterfaces"])
 
     @staticmethod
     def socket_included(cfg, loop, lan):
@@ -1073,7 +1077,7 @@ class Daemon:
                 if not self.socket_included(cfg, is_loopback(conn["ip"]), conn["lan"]):
                     del self.closed[key]
         if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses", "includeLan", "includeLoopback",
-                                           "countVirtual", "excludedInterfaces")):
+                                           "countVirtual", "excludedInterfaces", "includedInterfaces")):
             self.cover.clear()
             self._pending_tcp_recovery.clear()
             self.sources.reset(disconnect=cfg["attribution"] == "totals")
@@ -1112,6 +1116,22 @@ class Daemon:
                 self.minute = minute
                 return now, clock, day != previous_day
 
+    def record_interface_delta(self, name, rx, tx):
+        kind = iface_kind(name)
+        if kind == "loopback":
+            return kind
+        if kind == "unknown":
+            kind = self.iface_kinds.get(name, kind)
+        elif self.iface_kinds.get(name) != kind:
+            self.iface_kinds[name] = self.pend_kinds[name] = kind
+        pending = self.pend_if[name]
+        pending[0] += rx
+        pending[1] += tx
+        today = self.today_if.setdefault(name, [0, 0])
+        today[0] += rx
+        today[1] += tx
+        return kind
+
     def tick(self):
         cfg = self.cfg
         now, clock, day_changed = self.prepare_history_sample()
@@ -1121,19 +1141,8 @@ class Daemon:
         tot_rx = tot_tx = 0
         excluded_traffic = False
         for name, (drx, dtx) in sorted(deltas.items()):
-            kind = iface_kind(name)
-            if kind == "unknown":
-                kind = self.iface_kinds.get(name, kind)
-            elif kind != "loopback" and self.iface_kinds.get(name) != kind:
-                self.iface_kinds[name] = self.pend_kinds[name] = kind
+            kind = self.record_interface_delta(name, drx, dtx)
             counted = self.counted(name, kind)
-            if kind != "loopback":
-                p = self.pend_if[name]
-                p[0] += drx
-                p[1] += dtx
-                t = self.today_if.setdefault(name, [0, 0])
-                t[0] += drx
-                t[1] += dtx
             if counted:
                 tot_rx += drx
                 tot_tx += dtx
@@ -1692,6 +1701,19 @@ class Daemon:
             self.heartbeat_seen = clock
         return not observed_mtime or clock - self.heartbeat_seen > IDLE_EXIT
 
+    def sample_final_interfaces(self):
+        if self.prev_clock is None or time.monotonic() <= self.prev_clock:
+            return
+        try:
+            now, clock, _ = self.prepare_history_sample()
+            counters, indices, deltas = sample_interfaces(self.prev_if, self.prev_if_indices)
+            for name, (rx, tx) in deltas.items():
+                self.record_interface_delta(name, rx, tx)
+            self.prev_if, self.prev_if_indices = counters, indices
+            self.prev_t, self.prev_clock = now, clock
+        except (OSError, sqlite3.Error) as error:
+            log("final interface sample failed: %r" % error)
+
     def run(self):
         log("netwatchd started (pid %d)" % os.getpid())
         clear_request = os.path.join(RUN, "clear-history")
@@ -1722,8 +1744,11 @@ class Daemon:
             dt = self.cfg["interval"] - (time.monotonic() - t0)
             if dt > 0:
                 self.stop.wait(dt)
-        self.sources.reset(disconnect=True)
-        self.flush()
+        try:
+            self.sources.reset(disconnect=True)
+            self.sample_final_interfaces()
+        finally:
+            self.flush()
         log("netwatchd stopped")
 
 # --------------------------------------------------------------------------
