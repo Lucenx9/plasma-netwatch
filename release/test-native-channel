@@ -12,7 +12,7 @@ if command -v dnf5 >/dev/null; then
     dnf5 -y install /old/plasma-netwatch*.rpm
     if rpm -q netwatch-collector; then exit 1; fi
     dnf5 -y install /old/netwatch-collector*.rpm
-    [[ $(rpm -q --qf '%{VERSION}\n' plasma-netwatch netwatch-collector) == $'0.1.0\n0.1.0' ]]
+    [[ $(rpm -q --qf '%{VERSION}\n' plasma-netwatch netwatch-collector) == $'0.1.1\n0.1.1' ]]
 else
     bundle=(pacman /channel/pacman/x86_64/netwatch-collector*.pkg.tar.zst)
     pacman -Syu --noconfirm --needed systemd polkit python
@@ -28,7 +28,7 @@ EOF
     pacman -U --noconfirm /old/plasma-netwatch*.pkg.tar.zst
     if pacman -Q netwatch-collector; then exit 1; fi
     pacman -U --noconfirm /old/netwatch-collector*.pkg.tar.zst
-    [[ $(pacman -Q plasma-netwatch netwatch-collector) == $'plasma-netwatch 0.1.0-1\nnetwatch-collector 0.1.0-1' ]]
+    [[ $(pacman -Q plasma-netwatch netwatch-collector) == $'plasma-netwatch 0.1.1-1\nnetwatch-collector 0.1.1-1' ]]
 fi
 check_bundle_version() {
     PYTHONPATH=plasmoid/package/contents/code python3 - "$1" "${bundle[@]}" <<'PYTHON'
