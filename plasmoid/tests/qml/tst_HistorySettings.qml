@@ -130,7 +130,10 @@ Item {
             const history = createTemporaryObject(historyPage, host, {width: 360});
             history.interfaces = [{name: "ppp0", kind: "vpn"}, {name: "tun0", kind: "vpn"}];
             const ppp = findChild(history, "count-ppp0");
+            const hint = findChild(history, "pppCountingHint");
             verify(ppp !== null && ppp.enabled && !ppp.checked);
+            verify(hint?.visible && hint.text.includes("PPPoE"));
+            tryVerify(() => hint.mapToItem(history.flickable, hint.width, 0).x <= history.flickable.width);
             ppp.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Space);
             verify(ppp.checked);
@@ -141,6 +144,7 @@ Item {
             allVirtual.forceActiveFocus(Qt.TabFocusReason);
             keyClick(Qt.Key_Space);
             verify(ppp.checked && !ppp.enabled);
+            verify(!hint.visible);
             keyClick(Qt.Key_Space);
             verify(ppp.checked && ppp.enabled);
             ppp.forceActiveFocus(Qt.TabFocusReason);

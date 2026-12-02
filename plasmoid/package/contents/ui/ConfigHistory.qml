@@ -191,12 +191,23 @@ SettingsPage {
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7
             }
+            QQC2.Label {
+                id: pppHint
+                objectName: "pppCountingHint"
+                visible: pppLinks.count > 0 && !countVirtual.checked
+                Layout.maximumWidth: page.hintWidth
+                text: i18n("Select a direct PPP modem link. For PPPoE or a PPP-based VPN, count the underlying interface.")
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+            }
             Repeater {
+                id: pppLinks
                 model: page.interfaces.filter(i => i.kind === "vpn" && i.name.startsWith("ppp"))
                 QQC2.CheckBox {
                     required property var modelData
                     objectName: "count-" + modelData.name
                     text: i18n("Count %1 (PPP)", modelData.name)
+                    Accessible.description: pppHint.text
                     enabled: !countVirtual.checked
                     checked: countVirtual.checked || (page.cfg_includedInterfaces || []).includes(modelData.name)
                     onToggled: page.cfg_includedInterfaces = page.editInterfaceList(page.cfg_includedInterfaces, modelData.name, checked)
