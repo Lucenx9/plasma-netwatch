@@ -463,13 +463,20 @@ def desktop_dirs():
 
 
 def desktop_executable(command):
+    escapes = {"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
+    command = re.sub(r"\\([sntr\\])", lambda match: escapes[match[1]], command)
+    # shlex handles quoted backslashes and double quotes. Decode the two
+    # remaining Exec escapes without changing pairs of literal backslashes.
+    command = re.sub(r'\\(?:[\\"]|([$`]))', lambda match: match[1] or match[0], command)
+    args = shlex.shlex(command, posix=True)
+    args.whitespace_split = True
+    args.commenters = ""
     try:
-        args = iter(shlex.split(command))
+        program = next(args, "")
+        if program in ("env", "/usr/bin/env"):
+            program = next((arg for arg in args if "=" not in arg), "")
     except ValueError:
         return ""
-    program = next(args, "")
-    if program in ("env", "/usr/bin/env"):
-        program = next((arg for arg in args if "=" not in arg), "")
     return program
 
 

@@ -129,6 +129,10 @@ class IdentifyTest(unittest.TestCase):
         entries = {
             "org.example.Player": ('"/opt/Media Suite/player" %U', "Media Player"),
             "org.example.Editor": ('env EDITOR_MODE="dark mode" "/opt/Text Suite/editor" %F', "Text Editor"),
+            "org.example.Slash": (r'"/opt/Text Suite/copy\\\\tool" %F', "Copy Tool"),
+            "org.example.Dollar": (r'"/opt/Text Suite/p\\$rint" %F', "Print"),
+            "org.example.Reader": ('"/opt/O\'Reilly/reader" %u', "Reader"),
+            "org.example.Legacy": ("/usr/bin/legacy --title=Joe's", "Legacy"),
             "org.example.Broken": ('"/opt/broken', "Broken"),
         }
         for app_id, (command, name) in entries.items():
@@ -139,7 +143,11 @@ class IdentifyTest(unittest.TestCase):
             desk.refresh()
 
         for app_id, executable in (("org.example.Player", "/opt/Media Suite/player"),
-                                   ("org.example.Editor", "/opt/Text Suite/editor")):
+                                   ("org.example.Editor", "/opt/Text Suite/editor"),
+                                   ("org.example.Slash", r"/opt/Text Suite/copy\tool"),
+                                   ("org.example.Dollar", "/opt/Text Suite/p$rint"),
+                                   ("org.example.Reader", "/opt/O'Reilly/reader"),
+                                   ("org.example.Legacy", "/usr/bin/legacy")):
             with self.subTest(app_id=app_id):
                 key, meta = nw.identify(self.info(exe=executable, comm=Path(executable).name), desk, "hide")
                 self.assertEqual(key, f"app:{app_id}")
