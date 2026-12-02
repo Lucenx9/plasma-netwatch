@@ -63,11 +63,11 @@ SettingsPage {
         }
     }
 
-    function editInterfaceList(names, name, include) {
-        const updated = (names || []).filter(n => n !== name);
-        if (include)
-            updated.push(name);
-        return updated;
+    function setExcluded(name, excluded) {
+        const list = (cfg_excludedInterfaces || []).filter(n => n !== name);
+        if (excluded)
+            list.push(name);
+        cfg_excludedInterfaces = list;
     }
 
     P5Support.DataSource {
@@ -171,7 +171,7 @@ SettingsPage {
                     text: modelData.name + "  —  " + page.ifaceKind(modelData.kind)
                     icon.name: page.ifaceIcon(modelData.kind)
                     checked: (page.cfg_excludedInterfaces || []).indexOf(modelData.name) < 0
-                    onToggled: page.cfg_excludedInterfaces = page.editInterfaceList(page.cfg_excludedInterfaces, modelData.name, !checked)
+                    onToggled: page.setExcluded(modelData.name, !checked)
                 }
             }
             QQC2.CheckBox {
@@ -210,7 +210,10 @@ SettingsPage {
                     Accessible.description: pppHint.text
                     enabled: !countVirtual.checked
                     checked: countVirtual.checked || (page.cfg_includedInterfaces || []).includes(modelData.name)
-                    onToggled: page.cfg_includedInterfaces = page.editInterfaceList(page.cfg_includedInterfaces, modelData.name, checked)
+                    onToggled: {
+                        const others = (page.cfg_includedInterfaces || []).filter(name => name !== modelData.name);
+                        page.cfg_includedInterfaces = checked ? others.concat(modelData.name) : others;
+                    }
                 }
             }
             QQC2.Label {
