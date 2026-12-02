@@ -709,22 +709,22 @@ class History:
     def rollup(self, cfg):
         now = int(time.time())
         cut_min = local_hour(now - int(cfg["minuteHours"]) * 3600)
-        rows = self.db.execute("SELECT bucket, iface, rx, tx FROM traffic WHERE res = 60 AND bucket < ?",
-                               (cut_min,)).fetchall()
-        self._move(rows, 60, 3600, local_hour)
-        rows = self.db.execute("SELECT bucket, iface, rx, tx FROM traffic WHERE res = 3600 AND bucket < ?",
-                               (add_days(now, -62),)).fetchall()
-        self._move(rows, 3600, 86400, local_midnight)
-        days = int(cfg["retentionDays"])
-        if days > 0:
-            cut = add_days(now, -days)
-            self.db.execute("DELETE FROM traffic WHERE bucket < ?", (cut,))
-            cday = time.strftime("%Y-%m-%d", time.localtime(cut))
-            self.db.execute("DELETE FROM app_day WHERE day < ?", (cday,))
-            self.db.execute("DELETE FROM host_day WHERE day < ?", (cday,))
-        if not cfg["storeDomains"]:
-            self.delete_hosts()
-        self.db.commit()
+        with self.db:
+            rows = self.db.execute("SELECT bucket, iface, rx, tx FROM traffic WHERE res = 60 AND bucket < ?",
+                                   (cut_min,)).fetchall()
+            self._move(rows, 60, 3600, local_hour)
+            rows = self.db.execute("SELECT bucket, iface, rx, tx FROM traffic WHERE res = 3600 AND bucket < ?",
+                                   (add_days(now, -62),)).fetchall()
+            self._move(rows, 3600, 86400, local_midnight)
+            days = int(cfg["retentionDays"])
+            if days > 0:
+                cut = add_days(now, -days)
+                self.db.execute("DELETE FROM traffic WHERE bucket < ?", (cut,))
+                cday = time.strftime("%Y-%m-%d", time.localtime(cut))
+                self.db.execute("DELETE FROM app_day WHERE day < ?", (cday,))
+                self.db.execute("DELETE FROM host_day WHERE day < ?", (cday,))
+            if not cfg["storeDomains"]:
+                self.delete_hosts()
 
     def _move(self, rows, src_res, dst_res, binfn):
         if not rows:

@@ -923,6 +923,27 @@ class SamplingTest(unittest.TestCase):
             daemon.tick()
             self.assertEqual(rollup.call_count, 2)
 
+    def test_failed_rollup_cannot_double_billing_totals_on_retry(self):
+        daemon = self.daemon(attribution="totals", limitEnabled=True, minuteHours=24)
+        old_minute = self.now - 2 * 86400
+        with daemon.hist.db:
+            daemon.hist.add_traffic(old_minute, {"eth0": (20, 40)})
+            daemon.hist.db.execute("""
+                CREATE TRIGGER reject_minute_deletion BEFORE DELETE ON traffic
+                WHEN OLD.res = 60 BEGIN
+                    SELECT RAISE(ABORT, 'could not delete original minute');
+                END
+            """)
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "could not delete original minute"):
+            daemon.tick()
+        daemon.flush()
+        daemon.hist.db.execute("DROP TRIGGER reject_minute_deletion")
+        self.now += 60
+        daemon.tick()
+
+        self.assertEqual(self.history()["limit"]["used"], 60)
+
     def test_boundary_samples_share_minute_and_day_of_measurement(self):
         self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))
         self.now = timestamp(2026, 11, 29, 23, 58, 58)
