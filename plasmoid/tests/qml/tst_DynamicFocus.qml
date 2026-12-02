@@ -123,7 +123,8 @@ Item {
             tryVerify(() => findChild(popup, "sidebar-browser") !== null);
             findChild(popup, "sidebar-browser").forceActiveFocus(Qt.TabFocusReason);
             snapshot([], []);
-            tryVerify(() => findChild(popup, "sidebar-all").activeFocus);
+            tryVerify(() => findChild(popup, "sidebar-all").visualFocus,
+                250, "The replacement application row should show keyboard focus");
         }
         function test_arrowNavigationKeepsVisualFocus_data() {
             return [

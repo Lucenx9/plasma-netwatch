@@ -185,9 +185,16 @@ RowLayout {
                         target.focusReason = Qt.TabFocusReason;
                     }
                 }
+                function restoreVisualFocus() {
+                    const target = currentItem?.item;
+                    if (target?.activeFocus && target.focusReason === Qt.OtherFocusReason)
+                        target.focusReason = Qt.TabFocusReason;
+                }
                 onCurrentItemChanged: {
                     if (currentItem && currentItem.row.isHeader)
                         currentIndex = sidebarModel.adjacentItemIndex(currentIndex, -1);
+                    if (activeFocus)
+                        Qt.callLater(restoreVisualFocus);
                 }
                 model: SnapshotListModel {
                     id: sidebarModel
