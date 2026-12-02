@@ -86,6 +86,7 @@ DEFAULT_CONFIG = {
     "minuteHours": 48,
     "countVirtual": False,
     "excludedInterfaces": [],
+    "includedInterfaces": [],
     "limitEnabled": False,
     "limitBytes": 250 * 10**9,
     "cycleDay": 1,
@@ -120,6 +121,14 @@ def log(msg):
         pass
 
 
+def numeric_setting(value, default):
+    try:
+        value = type(default)(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return default if isinstance(value, float) and not math.isfinite(value) else value
+
+
 def load_config():
     cfg = dict(DEFAULT_CONFIG)
     try:
@@ -130,14 +139,10 @@ def load_config():
     except (OSError, ValueError):
         pass
     for key in ("interval", "cycleDay", "minuteHours", "retentionDays", "keepClosed", "limitBytes", "warnPercent"):
-        default = DEFAULT_CONFIG[key]
-        try:
-            value = type(default)(cfg[key])
-            cfg[key] = default if isinstance(value, float) and not math.isfinite(value) else value
-        except (TypeError, ValueError, OverflowError):
-            cfg[key] = default
-    if not isinstance(cfg["excludedInterfaces"], list):
-        cfg["excludedInterfaces"] = DEFAULT_CONFIG["excludedInterfaces"]
+        cfg[key] = numeric_setting(cfg[key], DEFAULT_CONFIG[key])
+    for key in ("excludedInterfaces", "includedInterfaces"):
+        if not isinstance(cfg[key], list):
+            cfg[key] = DEFAULT_CONFIG[key]
     cfg["interval"] = min(10.0, max(0.5, cfg["interval"]))
     cfg["cycleDay"] = min(28, max(1, cfg["cycleDay"]))
     return cfg
@@ -883,9 +888,8 @@ class Daemon:
             return False
         # VPN tunnels carry traffic that is also counted on the physical
         # interface underneath; adding both would double the totals.
-        if kind in ("virtual", "vpn") and not self.cfg["countVirtual"]:
-            return False
-        return True
+        return (kind not in ("virtual", "vpn") or self.cfg["countVirtual"]
+                or name in self.cfg["includedInterfaces"])
 
     @staticmethod
     def socket_included(cfg, loop, lan):
@@ -916,7 +920,7 @@ class Daemon:
                 if not self.socket_included(cfg, is_loopback(conn["ip"]), conn["lan"]):
                     del self.closed[key]
         if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses", "includeLan", "includeLoopback",
-                                           "countVirtual", "excludedInterfaces")):
+                                           "countVirtual", "excludedInterfaces", "includedInterfaces")):
             self.cover.clear()
             self._pending_tcp_recovery.clear()
             self.sources.reset(disconnect=cfg["attribution"] == "totals")
