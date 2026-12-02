@@ -1062,6 +1062,21 @@ class SamplingTest(unittest.TestCase):
         daemon.tick()
         self.assertEqual(self.live()["dl"], 2000)
 
+    def test_selected_ppp_interface_counts_towards_the_limit(self):
+        daemon = self.daemon(attribution="totals", includedInterfaces=["ppp0"], limitEnabled=True)
+        self.ifaces = {"ppp0": (0, 0), "tun0": (0, 0)}
+        daemon.tick()
+
+        self.now += 1
+        self.ifaces = {"ppp0": (100_000_000, 10), "tun0": (100_000_000, 10)}
+        daemon.tick()
+        daemon.write_history(self.now)
+
+        live = self.live()
+        self.assertEqual((live["dl"], live["todayRx"]), (100_000_000, 100_000_000))
+        self.assertEqual([i["name"] for i in live["interfaces"] if i["counted"]], ["ppp0"])
+        self.assertEqual(self.history()["limit"]["used"], 100_000_010)
+
     def test_socket_owner_is_looked_up_again_after_it_exits(self):
         daemon = self.daemon()
         self.sockets = [self.sock(100)]
