@@ -299,29 +299,37 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(daemon.hist.hosts_today(daemon.day)[app_id]["8.8.8.8"], 220)
 
     def test_returning_socket_keeps_bytes_from_the_tcp_window(self):
-        peer = "8.8.8.8"
+        peer, late_peer = "8.8.8.8", "1.1.1.1"
         app_id = "app:org.example.Player"
         daemon = self.daemon(storeDomains=True)
-        cg = self.scope_fixture(["overflow", [], [(peer, 50, 0)]])
+        cg = self.scope_fixture(["overflow", [], [(peer, 50, 0), (late_peer, 50, 0)], [(late_peer, 30, 0)]])
+
+        def sockets(rx):
+            return [self.sock(rx, ip, inode)._replace(cgroup=cg)
+                    for ip, inode in ((peer, 42), (late_peer, 43))]
+
         with patch.object(nw, "identify", return_value=(app_id, {
             "name": "Player", "icon": "player", "unknown": False, "flatpak": True,
         })):
-            self.sockets = [self.sock(100)._replace(cgroup=cg)]
+            self.sockets = sockets(100)
             daemon.tick()
             self.now += 1
             self.sockets = []
             daemon.tick()
             self.assertEqual(self.live()["appCollector"], "socket")
             self.now += 1
-            self.sockets = [self.sock(180)._replace(cgroup=cg)]
+            self.sockets = sockets(180)
             daemon.tick()
-        live = self.live()
-        self.assertEqual(live["appCollector"], "cgroup")
-        self.assertEqual(live["connections"][0]["dl"], 80)
-        app = next(app for app in live["apps"] if app["id"] == app_id)
-        self.assertEqual(app["todayRx"], 80)
+            live = self.live()
+            self.assertEqual(live["appCollector"], "cgroup")
+            self.assertEqual(live["connections"][0]["dl"], 80)
+            # The next IP window includes bytes that the returning TCP sample
+            # had already seen for one peer.
+            self.now += 1
+            daemon.tick()
         daemon.flush()
-        self.assertEqual(daemon.hist.app_today(daemon.day)[app_id], (80, 0))
+        self.assertEqual(daemon.hist.app_today(daemon.day)[app_id], (160, 0))
+        self.assertEqual(daemon.hist.hosts_today(daemon.day)[app_id], {peer: 80, late_peer: 80})
 
     def test_returning_socket_does_not_subtract_credit_of_visible_socket(self):
         daemon = self.daemon(storeDomains=True)
