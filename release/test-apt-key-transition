@@ -1,0 +1,58 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run as root inside a disposable Ubuntu container.
+set -euo pipefail
+work=$(mktemp -d)
+trap 'gpgconf --kill gpg-agent; rm -rf "$work"' EXIT
+chmod 755 "$work"
+export GNUPGHOME="$work/keys"
+mkdir -m700 "$GNUPGHOME"
+mkdir "$work/archive" "$work/packages" "$work/sources"
+
+make_key() {
+    gpg --batch --passphrase '' --quick-generate-key "$1" ed25519 sign 1d
+    gpg --with-colons --list-secret-keys "$1" | awk -F: '$1=="fpr"{print $10; exit}'
+}
+old_key=$(make_key 'NetWatch old test key')
+new_key=$(make_key 'NetWatch new test key')
+test "$old_key" != "$new_key"
+
+publish() {
+    local version=$1
+    shift
+    local item package arch
+    for item in plasma-netwatch:all netwatch-collector:amd64 netwatch-collector:arm64; do
+        package=${item%:*}
+        arch=${item#*:}
+        mkdir -p "$work/package/DEBIAN"
+        cat > "$work/package/DEBIAN/control" <<EOF
+Package: $package
+Version: $version-1
+Architecture: $arch
+Maintainer: NetWatch test <test@example.invalid>
+Description: NetWatch APT transition test fixture
+EOF
+        dpkg-deb --root-owner-group --build "$work/package" "$work/packages/${package}_${version}-1_${arch}.deb"
+    done
+    release/apt-repository "v$version" "$work/archive" "$work/packages" "$1" "file:$work/archive" "${2:-}"
+}
+
+apt_archive() {
+    apt-get -o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$work/sources" \
+        -o APT::Update::Error-Mode=any "$@"
+}
+
+publish 0.0.1 "$old_key"
+dpkg -i "$work/archive/netwatch-archive.deb"
+cp /etc/apt/sources.list.d/netwatch.sources "$work/sources/"
+apt_archive update -qq
+
+publish 0.0.2 "$new_key" "$old_key"
+apt_archive update -qq
+apt_archive install -y --only-upgrade netwatch-archive=0.0.2-1
+
+publish 0.0.3 "$new_key"
+apt_archive update -qq
+apt_archive install -y --only-upgrade netwatch-archive=0.0.3-1
+dpkg --purge netwatch-archive
+test ! -e /usr/share/keyrings/netwatch.asc
