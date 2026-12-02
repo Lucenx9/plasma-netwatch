@@ -927,6 +927,31 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(list(daemon.hist.db.execute("SELECT day, SUM(rx) FROM host_day GROUP BY day")),
                          [("2026-11-29", 20), ("2026-11-30", 30)])
 
+    def test_delayed_flush_keeps_interface_bytes_in_the_sample_day(self):
+        self.use_timezone("UTC")
+        midnight = timestamp(2026, 12, 1)
+        self.now = midnight - 62
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"test-ethernet": (0, 0)}
+        flush = daemon.flush
+
+        def cross_midnight():
+            flush()
+            self.now = midnight + 0.25
+            self.ifaces = {"test-ethernet": (100, 0)}
+
+        with (patch.object(daemon, "flush", side_effect=cross_midnight),
+              patch.object(nw, "iface_kind", return_value="ethernet")):
+            daemon.tick()
+            self.now = midnight - 0.25
+            daemon.tick()
+        daemon.tick()
+        daemon.flush()
+
+        self.assertEqual(daemon.hist.rows(midnight - 60, midnight + 60),
+                         [(midnight, "test-ethernet", 100, 0)])
+        self.assertEqual(self.live()["todayRx"], 100)
+
     def test_dst_day_chart_uses_real_elapsed_hours(self):
         self.use_timezone("Europe/Rome")
         for month, day, hours in ((3, 29, 23), (10, 25, 25)):

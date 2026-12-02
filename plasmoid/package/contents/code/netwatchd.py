@@ -919,7 +919,9 @@ class Daemon:
         return start, dt
 
     def tick(self):
-        now = time.time()
+        # Choose the history bucket from the same clock reading as the counters.
+        now, clock = time.time(), time.monotonic()
+        ifs, indices, deltas = sample_interfaces(self.prev_if, self.prev_if_indices)
         cfg = self.cfg
         day = time.strftime("%Y-%m-%d", time.localtime(now))
         day_changed = day != self.day
@@ -931,9 +933,6 @@ class Daemon:
         if day_changed:
             self._load_today(now)
 
-        # Match the clocks to the counter reads after any SQLite work.
-        now, clock = time.time(), time.monotonic()
-        ifs, indices, deltas = sample_interfaces(self.prev_if, self.prev_if_indices)
         start, dt = self.sample_timing(now, clock)
         ifaces = []
         tot_rx = tot_tx = 0
