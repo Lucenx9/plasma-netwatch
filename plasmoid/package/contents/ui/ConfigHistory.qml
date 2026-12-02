@@ -15,6 +15,7 @@ SettingsPage {
     property alias cfg_perAppHistory: perApp.checked
     property alias cfg_countVirtual: countVirtual.checked
     property var cfg_excludedInterfaces: []
+    property var cfg_includedInterfaces: []
     property alias cfg_limitEnabled: limitEnabled.checked
     property alias cfg_limitGB: limitGB.value
     property alias cfg_cycleDay: cycleDay.value
@@ -160,6 +161,31 @@ SettingsPage {
                 wrapMode: Text.Wrap
                 font: Kirigami.Theme.smallFont
                 opacity: 0.7
+            }
+            QQC2.Label {
+                id: pppHint
+                objectName: "pppCountingHint"
+                visible: pppLinks.count > 0 && !countVirtual.checked
+                Layout.maximumWidth: page.hintWidth
+                text: i18n("Select a direct PPP modem link. For PPPoE or a PPP-based VPN, count the underlying interface.")
+                wrapMode: Text.Wrap
+                font: Kirigami.Theme.smallFont
+            }
+            Repeater {
+                id: pppLinks
+                model: page.interfaces.filter(i => i.kind === "vpn" && i.name.startsWith("ppp"))
+                QQC2.CheckBox {
+                    required property var modelData
+                    objectName: "count-" + modelData.name
+                    text: i18n("Count %1 (PPP)", modelData.name)
+                    Accessible.description: pppHint.text
+                    enabled: !countVirtual.checked
+                    checked: countVirtual.checked || (page.cfg_includedInterfaces || []).includes(modelData.name)
+                    onToggled: {
+                        const others = (page.cfg_includedInterfaces || []).filter(name => name !== modelData.name);
+                        page.cfg_includedInterfaces = checked ? others.concat(modelData.name) : others;
+                    }
+                }
             }
             QQC2.Label {
                 visible: page.interfaces.length === 0

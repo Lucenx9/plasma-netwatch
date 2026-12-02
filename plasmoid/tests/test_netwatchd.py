@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Test the daemon helpers. Run `python3 -m unittest discover plasmoid/tests` from the repository root."""
+import errno
 import importlib.util
 import os
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import time
@@ -123,6 +125,99 @@ class IdentifyTest(unittest.TestCase):
         key, meta = nw.identify(self.info(exe="/usr/bin/kmail", comm="kmail"), self.desk, "exe")
         self.assertEqual((key, meta["name"], meta["unknown"]), ("app:org.kde.kmail2", "KMail", False))
 
+    def test_identifies_apps_with_the_same_executable_basename_by_path(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        user, vendor = root / "user", root / "vendor"
+        user.mkdir()
+        vendor.mkdir()
+        apps = (("firefox", "/usr/bin/firefox", vendor),
+                ("nightly", "/opt/Firefox Nightly/firefox", user))
+        for app_id, exe, directory in apps:
+            (directory / f"{app_id}.desktop").write_text(f'[Desktop Entry]\nName={app_id}\nExec="{exe}" %u\n')
+        with patch.object(nw, "desktop_dirs", return_value=[user, vendor]):
+            desk = nw.DesktopIndex()
+            desk.refresh()
+        for app_id, exe, _ in apps:
+            with self.subTest(app_id=app_id):
+                key, _ = nw.identify(self.info(exe=exe, comm="firefox"), desk, "hide")
+                self.assertEqual(key, f"app:{app_id}")
+
+    def test_visible_explicit_path_takes_precedence_over_alias_from_path(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        executable = root / "example-app"
+        executable.touch(mode=0o755)
+        bin_dir, user, vendor = (root / name for name in ("bin", "user", "vendor"))
+        for directory in (bin_dir, user, vendor):
+            directory.mkdir()
+        (bin_dir / executable.name).symlink_to(executable)
+        (user / "App.desktop").write_text("[Desktop Entry]\nName=App\nExec=example-app\n")
+        with (patch.dict(os.environ, {"PATH": str(bin_dir)}),
+              patch.object(nw, "desktop_dirs", return_value=[user, vendor])):
+            for hidden, expected in (("true", "app:App"), ("false", "app:Helper")):
+                with self.subTest(no_display=hidden):
+                    (vendor / "Helper.desktop").write_text(
+                        f'[Desktop Entry]\nName=Helper\nExec="{executable}"\nNoDisplay={hidden}\n')
+                    desk = nw.DesktopIndex()
+                    desk.refresh()
+                    key, _ = nw.identify(self.info(exe=str(executable), comm=executable.name), desk, "hide")
+                    self.assertEqual(key, expected)
+
+    def test_quoted_desktop_exec_identifies_apps_without_a_scope(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        entries = {
+            "org.example.Player": ('"/opt/Media Suite/player" %U', "Media Player"),
+            "org.example.Editor": ('env EDITOR_MODE="dark mode" "/opt/Text Suite/editor" %F', "Text Editor"),
+            "org.example.Slash": (r'"/opt/Text Suite/copy\\\\tool" %F', "Copy Tool"),
+            "org.example.Dollar": (r'"/opt/Text Suite/p\\$rint" %F', "Print"),
+            "org.example.Reader": ('"/opt/O\'Reilly/reader" %u', "Reader"),
+            "org.example.Legacy": ("/usr/bin/legacy --title=Joe's", "Legacy"),
+            "org.example.Broken": ('"/opt/broken', "Broken"),
+        }
+        for app_id, (command, name) in entries.items():
+            (root / f"{app_id}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec={command}\n")
+
+        desk = nw.DesktopIndex()
+        with patch.object(nw, "desktop_dirs", return_value=[root]):
+            desk.refresh()
+
+        for app_id, executable in (("org.example.Player", "/opt/Media Suite/player"),
+                                   ("org.example.Editor", "/opt/Text Suite/editor"),
+                                   ("org.example.Slash", r"/opt/Text Suite/copy\tool"),
+                                   ("org.example.Dollar", "/opt/Text Suite/p$rint"),
+                                   ("org.example.Reader", "/opt/O'Reilly/reader"),
+                                   ("org.example.Legacy", "/usr/bin/legacy")):
+            with self.subTest(app_id=app_id):
+                key, meta = nw.identify(self.info(exe=executable, comm=Path(executable).name), desk, "hide")
+                self.assertEqual(key, f"app:{app_id}")
+                self.assertEqual(meta["name"], entries[app_id][1])
+
+    def test_user_desktop_entries_replace_system_aliases_and_can_hide_apps(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        user, vendor = root / "user", root / "vendor"
+        user.mkdir()
+        vendor.mkdir()
+        entries = (
+            (vendor, "Player", "Name=System Player\nExec=oldplayer\nStartupWMClass=OldPlayer\n"),
+            (user, "Player", "Name=Personal Player\nExec=newplayer\n"),
+            (vendor, "Editor", "Name=System Editor\nExec=editor\n"),
+            (user, "Editor", "Hidden=true\n"),
+        )
+        for directory, name, fields in entries:
+            (directory / f"org.example.{name}.desktop").write_text(f"[Desktop Entry]\nType=Application\n{fields}")
+
+        desk = nw.DesktopIndex()
+        with patch.object(nw, "desktop_dirs", return_value=[user, vendor]):
+            desk.refresh()
+
+        key, meta = nw.identify(self.info(exe="/usr/bin/newplayer", comm="newplayer"), desk, "hide")
+        self.assertEqual((key, meta["name"]), ("app:org.example.Player", "Personal Player"))
+        self.assertEqual(desk.lookup_id("org.example.player")["name"], "Personal Player")
+        for executable, comm in (("oldplayer", "oldplayer"), ("other", "OldPlayer"), ("editor", "editor")):
+            with self.subTest(executable=executable, comm=comm):
+                self.assertEqual(nw.identify(self.info(exe=f"/usr/bin/{executable}", comm=comm), desk, "hide"),
+                                 (None, None))
+        self.assertIsNone(desk.lookup_id("org.example.Editor"))
+
     def test_script_options_do_not_change_interpreter_identity(self):
         for command, expected in (
             ("python3 /opt/sync.py -m nightly", "python3 (sync.py)"),
@@ -184,6 +279,94 @@ class HistoryTest(unittest.TestCase):
 
 
 class RouteTest(unittest.TestCase):
+    @staticmethod
+    def ipv6_route_reply(prefix=0, interface=7):
+        return struct.pack("=IHHIIBBBBBBBBIHHI", 36, 24, 0, 1, 0,
+                           nw.socket.AF_INET6, prefix, 0, 0, 254, 0, 0, 1, 0, 8, 4, interface)
+
+    def test_ipv6_default_can_use_a_source_specific_route(self):
+        zero = "0" * 32
+        routes = "".join(
+            f"{zero} 00 {int(nw.ipaddress.IPv6Address(prefix)):032x} 40 {zero} "
+            f"{metric:08x} 00000001 00000000 00000001 {iface}\n"
+            for prefix, metric, iface in (("2001:db8:1::", 10, "other"), ("2001:db8:2::", 100, "uplink"))
+        )
+        address = nw.ipaddress.IPv6Address("2001:db8:2::1")
+        addresses = f"{int(address):032x} 04 40 00 80 uplink\n"
+        files = {"/proc/net/ipv6_route": mock_open(read_data=routes),
+                 "/proc/net/if_inet6": mock_open(read_data=addresses)}
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", side_effect=lambda path: files[path](), create=True),
+              patch.object(nw, "lookup_ipv6_default", side_effect=lambda destination, source=None: "uplink" if source == address else None)):
+            self.assertEqual(nw.default_route_iface(), "uplink")
+
+    def test_ipv6_default_can_use_a_source_based_policy_rule(self):
+        zero = "0" * 32
+        route = f"{zero} 00 {zero} 00 {zero} 00000064 00000001 00000000 00000001 uplink\n"
+        address = nw.ipaddress.IPv6Address("2001:db8:2::1")
+        addresses = f"{int(address):032x} 04 40 00 80 uplink\n"
+        files = {"/proc/net/ipv6_route": mock_open(read_data=route),
+                 "/proc/net/if_inet6": mock_open(read_data=addresses)}
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", side_effect=lambda path: files[path](), create=True),
+              patch.object(nw, "lookup_ipv6_default",
+                           side_effect=lambda destination, source=None: "uplink" if source == address else None) as lookup):
+            self.assertEqual(nw.default_route_iface(), "uplink")
+            self.assertEqual(lookup.call_args.args[-1], address)
+
+    def test_ipv6_default_lookup_uses_a_destination_outside_specific_routes(self):
+        zero = "0" * 32
+        routes = "".join(
+            f"{int(nw.ipaddress.IPv6Address(prefix)):032x} {bits:02x} {zero} 00 {zero} "
+            f"00000064 00000001 00000000 00000001 {iface}\n"
+            for prefix, bits, iface in (("::", 0, "uplink"), ("::", 64, "internal"), ("2000::", 4, "tunnel"))
+        )
+        reply = self.ipv6_route_reply()
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", mock_open(read_data=routes), create=True),
+              patch.object(nw.socket, "socket") as socket_factory,
+              patch.object(nw.socket, "if_indextoname", return_value="uplink")):
+            sock = socket_factory.return_value.__enter__.return_value
+            sock.recv.return_value = reply
+            self.assertEqual(nw.default_route_iface(), "uplink")
+            self.assertEqual(sock.sendto.call_args.args[0][32:48], nw.ipaddress.IPv6Address("3000::").packed)
+            routes += f"3000{'0' * 28} 04 {zero} 00 {zero} 00000064 00000001 00000000 00000001 tunnel\n"
+            with patch.object(nw, "open", mock_open(read_data=routes), create=True):
+                self.assertEqual(nw.default_route_iface(), "uplink")
+                self.assertEqual(sock.sendto.call_args.args[0][32:48], nw.ipaddress.IPv6Address("4000::").packed)
+
+    def test_ipv6_default_lookup_checks_the_matched_prefix_and_retries_other_destinations(self):
+        zero = "0" * 32
+        route = f"{zero} 00 {zero} 00 {zero} 00000064 00000001 00000000 00000001 uplink\n"
+        throw_routes = "".join(
+            f"{address:032x} 01 {zero} 00 {zero} 00000064 00000001 00000000 00000201 lo\n"
+            for address in (0, 1 << 127)
+        )
+        prohibited = struct.pack("=IHHIIi", 20, 2, 0, 1, 0, -errno.EACCES)
+        default = self.ipv6_route_reply()
+        for routes, replies in ((route + throw_routes, [default]),
+                                 (route, [prohibited, self.ipv6_route_reply(prefix=64), default])):
+            with (patch.object(nw, "default_ipv4_iface", return_value=None),
+                  patch.object(nw, "open", mock_open(read_data=routes), create=True),
+                  patch.object(nw.socket, "socket") as socket_factory,
+                  patch.object(nw.socket, "if_indextoname", return_value="uplink")):
+                sock = socket_factory.return_value.__enter__.return_value
+                sock.recv.side_effect = replies
+                self.assertEqual(nw.default_route_iface(), "uplink")
+                self.assertEqual(len(sock.sendto.call_args_list), len(replies))
+
+    def test_ipv6_default_route_respects_policy_rejection(self):
+        zero = "0" * 32
+        route = f"{zero} 00 {zero} 00 {zero} 00000001 00000001 00000000 00000001 other-table\n"
+        reply = struct.pack("=IHHIIi", 20, 2, 0, 1, 0, -errno.ENETUNREACH)
+        files = {"/proc/net/ipv6_route": mock_open(read_data=route),
+                 "/proc/net/if_inet6": mock_open(read_data="")}
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", side_effect=lambda path: files[path](), create=True),
+              patch.object(nw.socket, "socket") as socket_factory):
+            socket_factory.return_value.__enter__.return_value.recv.return_value = reply
+            self.assertIsNone(nw.default_route_iface())
+
     def test_ipv4_default_route_uses_split_prefixes_only_for_a_full_tunnel(self):
         half = f"{nw.socket.htonl(0x80000000):08X}"
         routes = f"""Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
@@ -196,6 +379,38 @@ eth1 00000000 0102A8C0 0003 0 0 200 00000000 0 0 0
                 second_half = f"{extra} {half} 00000000 0001 0 0 300 {half} 0 0 0\n" if extra else ""
                 with patch.object(nw, "open", mock_open(read_data=routes + second_half), create=True):
                     self.assertEqual(nw.default_route_iface(), expected)
+
+    def test_ipv6_default_route_uses_the_lowest_metric_for_an_active_default(self):
+        zero = "0" * 32
+        gateway = "fe80" + "0" * 27 + "1"
+        routes = "".join(
+            f"{zero} 00 {source} {prefix} {gateway} {metric:08x} 00000001 00000000 {flags:08x} {iface}\n"
+            for source, prefix, metric, flags, iface in (
+                ("20010db8" + "0" * 24, "40", 10, 0x3, "source-only"),
+                (zero, "00", 20, 0x2, "inactive"),
+                (zero, "00", 30, 0x203, "reject"),
+                (zero, "00", 200, 0x3, "backup"),
+                (zero, "00", 100, 0x3, "primary"),
+                (zero, "00", 0xffffffff, 0x200200, "lo"),
+            )
+        )
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "lookup_ipv6_default", side_effect=TimeoutError),
+              patch.object(nw, "open", mock_open(read_data=routes), create=True)):
+            self.assertEqual(nw.default_route_iface(), "primary")
+
+    def test_ipv6_default_route_prefers_the_kernel_over_a_lower_metric(self):
+        zero = "0" * 32
+        routes = "".join(f"{zero} 00 {zero} 00 {zero} {metric:08x} 00000001 00000000 00000001 {iface}\n"
+                         for iface, metric in (("primary", 100), ("other-table", 10)))
+        reply = self.ipv6_route_reply()
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", mock_open(read_data=routes), create=True),
+              patch.object(nw.socket, "socket") as socket_factory,
+              patch.object(nw.socket, "if_indextoname", return_value="primary") as interface_name):
+            socket_factory.return_value.__enter__.return_value.recv.return_value = reply
+            self.assertEqual(nw.default_route_iface(), "primary")
+            interface_name.assert_called_once_with(7)
 
 
 class ResolverTest(unittest.TestCase):

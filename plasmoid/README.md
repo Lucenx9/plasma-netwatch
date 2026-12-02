@@ -55,6 +55,8 @@ When excluded interfaces carry traffic at the same time as attributed traffic, N
 
 The daemon saves interface traffic by minute. By default, it combines minute totals into hourly totals after 48 hours. You can change this interval. After about 62 days, the daemon combines hourly totals into daily totals. It deletes records older than the configured retention period if you set one.
 
+For a direct PPP modem link, select its interface under **History → Count interfaces**. Leave **Virtual and VPN interfaces** off to exclude the other links. For PPPoE and PPP-based VPNs, count the underlying Ethernet or Wi-Fi interface to avoid counting the same traffic twice. NetWatch saves the selection by interface name. Check the selection if a different connection uses that name.
+
 Enable **Track per application** to save daily totals for each application. To save remote hosts on disk, also enable **Store remote hosts in history**.
 
 ### Widget states
