@@ -221,23 +221,65 @@ def default_ipv4_iface():
     return (lower if lower == upper else None) or prefixes[zero, zero][1]
 
 
-def default_route_iface():
-    if iface := default_ipv4_iface():
-        return iface
-    best_metric, best_iface = math.inf, None
+def route_interface_index(reply):
+    if len(reply) < 28:
+        return None
+    length, message_type = struct.unpack_from("=IH", reply)
+    if message_type != 24 or length > len(reply):  # RTM_NEWROUTE
+        return None
+    offset = 28
+    while offset + 4 <= length:
+        size, attribute = struct.unpack_from("=HH", reply, offset)
+        if size < 4 or offset + size > length:
+            break
+        if (attribute, size) == (4, 8):  # RTA_OIF with a u32 interface index
+            return struct.unpack_from("=I", reply, offset + 4)[0]
+        offset += (size + 3) & ~3
+    return None
+
+
+def lookup_ipv6_default():
+    # Look up :: through the kernel's policy rules without sending any traffic.
+    route = struct.pack("=BBBBBBBBI", socket.AF_INET6, 128, 0, 0, 0, 0, 0, 0, 0)
+    destination = struct.pack("=HH16s", 20, 1, bytes(16))  # RTA_DST
+    header = struct.pack("=IHHII", 16 + len(route) + len(destination), 26, 1, 1, 0)  # RTM_GETROUTE
+    try:
+        with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as sock:
+            sock.settimeout(0.05)
+            sock.sendto(header + route + destination, (0, 0))
+            reply = sock.recv(4096)
+        if index := route_interface_index(reply):
+            return socket.if_indextoname(index)
+    except OSError:
+        pass
+    return None
+
+
+def ipv6_default_candidates():
+    candidates = {}
     try:
         with open("/proc/net/ipv6_route") as f:
             for line in f:
                 c = line.split()
-                # A source-specific default cannot represent the whole connection.
-                if c[:4] != ["0" * 32, "00", "0" * 32, "00"] or c[9] == "lo":
+                if c[:2] != ["0" * 32, "00"] or c[9] == "lo":
                     continue
                 metric, flags = int(c[5], 16), int(c[8], 16)
-                if flags & 0x201 == 0x1 and metric < best_metric:  # RTF_UP without RTF_REJECT
-                    best_metric, best_iface = metric, c[9]
+                if flags & 0x201 == 0x1:  # RTF_UP without RTF_REJECT
+                    rank = (c[3] != "00", metric)
+                    candidates[c[9]] = min(candidates.get(c[9], rank), rank)
     except OSError:
         pass
-    return best_iface
+    return candidates
+
+
+def default_route_iface():
+    if iface := default_ipv4_iface():
+        return iface
+    candidates = ipv6_default_candidates()
+    # Procfs combines all policy tables. Compare metrics only as a fallback.
+    if len(candidates) > 1 and (iface := lookup_ipv6_default()) in candidates:
+        return iface
+    return min(candidates, key=candidates.get, default=None)
 
 
 def iface_ipv4(name):

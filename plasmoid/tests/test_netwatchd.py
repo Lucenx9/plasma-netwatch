@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import time
@@ -232,6 +233,14 @@ class HistoryTest(unittest.TestCase):
 
 
 class RouteTest(unittest.TestCase):
+    def test_ipv6_default_can_use_a_source_specific_route(self):
+        zero = "0" * 32
+        source = "20010db8" + "0" * 24
+        route = f"{zero} 00 {source} 40 {zero} 00000400 00000001 00000000 00000001 uplink\n"
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", mock_open(read_data=route), create=True)):
+            self.assertEqual(nw.default_route_iface(), "uplink")
+
     def test_ipv4_default_route_uses_split_prefixes_only_for_a_full_tunnel(self):
         half = f"{nw.socket.htonl(0x80000000):08X}"
         routes = f"""Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
@@ -260,8 +269,23 @@ eth1 00000000 0102A8C0 0003 0 0 200 00000000 0 0 0
             )
         )
         with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "lookup_ipv6_default", return_value=None),
               patch.object(nw, "open", mock_open(read_data=routes), create=True)):
             self.assertEqual(nw.default_route_iface(), "primary")
+
+    def test_ipv6_default_route_prefers_the_kernel_over_a_lower_metric(self):
+        zero = "0" * 32
+        routes = "".join(f"{zero} 00 {zero} 00 {zero} {metric:08x} 00000001 00000000 00000001 {iface}\n"
+                         for iface, metric in (("primary", 100), ("other-table", 10)))
+        reply = struct.pack("=IHHIIBBBBBBBBIHHI", 36, 24, 0, 1, 0,
+                            nw.socket.AF_INET6, 128, 0, 0, 254, 0, 0, 1, 0, 8, 4, 7)
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", mock_open(read_data=routes), create=True),
+              patch.object(nw.socket, "socket") as socket_factory,
+              patch.object(nw.socket, "if_indextoname", return_value="primary") as interface_name):
+            socket_factory.return_value.__enter__.return_value.recv.return_value = reply
+            self.assertEqual(nw.default_route_iface(), "primary")
+            interface_name.assert_called_once_with(7)
 
 
 class ResolverTest(unittest.TestCase):
