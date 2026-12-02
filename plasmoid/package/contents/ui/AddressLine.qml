@@ -18,13 +18,16 @@ RowLayout {
         textFormat: Text.PlainText
         color: Kirigami.Theme.textColor
         // shrinks (with an ellipsis) only after the details are gone
+        Layout.fillWidth: true
         Layout.minimumWidth: Math.min(implicitWidth, Kirigami.Units.gridUnit * 6)
+        Layout.maximumWidth: implicitWidth
         elide: Text.ElideRight
     }
     PlasmaComponents3.Label {
         id: rest
         Layout.fillWidth: true
         Layout.minimumWidth: 0
+        Layout.preferredWidth: 0
         visible: text !== ""
         text: ""
         font: Kirigami.Theme.smallFont

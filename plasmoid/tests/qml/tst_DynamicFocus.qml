@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import QtQuick
+import QtQuick.Layouts
 import QtTest
 import org.kde.plasma.plasmoid
 import "../../package/contents/ui" as NetWatch
@@ -21,6 +22,15 @@ Item {
         anchors.fill: parent
         backend: monitor
         plasmoidItem: applet
+    }
+    Component {
+        id: minimumPopup
+        NetWatch.FullRepresentation {
+            width: Layout.minimumWidth
+            height: Layout.minimumHeight
+            backend: monitor
+            plasmoidItem: applet
+        }
     }
     TestCase {
         name: "DynamicFocus"
@@ -82,6 +92,46 @@ Item {
             verify(second.activeFocus && second.visualFocus);
             keyClick(Qt.Key_Up);
             verify(first.activeFocus && first.visualFocus);
+        }
+        function test_removedConnectionKeepsVisibleFocus() {
+            const active = {id: "active", app: "browser", ip: "1.1.1.1", port: 443,
+                            proto: "TCP", state: "Established", rx: 100, dl: 100, ul: 10};
+            const replacement = Object.assign({}, active, {id: "replacement", ip: "9.9.9.9"});
+            const closed = {id: "closed", app: "browser", ip: "8.8.8.8", port: 443,
+                            proto: "TCP", state: "Closed", closedAt: monitor._now - 5, rx: 100, dl: 0, ul: 0};
+            snapshot(monitor.apps, [active, replacement, closed]);
+            popup.view = "conns";
+            tryVerify(() => findChild(popup, "connection-active") !== null);
+            const button = findChild(popup, "connection-active");
+            button.forceActiveFocus(Qt.TabFocusReason);
+            verify(button.visualFocus);
+
+            snapshot(monitor.apps, [replacement, closed]);
+            tryVerify(() => findChild(popup, "connection-replacement")?.visualFocus);
+
+            snapshot(monitor.apps, [closed]);
+            tryVerify(() => findChild(popup, "connection-closed")?.visualFocus);
+
+            snapshot(monitor.apps, []);
+            tryVerify(() => findChild(popup, "connectionSearch")?.activeFocus);
+        }
+        function test_longIpv6AddressKeepsRateInMinimumPopup() {
+            const narrow = createTemporaryObject(minimumPopup, popup.parent, {view: "conns"});
+            verify(narrow);
+            const units = Plasmoid.configuration.units;
+            try {
+                Plasmoid.configuration.units = "bits";
+                snapshot(monitor.apps, [{id: "ipv6", app: "browser", appName: "Browser",
+                    host: "very-long-subdomain.example.org", ip: "2001:0db8:85a3:0000:0000:8a2e:0370:7334", port: 443,
+                    proto: "QUIC", state: "Established", rx: 1000000, dl: 98765432, ul: 12345678}]);
+                tryVerify(() => findChild(narrow, "connection-ipv6") !== null);
+                const row = findChild(narrow, "connection-ipv6").contentItem;
+                const rate = row.children[3];
+                tryVerify(() => rate.mapToItem(narrow, rate.width, 0).x <= narrow.width,
+                    1000, "The connection rate must fit within the popup");
+            } finally {
+                Plasmoid.configuration.units = units;
+            }
         }
         function test_expandedConnectionStaysInViewport() {
             const connections = [];
