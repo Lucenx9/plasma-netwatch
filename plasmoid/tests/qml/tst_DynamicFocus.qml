@@ -118,13 +118,23 @@ Item {
             keyClick(Qt.Key_Return);
             compare(popup.view, "apps");
         }
-        function test_sidebarRemovalKeepsFocusOnInteractiveRow() {
+        function test_sidebarRemovalKeepsFocusOnInteractiveRow_data() {
+            return [
+                { tag: "keyboard", reason: Qt.TabFocusReason, visualFocus: true },
+                { tag: "mouse", reason: Qt.MouseFocusReason, visualFocus: false }
+            ];
+        }
+        function test_sidebarRemovalKeepsFocusOnInteractiveRow(data) {
             Plasmoid.configuration.advancedView = true;
             tryVerify(() => findChild(popup, "sidebar-browser") !== null);
-            findChild(popup, "sidebar-browser").forceActiveFocus(Qt.TabFocusReason);
+            const browser = findChild(popup, "sidebar-browser");
+            browser.forceActiveFocus(data.reason);
+            compare(browser.visualFocus, data.visualFocus);
             snapshot([], []);
-            tryVerify(() => findChild(popup, "sidebar-all").visualFocus,
-                250, "The replacement application row should show keyboard focus");
+            const replacement = findChild(popup, "sidebar-all");
+            tryVerify(() => replacement.activeFocus);
+            wait(0);
+            compare(replacement.visualFocus, data.visualFocus);
         }
         function test_arrowNavigationKeepsVisualFocus_data() {
             return [
