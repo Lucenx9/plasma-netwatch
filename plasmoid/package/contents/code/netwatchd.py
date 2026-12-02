@@ -265,6 +265,7 @@ class NetName:
 TCP_STATES = {1: "Established", 2: "Connecting", 3: "Connecting", 4: "Closing", 5: "Closing",
               6: "Time wait", 7: "Closed", 8: "Close wait", 9: "Closing", 10: "Listen", 11: "Closing"}
 IPV4_LINK_LOCAL_MULTICAST = ipaddress.IPv4Network("224.0.0.0/24")
+IPV4_LOCAL_SCOPE_MULTICAST = ipaddress.IPv4Network("239.255.0.0/16")
 
 def is_loopback(ip):
     try:
@@ -280,9 +281,9 @@ def is_lan(ip):
         return False
     if a.is_multicast:
         if a.version == 4:
-            return a in IPV4_LINK_LOCAL_MULTICAST
+            return a in IPV4_LINK_LOCAL_MULTICAST or a in IPV4_LOCAL_SCOPE_MULTICAST
         # The low nibble of the second byte is the IPv6 multicast scope.
-        return (a.packed[1] & 0x0F) in (1, 2)
+        return 1 <= (a.packed[1] & 0x0F) <= 5
     return a.is_private or a.is_link_local
 
 
@@ -794,6 +795,7 @@ class Daemon:
         self.last_conns = {}
         self.missing_conns = {}
         self._scope_credits = {}
+        self._pending_tcp_recovery = []
         self.owner_cache = {}         # inode -> pid
         self.unreadable = set()
         self.unreadable_reset = 0
@@ -883,6 +885,7 @@ class Daemon:
         if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses", "includeLan", "includeLoopback",
                                            "countVirtual", "excludedInterfaces")):
             self.cover.clear()
+            self._pending_tcp_recovery.clear()
             self.sources.reset(disconnect=cfg["attribution"] == "totals")
             self.indexed_paths = None
             self.covered_scopes = {}
@@ -1075,6 +1078,7 @@ class Daemon:
     def credit_scope_rows(self, rows, groups, visible_tcp):
         attributed_rx = attributed_tx = 0
         scope_credits = {}
+        scope_bytes = {}
         for cg, peer, rx, tx in rows:
             identity = self.covered_scopes.get(cg)
             if not identity:
@@ -1085,13 +1089,14 @@ class Daemon:
             akey, meta = identity
             host = self.res.get(peer) if self.cfg["resolveNames"] else None
             self.credit(self.app_group(groups, akey, meta), host or peer, rx, tx)
+            scope_bytes[cg, peer] = (rx, tx)
             # Leave only credit that could overlap a returning socket's delta.
             visible_rx, visible_tx = visible_tcp.get((cg, peer), (0, 0))
             scope_credits[cg, peer] = (max(0, rx - visible_rx), max(0, tx - visible_tx))
             if not loop:
                 attributed_rx += rx
                 attributed_tx += tx
-        return (attributed_rx, attributed_tx), scope_credits
+        return (attributed_rx, attributed_tx), scope_credits, scope_bytes
 
     def update_connection_history(self, current, time_wait, now):
         cfg = self.cfg
@@ -1111,14 +1116,40 @@ class Daemon:
             self.closed.popitem(last=False)
         self.last_conns = current
 
-    def subtract_scope_overlap(self, cgroup, peer, rx, tx):
-        # A returning socket spans two samples. IP accounting is per scope and
-        # peer, so share the remaining credit across returning sockets for that peer.
-        key = (cgroup, peer)
-        scope_rx, scope_tx = self._scope_credits.get(key, (0, 0))
+    @staticmethod
+    def subtract_scope_overlap(credits, key, rx, tx):
+        scope_rx, scope_tx = credits.get(key, (0, 0))
         overlap_rx, overlap_tx = min(rx, scope_rx), min(tx, scope_tx)
-        self._scope_credits[key] = (scope_rx - overlap_rx, scope_tx - overlap_tx)
+        credits[key] = (scope_rx - overlap_rx, scope_tx - overlap_tx)
         return rx - overlap_rx, tx - overlap_tx
+
+    def recover_returning_tcp(self, groups, returning, scope_bytes):
+        attributed_rx = attributed_tx = 0
+        # The TCP read follows the IP read. A returning socket can include bytes
+        # that only appear in the next IP window. Reserve all IP bytes for the
+        # same scope and peer across both windows before crediting the remainder.
+        for akey, meta, scope_peer, host, rx, tx in self._pending_tcp_recovery:
+            rx, tx = self.subtract_scope_overlap(scope_bytes, scope_peer, rx, tx)
+            if not (rx or tx):
+                continue
+            self.credit(self.app_group(groups, akey, meta), host, rx, tx)
+            if not is_loopback(scope_peer[1]):
+                attributed_rx += rx
+                attributed_tx += tx
+
+        self._pending_tcp_recovery = []
+        for akey, meta, scope_peer, host, rx, tx in returning:
+            rx, tx = self.subtract_scope_overlap(scope_bytes, scope_peer, rx, tx)
+            self._pending_tcp_recovery.append((akey, meta, scope_peer, host, rx, tx))
+        return attributed_rx, attributed_tx
+
+    def connection_rows(self, current):
+        active = sorted(current.values(), key=lambda c: -(c["dl"] + c["ul"]))
+        closed = list(reversed(self.closed.values()))
+        rows = [dict(conn) for conn in active[:400] + closed[:150]]
+        for row in rows:
+            row.pop("tuple")
+        return rows
 
     def sample_sockets(self, start, now, dt):
         cfg = self.cfg
@@ -1159,6 +1190,7 @@ class Daemon:
         current = {}
         time_wait = {}
         visible_scope_tcp = collections.defaultdict(lambda: [0, 0])
+        returning_scope_tcp = []
         for s in window.sockets:
             if s.proto == "tcp" and s.state == 10:
                 continue  # listening
@@ -1215,24 +1247,29 @@ class Daemon:
                 visible = visible_scope_tcp[s.cgroup, s.rip]
                 visible[0] += drx
                 visible[1] += dtx
-            if akey:
-                g = self.app_group(groups, akey, meta)
-                g["conns"] += 1
-                if pid not in g["pids"]:
-                    g["pids"].add(pid)
-                    g["infos"].append(info)
-                # Socket rates remain visible on the individual connection.
-                if not covered:
-                    if returning:
-                        drx, dtx = self.subtract_scope_overlap(s.cgroup, s.rip, drx, dtx)
-                    self.credit(g, host or s.rip, drx, dtx)
-                    if not loop:
-                        attributed[0] += drx
-                        attributed[1] += dtx
+            if not akey:
+                continue
+            g = self.app_group(groups, akey, meta)
+            g["conns"] += 1
+            if pid not in g["pids"]:
+                g["pids"].add(pid)
+                g["infos"].append(info)
+            if covered:
+                if returning and self.sources.source_changed:
+                    returning_scope_tcp.append((akey, meta, (s.cgroup, s.rip), host or s.rip, drx, dtx))
+                continue
+            if returning:
+                drx, dtx = self.subtract_scope_overlap(self._scope_credits, (s.cgroup, s.rip), drx, dtx)
+            self.credit(g, host or s.rip, drx, dtx)
+            if not loop:
+                attributed[0] += drx
+                attributed[1] += dtx
 
-        (scope_rx, scope_tx), self._scope_credits = self.credit_scope_rows(window.scope_rows, groups, visible_scope_tcp)
-        attributed[0] += scope_rx
-        attributed[1] += scope_tx
+        (scope_rx, scope_tx), self._scope_credits, scope_bytes = self.credit_scope_rows(
+            window.scope_rows, groups, visible_scope_tcp)
+        recovered_rx, recovered_tx = self.recover_returning_tcp(groups, returning_scope_tcp, scope_bytes)
+        attributed[0] += scope_rx + recovered_rx
+        attributed[1] += scope_tx + recovered_tx
 
         keep = cfg["keepClosed"]
         self.update_connection_history(current, time_wait, now)
@@ -1297,15 +1334,7 @@ class Daemon:
         apps.sort(key=lambda a: -(a["dl"] + a["ul"] * 0.001))
         self.procs.prune(alive_pids)
 
-        out_conns = []
-        for c in list(current.values()) + list(reversed(self.closed.values())):
-            c = dict(c)
-            c.pop("tuple", None)
-            out_conns.append(c)
-        active = [c for c in out_conns if not c.get("closedAt")]
-        active.sort(key=lambda c: -(c["dl"] + c["ul"]))
-        closed = [c for c in out_conns if c.get("closedAt")]
-        return active[:400] + closed[:150], apps, attributed, sample_start
+        return self.connection_rows(current), apps, attributed, sample_start
 
     # ---- persistence ------------------------------------------------------
     def flush(self, drop_hosts=False):
@@ -1447,6 +1476,7 @@ class Daemon:
                     self.pend_kinds.clear()
                     self.pend_app.clear()
                     self.pend_host.clear()
+                    self._pending_tcp_recovery.clear()
                     self.iface_kinds.clear()
                     self.app_today.clear()
                     self.host_today.clear()
