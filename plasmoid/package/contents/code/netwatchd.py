@@ -33,6 +33,7 @@ import math
 import os
 import queue
 import re
+import shlex
 import signal
 import socket
 import sqlite3
@@ -222,15 +223,20 @@ def default_ipv4_iface():
 def default_route_iface():
     if iface := default_ipv4_iface():
         return iface
+    best_metric, best_iface = math.inf, None
     try:
         with open("/proc/net/ipv6_route") as f:
             for line in f:
                 c = line.split()
-                if c[0] == "0" * 32 and c[1] == "00" and c[9] != "lo":
-                    return c[9]
+                # A source-specific default cannot represent the whole connection.
+                if c[:4] != ["0" * 32, "00", "0" * 32, "00"] or c[9] == "lo":
+                    continue
+                metric, flags = int(c[5], 16), int(c[8], 16)
+                if flags & 0x201 == 0x1 and metric < best_metric:  # RTF_UP without RTF_REJECT
+                    best_metric, best_iface = metric, c[9]
     except OSError:
         pass
-    return None
+    return best_iface
 
 
 def iface_ipv4(name):
@@ -413,6 +419,17 @@ def desktop_dirs():
     return out
 
 
+def desktop_executable(command):
+    try:
+        args = iter(shlex.split(command))
+    except ValueError:
+        return ""
+    program = next(args, "")
+    if program in ("env", "/usr/bin/env"):
+        program = next((arg for arg in args if "=" not in arg), "")
+    return program
+
+
 class DesktopIndex:
     def __init__(self):
         self.by_id = {}
@@ -441,15 +458,11 @@ class DesktopIndex:
                     entry = {"id": did, "name": e.get("_name") or did, "icon": e.get("Icon") or "application-x-executable"}
                     by_id[did] = entry
                     by_id.setdefault(did.lower(), entry)
-                    ex = e.get("Exec", "").split()
-                    if ex:
-                        prog = ex[0]
-                        if prog in ("env", "/usr/bin/env"):
-                            prog = next((x for x in ex[1:] if "=" not in x), "")
-                        if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
-                            base = os.path.basename(prog)
-                            if not e.get("NoDisplay") == "true" or base not in by_exec:
-                                by_exec[base] = entry
+                    prog = desktop_executable(e.get("Exec", ""))
+                    if prog and prog not in ("flatpak", "/usr/bin/flatpak", "sh", "bash", "python3"):
+                        base = os.path.basename(prog)
+                        if e.get("NoDisplay") != "true" or base not in by_exec:
+                            by_exec[base] = entry
                     if e.get("StartupWMClass"):
                         by_wm[e["StartupWMClass"].lower()] = entry
         self.by_id, self.by_exec, self.by_wmclass = by_id, by_exec, by_wm

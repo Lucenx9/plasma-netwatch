@@ -123,6 +123,27 @@ class IdentifyTest(unittest.TestCase):
         key, meta = nw.identify(self.info(exe="/usr/bin/kmail", comm="kmail"), self.desk, "exe")
         self.assertEqual((key, meta["name"], meta["unknown"]), ("app:org.kde.kmail2", "KMail", False))
 
+    def test_quoted_desktop_exec_identifies_apps_without_a_scope(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        entries = {
+            "org.example.Player": ('"/opt/Media Suite/player" %U', "Media Player"),
+            "org.example.Editor": ('env EDITOR_MODE="dark mode" "/opt/Text Suite/editor" %F', "Text Editor"),
+            "org.example.Broken": ('"/opt/broken', "Broken"),
+        }
+        for app_id, (command, name) in entries.items():
+            (root / f"{app_id}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec={command}\n")
+
+        desk = nw.DesktopIndex()
+        with patch.object(nw, "desktop_dirs", return_value=[root]):
+            desk.refresh()
+
+        for app_id, executable in (("org.example.Player", "/opt/Media Suite/player"),
+                                   ("org.example.Editor", "/opt/Text Suite/editor")):
+            with self.subTest(app_id=app_id):
+                key, meta = nw.identify(self.info(exe=executable, comm=Path(executable).name), desk, "hide")
+                self.assertEqual(key, f"app:{app_id}")
+                self.assertEqual(meta["name"], entries[app_id][1])
+
     def test_script_options_do_not_change_interpreter_identity(self):
         for command, expected in (
             ("python3 /opt/sync.py -m nightly", "python3 (sync.py)"),
@@ -196,6 +217,24 @@ eth1 00000000 0102A8C0 0003 0 0 200 00000000 0 0 0
                 second_half = f"{extra} {half} 00000000 0001 0 0 300 {half} 0 0 0\n" if extra else ""
                 with patch.object(nw, "open", mock_open(read_data=routes + second_half), create=True):
                     self.assertEqual(nw.default_route_iface(), expected)
+
+    def test_ipv6_default_route_uses_the_lowest_metric_for_an_active_default(self):
+        zero = "0" * 32
+        gateway = "fe80" + "0" * 27 + "1"
+        routes = "".join(
+            f"{zero} 00 {source} {prefix} {gateway} {metric:08x} 00000001 00000000 {flags:08x} {iface}\n"
+            for source, prefix, metric, flags, iface in (
+                ("20010db8" + "0" * 24, "40", 10, 0x3, "source-only"),
+                (zero, "00", 20, 0x2, "inactive"),
+                (zero, "00", 30, 0x203, "reject"),
+                (zero, "00", 200, 0x3, "backup"),
+                (zero, "00", 100, 0x3, "primary"),
+                (zero, "00", 0xffffffff, 0x200200, "lo"),
+            )
+        )
+        with (patch.object(nw, "default_ipv4_iface", return_value=None),
+              patch.object(nw, "open", mock_open(read_data=routes), create=True)):
+            self.assertEqual(nw.default_route_iface(), "primary")
 
 
 class ResolverTest(unittest.TestCase):
