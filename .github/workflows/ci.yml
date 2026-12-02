@@ -59,6 +59,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Select the Azure Ubuntu ports archive for ARM64
+        if: matrix.arch == 'aarch64'
+        run: |
+          sudo sed -Ei 's#^URIs: https?://ports\.ubuntu\.com/ubuntu-ports/?$#URIs: http://azure.ports.ubuntu.com/ubuntu-ports/#' \
+            /etc/apt/sources.list.d/ubuntu.sources
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -189,10 +194,12 @@ jobs:
         with:
           name: netwatch-widget
           path: /tmp/widget
-      - name: Select the Azure Ubuntu archive for x86_64
-        if: matrix.distro == 'ubuntu' && matrix.arch == 'x86_64'
+      - name: Select the Azure Ubuntu archive
+        if: matrix.distro == 'ubuntu'
         run: |
-          sed -Ei 's#^URIs: https?://(archive|security)\.ubuntu\.com/ubuntu/?$#URIs: http://azure.archive.ubuntu.com/ubuntu/#' \
+          sed -Ei \
+            -e 's#^URIs: https?://(archive|security)\.ubuntu\.com/ubuntu/?$#URIs: http://azure.archive.ubuntu.com/ubuntu/#' \
+            -e 's#^URIs: https?://ports\.ubuntu\.com/ubuntu-ports/?$#URIs: http://azure.ports.ubuntu.com/ubuntu-ports/#' \
             /etc/apt/sources.list.d/ubuntu.sources
       - name: Install Ubuntu packaging tools
         if: matrix.distro == 'ubuntu'
