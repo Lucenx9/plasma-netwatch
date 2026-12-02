@@ -279,7 +279,7 @@ PlasmaExtras.Representation {
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
                 onNavigate: destination => {
-                    if (destination === "apps" && full.temporaryCompact && full.view === "app")
+                    if (destination === "apps" && full.temporaryCompact)
                         full.backToApps();
                     else if (destination === "conns")
                         full.showConnections("");

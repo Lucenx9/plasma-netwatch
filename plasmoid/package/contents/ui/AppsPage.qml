@@ -128,8 +128,12 @@ ColumnLayout {
                     return true;
                 }
                 ListView.onPooled: {
-                    if (activeFocus)
-                        sortBox.forceActiveFocus(focusReason);
+                    if (activeFocus && page.visible) {
+                        if (page.backend.perApp)
+                            sortBox.forceActiveFocus(focusReason);
+                        else
+                            attributionDisabled.focusConfigure(focusReason);
+                    }
                     pooled = true;
                 }
                 ListView.onReused: pooled = false
@@ -219,6 +223,7 @@ ColumnLayout {
     }
 
     AttributionDisabled {
+        id: attributionDisabled
         visible: !page.backend.perApp
         Layout.fillWidth: true
         Layout.fillHeight: true

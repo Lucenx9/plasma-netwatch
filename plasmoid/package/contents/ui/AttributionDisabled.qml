@@ -9,6 +9,10 @@ ColumnLayout {
     property bool compact: false
     signal configure()
 
+    function focusConfigure(reason) {
+        configureButton.forceActiveFocus(reason);
+    }
+
     spacing: compact ? Kirigami.Units.smallSpacing : Kirigami.Units.largeSpacing
 
     Kirigami.Icon {
@@ -32,6 +36,7 @@ ColumnLayout {
         text: i18n("NetWatch counts interface totals. To see traffic by application, select Per application in Monitoring.")
     }
     PlasmaComponents3.Button {
+        id: configureButton
         Layout.alignment: Qt.AlignHCenter
         text: i18n("Configure monitoring…")
         icon.name: "configure"

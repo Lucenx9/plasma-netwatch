@@ -190,9 +190,14 @@ SettingsPage {
         QQC2.CheckBox {
             id: resolve
             Kirigami.FormData.label: i18n("Name resolution:")
+            Layout.maximumWidth: page.hintWidth
             text: i18n("Look up domain names for remote addresses")
         }
-        QQC2.CheckBox { id: services; text: i18n("Show service names for well-known ports") }
+        QQC2.CheckBox {
+            id: services
+            Layout.maximumWidth: page.hintWidth
+            text: i18n("Show service names for well-known ports")
+        }
 
         QQC2.CheckBox {
             id: keepClosed

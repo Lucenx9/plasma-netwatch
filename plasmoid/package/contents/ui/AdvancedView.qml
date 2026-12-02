@@ -471,8 +471,12 @@ RowLayout {
                         table.positionViewAtIndex(index, ListView.Contain);
                     }
                     ListView.onPooled: {
-                        if (activeFocus)
-                            sidebar.forceActiveFocus(focusReason);
+                        if (activeFocus && adv.visible) {
+                            if (adv.backend.perApp)
+                                sidebar.forceActiveFocus(focusReason);
+                            else
+                                attributionDisabled.focusConfigure(focusReason);
+                        }
                         pooled = true;
                     }
                     ListView.onReused: pooled = false
@@ -573,6 +577,7 @@ RowLayout {
         }
 
         AttributionDisabled {
+            id: attributionDisabled
             visible: !adv.backend.perApp
             Layout.fillWidth: true
             Layout.fillHeight: true

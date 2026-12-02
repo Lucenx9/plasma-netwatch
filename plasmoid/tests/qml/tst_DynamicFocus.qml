@@ -46,6 +46,7 @@ Item {
             snapshot([{id: "browser", name: "Browser", dl: 1000, ul: 100, procs: 1, conns: 1}], []);
         }
         function cleanup() {
+            popup.endTemporaryCompact();
             Plasmoid.configuration.advancedView = false;
             popup.view = "apps";
         }
@@ -117,6 +118,48 @@ Item {
             verify(Plasmoid.configuration.advancedView);
             keyClick(Qt.Key_Escape);
             tryVerify(() => row.visible && row.activeFocus && row.visualFocus);
+        }
+
+        function test_advancedAppCanReturnViaApplicationsTab() {
+            Plasmoid.configuration.advancedView = true;
+            tryVerify(() => findChild(popup, "sidebar-browser")?.visible);
+            const row = findChild(popup, "sidebar-browser");
+            row.forceActiveFocus(Qt.TabFocusReason);
+            keyClick(Qt.Key_Return);
+            compare(popup.view, "app");
+            try {
+                popup.showConnections("Browser", "browser");
+                compare(popup.view, "conns");
+                focusControl("Applications");
+                keyClick(Qt.Key_Space);
+                tryVerify(() => popup.advanced && row.visible && row.activeFocus && row.visualFocus, 300);
+            } finally {
+                popup.showConnections("");
+            }
+        }
+
+        function test_disablingAttributionKeepsFocusVisible_data() {
+            return [
+                {tag: "apps", advanced: false, view: "apps", row: "app-browser"},
+                {tag: "connections", advanced: false, view: "conns", row: "connection-c1"},
+                {tag: "advanced", advanced: true, view: "conns", row: "advanced-connection-c1"}
+            ];
+        }
+
+        function test_disablingAttributionKeepsFocusVisible(data) {
+            Plasmoid.configuration.advancedView = data.advanced;
+            popup.view = data.view;
+            snapshot(monitor.apps, [{id: "c1", app: "browser", appName: "Browser", ip: "192.0.2.1",
+                port: 443, proto: "TCP", state: "Established", dl: 100, ul: 10, rx: 100}]);
+            tryVerify(() => findChild(popup, data.row)?.visible);
+            findChild(popup, data.row).forceActiveFocus(Qt.TabFocusReason);
+            compare(popup.Window.window.activeFocusItem.objectName, data.row);
+
+            monitor.live = Object.assign({}, monitor.live, {attribution: "totals", apps: [], connections: []});
+            tryVerify(() => {
+                const focus = popup.Window.window.activeFocusItem;
+                return focus?.visible && focus.visualFocus && focus.text === "Configure monitoring…";
+            }, 300);
         }
 
         function test_unattributedTrafficHasNoPressFeedback() {

@@ -98,8 +98,19 @@ Item {
             editor.selectAll();
             for (const digit of "1250")
                 keyClick(digit);
+            compare(page.cfg_fixedMaximumMB, 1250);
             keyClick(Qt.Key_Return);
             compare(page.cfg_fixedMaximumMB, 1250);
+        }
+
+        function test_connectionNameOptionsFitNarrowSettings() {
+            const page = createTemporaryObject(monitoring, host, {width: 420, height: host.height});
+            for (const prefix of ["Look up", "Show service names"]) {
+                const control = labelWithText(page, prefix);
+                verify(control);
+                tryVerify(() => control.mapToItem(page.flickable, control.width, 0).x <= page.flickable.width,
+                          300, control.text + " exceeds the viewport");
+            }
         }
     }
 }
