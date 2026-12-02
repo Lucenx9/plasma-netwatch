@@ -30,8 +30,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          # Last checkout with the 0.1.0 package.
-          ref: 92529c9c3d88a6f60cc2d79a8d19799e03ccf93c
+          # Published v0.1.1 release.
+          ref: 480bcc896a03423ca10fdc1614e338e20709927d
           path: previous
       - name: Build and install the release archive
         shell: bash
@@ -104,7 +104,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: 92529c9c3d88a6f60cc2d79a8d19799e03ccf93c
+          ref: 480bcc896a03423ca10fdc1614e338e20709927d
           path: previous
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -231,7 +231,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         if: matrix.distro == 'fedora' && matrix.arch == 'x86_64'
         with:
-          ref: 92529c9c3d88a6f60cc2d79a8d19799e03ccf93c
+          ref: 480bcc896a03423ca10fdc1614e338e20709927d
           path: previous
       - name: Prepare the previous Fedora packages for the upgrade test
         if: matrix.distro == 'fedora' && matrix.arch == 'x86_64'
@@ -261,7 +261,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: 92529c9c3d88a6f60cc2d79a8d19799e03ccf93c
+          ref: 480bcc896a03423ca10fdc1614e338e20709927d
           path: previous
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
