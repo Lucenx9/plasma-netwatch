@@ -20,16 +20,19 @@ SettingsPage {
     Component.onCompleted: request("status")
     P5Support.DataSource {
         id: exec
+        objectName: "updateCommands"
         engine: "executable"
         connectedSources: []
         onNewData: (source, data) => {
             disconnectSource(source);
             page.pending = "";
+            let reply;
             try {
-                page.state = JSON.parse(data.stdout);
+                reply = JSON.parse(data.stdout);
             } catch (error) {
-                page.state = {result: "error", detail: data.stderr};
+                reply = {result: "error", detail: (data.stderr || data.stdout || "").trim()};
             }
+            page.state = reply?.result === "error" ? Object.assign({}, page.state, reply) : reply;
         }
     }
     Kirigami.FormLayout {
