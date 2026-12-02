@@ -181,7 +181,9 @@ SettingsPage {
             }
             QQC2.SpinBox {
                 id: fixedMax
+                objectName: "fixedMaximum"
                 enabled: !page.cfg_autoScale
+                editable: true
                 from: 1
                 to: 10000
                 Accessible.name: i18n("Maximum chart rate in MB/s")

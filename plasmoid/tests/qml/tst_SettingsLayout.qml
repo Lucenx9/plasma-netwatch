@@ -88,5 +88,18 @@ Item {
             keyClick(Qt.Key_Return);
             compare(page.cfg_updateInterval, 2.5);
         }
+
+        function test_typeFixedMaximum() {
+            const page = createTemporaryObject(appearance, host, { width: 500, height: host.height,
+                cfg_panelDisplay: "two", cfg_autoScale: false, cfg_fixedMaximumMB: 100 });
+            const maximum = findChild(page, "fixedMaximum");
+            const editor = maximum.contentItem;
+            editor.forceActiveFocus(Qt.TabFocusReason);
+            editor.selectAll();
+            for (const digit of "1250")
+                keyClick(digit);
+            keyClick(Qt.Key_Return);
+            compare(page.cfg_fixedMaximumMB, 1250);
+        }
     }
 }

@@ -23,22 +23,28 @@ PlasmaExtras.Representation {
     // overview | apps | app | conns | history
     property string view: "overview"
     property string appId: ""
-    readonly property bool advanced: Plasmoid.configuration.advancedView
+    readonly property bool preferAdvanced: Plasmoid.configuration.advancedView
+    readonly property bool advanced: preferAdvanced && !temporaryCompact
+    property bool temporaryCompact: false
+    property Item advancedReturnFocus: null
     readonly property var net: backend.live && backend.live.network ? backend.live.network : ({})
 
-    Layout.minimumWidth: advanced ? Kirigami.Units.gridUnit * 48 : Math.max(Kirigami.Units.gridUnit * 20,
+    Layout.minimumWidth: preferAdvanced ? Kirigami.Units.gridUnit * 48 : Math.max(Kirigami.Units.gridUnit * 20,
         Math.min(Kirigami.Units.gridUnit * 32, tabs.naturalWidth + tabs.leftPadding + tabs.rightPadding
             + 2 * Kirigami.Units.smallSpacing))
-    Layout.preferredWidth: Math.max(Layout.minimumWidth, Kirigami.Units.gridUnit * (advanced ? 54 : 23.5))
+    Layout.preferredWidth: Math.max(Layout.minimumWidth, Kirigami.Units.gridUnit * (preferAdvanced ? 54 : 23.5))
     Layout.minimumHeight: Kirigami.Units.gridUnit * 24
     Layout.preferredHeight: Kirigami.Units.gridUnit * 33.5
 
     function openApp(id) {
-        const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
+        const focused = Window.window?.activeFocusItem;
+        const reason = focused?.focusReason ?? Qt.OtherFocusReason;
+        if (advanced) {
+            advancedReturnFocus = focused ?? null;
+            temporaryCompact = true;
+        }
         appId = id;
         view = "app";
-        if (advanced)
-            Plasmoid.configuration.advancedView = false;
         appDetail.focusBack(reason);
     }
 
@@ -48,9 +54,25 @@ PlasmaExtras.Representation {
 
     function backToApps(reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason) {
         view = "apps";
+        if (temporaryCompact && preferAdvanced) {
+            const previousFocus = advancedReturnFocus;
+            endTemporaryCompact();
+            const target = previousFocus?.visible && previousFocus.enabled ? previousFocus : modeButton;
+            target.forceActiveFocus(reason);
+            return;
+        }
         if (!appsPage.focusApp(appId, reason))
             focusCurrentTab(reason);
     }
+
+    function endTemporaryCompact() {
+        if (temporaryCompact && view === "app")
+            view = "apps";
+        temporaryCompact = false;
+        advancedReturnFocus = null;
+    }
+
+    onShowingChanged: if (!showing && temporaryCompact) endTemporaryCompact()
 
     function showApplications() {
         const reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason;
@@ -164,7 +186,8 @@ PlasmaExtras.Representation {
 
                 PlasmaExtras.SearchField {
                     id: advSearch
-                    visible: full.advanced && !full.backend.unavailable && full.backend.perApp
+                    objectName: "advancedSearch"
+                    visible: full.advanced && full.backend.available && full.backend.perApp
                     Layout.fillWidth: true
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 8
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 14
@@ -176,7 +199,8 @@ PlasmaExtras.Representation {
                     Layout.fillWidth: true
                 }
                 RowLayout {
-                    visible: full.advanced && !full.backend.unavailable
+                    objectName: "advancedHeaderRates"
+                    visible: full.advanced && full.backend.available
                     spacing: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.smallSpacing
                     RateValue {
@@ -206,11 +230,13 @@ PlasmaExtras.Representation {
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
                 PlasmaComponents3.ToolButton {
+                    id: modeButton
                     icon.name: "view-statistics"
                     checkable: true
                     checked: full.advanced
                     onClicked: {
                         Plasmoid.configuration.advancedView = !full.advanced;
+                        full.endTemporaryCompact();
                         checked = Qt.binding(() => full.advanced);
                     }
                     display: PlasmaComponents3.AbstractButton.IconOnly
@@ -253,7 +279,9 @@ PlasmaExtras.Representation {
                 Layout.fillWidth: true
                 Layout.topMargin: Kirigami.Units.smallSpacing
                 onNavigate: destination => {
-                    if (destination === "conns")
+                    if (destination === "apps" && full.temporaryCompact && full.view === "app")
+                        full.backToApps();
+                    else if (destination === "conns")
                         full.showConnections("");
                     else
                         full.view = destination;
