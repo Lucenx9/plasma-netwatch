@@ -184,14 +184,18 @@ class HistoryTest(unittest.TestCase):
 
 
 class RouteTest(unittest.TestCase):
-    def test_ipv4_default_route_ignores_zero_destination_with_nonzero_mask(self):
-        routes = """Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
-tun0 00000000 00000000 0001 0 0 5 00000080 0 0 0
+    def test_ipv4_default_route_uses_split_prefixes_only_for_a_full_tunnel(self):
+        half = f"{nw.socket.htonl(0x80000000):08X}"
+        routes = f"""Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT
+tun0 00000000 00000000 0001 0 0 5 {half} 0 0 0
 eth0 00000000 0101A8C0 0003 0 0 100 00000000 0 0 0
 eth1 00000000 0102A8C0 0003 0 0 200 00000000 0 0 0
 """
-        with patch.object(nw, "open", mock_open(read_data=routes), create=True):
-            self.assertEqual(nw.default_route_iface(), "eth0")
+        for extra, expected in (("", "eth0"), ("tun0", "tun0"), ("tun1", "eth0")):
+            with self.subTest(extra=extra):
+                second_half = f"{extra} {half} 00000000 0001 0 0 300 {half} 0 0 0\n" if extra else ""
+                with patch.object(nw, "open", mock_open(read_data=routes + second_half), create=True):
+                    self.assertEqual(nw.default_route_iface(), expected)
 
 
 class AddressTest(unittest.TestCase):

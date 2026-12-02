@@ -198,20 +198,30 @@ def iface_kind(name):
     return "virtual" if os.path.exists(p) else "unknown"
 
 
-def default_route_iface():
-    best = None
+def default_ipv4_iface():
+    zero = "00000000"
+    half = f"{socket.htonl(0x80000000):08X}"
+    prefixes = dict.fromkeys(((zero, zero), (zero, half), (half, half)), (math.inf, None))
     try:
         with open("/proc/net/route") as f:
             for line in f.readlines()[1:]:
                 c = line.split()
-                if c[1] == c[7] == "00000000" and int(c[3], 16) & 1:
-                    metric = int(c[6])
-                    if best is None or metric < best[1]:
-                        best = (c[0], metric)
+                prefix = (c[1], c[7])
+                if prefix not in prefixes or not (int(c[3], 16) & 1):
+                    continue
+                metric = int(c[6])
+                if metric < prefixes[prefix][0]:
+                    prefixes[prefix] = (metric, c[0])
     except OSError:
         pass
-    if best:
-        return best[0]
+    # OpenVPN's def1 mode installs two /1 routes instead of replacing the /0.
+    lower, upper = prefixes[zero, half][1], prefixes[half, half][1]
+    return (lower if lower == upper else None) or prefixes[zero, zero][1]
+
+
+def default_route_iface():
+    if iface := default_ipv4_iface():
+        return iface
     try:
         with open("/proc/net/ipv6_route") as f:
             for line in f:
