@@ -78,7 +78,9 @@ class ScopeTest(unittest.TestCase):
 
         path = self.cg(r"app-KDE-Caf\xc3\xa9\x2dPlayer@123.service").split(":", 2)[-1]
         entry, flatpak = nw.desktop_for_scope(path, desk)
-        self.assertEqual((entry, flatpak), (desk.lookup_id("Café-Player"), False))
+        expected = desk.lookup_id("Café-Player")
+        self.assertIsNotNone(expected)
+        self.assertEqual((entry, flatpak), (expected, False))
 
     def test_no_app(self):
         self.assertEqual(nw.scope_app_id("0::/system.slice/NetworkManager.service"), (None, False))
