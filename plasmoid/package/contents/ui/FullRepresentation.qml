@@ -52,31 +52,39 @@ PlasmaExtras.Representation {
         tabs.itemAt(tabs.currentIndex).forceActiveFocus(reason);
     }
 
-    function restoreAttributionFocus() {
+    function restoreHiddenFocus() {
         const focused = Window.window?.activeFocusItem;
-        if (!showing || !backend.available || backend.perApp || !focused || focused.visible)
+        if (!showing || !focused || (focused.visible && focused.enabled))
             return;
         let owner = focused.parent;
         while (owner && owner !== full)
             owner = owner.parent;
         if (owner !== full)
             return;
-        if (advanced)
-            advancedPage.focusMonitoringSettings(Qt.TabFocusReason);
-        else if (view === "apps")
-            appsPage.focusMonitoringSettings(Qt.TabFocusReason);
-        else if (view === "conns")
-            connectionsPage.focusSearch(Qt.TabFocusReason);
+        const reason = focused.focusReason ?? Qt.TabFocusReason;
+        if (backend.unavailable)
+            unavailablePage.focusRestart(reason);
+        else if (!backend.available)
+            modeButton.forceActiveFocus(reason);
+        else if (advanced && backend.perApp)
+            advSearch.forceActiveFocus(reason);
+        else if (advanced)
+            advancedPage.focusMonitoringSettings(reason);
+        else if (view === "app")
+            appDetail.focusBack(reason);
+        else if (!backend.perApp && view === "apps")
+            appsPage.focusMonitoringSettings(reason);
+        else if (!backend.perApp && view === "conns")
+            connectionsPage.focusSearch(reason);
         else
-            focusCurrentTab(Qt.TabFocusReason);
+            focusCurrentTab(reason);
     }
 
     Connections {
         target: full.backend
-        function onPerAppChanged() {
-            if (!full.backend.perApp)
-                Qt.callLater(full.restoreAttributionFocus);
-        }
+        function onAvailableChanged() { Qt.callLater(full.restoreHiddenFocus); }
+        function onUnavailableChanged() { Qt.callLater(full.restoreHiddenFocus); }
+        function onPerAppChanged() { Qt.callLater(full.restoreHiddenFocus); }
     }
 
     function backToApps(reason = Window.window?.activeFocusItem?.focusReason ?? Qt.OtherFocusReason) {
@@ -325,6 +333,7 @@ PlasmaExtras.Representation {
     contentItem: Item {
         clip: true
         UnavailablePage {
+            id: unavailablePage
             objectName: "unavailablePage"
             anchors.fill: parent
             visible: full.backend.unavailable

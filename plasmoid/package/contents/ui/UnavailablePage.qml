@@ -14,6 +14,10 @@ PlasmaComponents3.ScrollView {
     readonly property bool detailsDisplayed: visible && showDetails
     onDetailsDisplayedChanged: if (detailsDisplayed) backend.fetchStatus()
 
+    function focusRestart(reason) {
+        restartButton.forceActiveFocus(reason);
+    }
+
     contentWidth: availableWidth
     contentHeight: message.implicitHeight + 2 * Kirigami.Units.largeSpacing
     QQC2.ScrollBar.horizontal.policy: QQC2.ScrollBar.AlwaysOff
@@ -41,6 +45,7 @@ PlasmaComponents3.ScrollView {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: Kirigami.Units.smallSpacing
                 PlasmaComponents3.Button {
+                    id: restartButton
                     icon.name: "view-refresh"
                     text: i18n("Restart Service")
                     onClicked: page.backend.restart()

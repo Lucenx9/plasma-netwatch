@@ -75,7 +75,7 @@ ColumnLayout {
         }
     }
 
-    PlasmaComponents3.ScrollView {
+    FocusScrollView {
         id: scroll
         visible: page.hasApp
         Layout.fillWidth: true

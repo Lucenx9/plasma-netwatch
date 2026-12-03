@@ -14,6 +14,7 @@ Item {
     function i18nc(context, message, ...args) { return i18n(message, ...args); }
 
     Component { id: appearance; NetWatch.ConfigAppearance {} }
+    Component { id: history; NetWatch.ConfigHistory { function refresh() {} } }
     Component { id: monitoring; NetWatch.ConfigMonitoring { cfg_attribution: "app" } }
     Component { id: updates; NetWatch.ConfigUpdates { function request(action) {} } }
 
@@ -55,6 +56,35 @@ Item {
             verify(waitForPolish(page.Window.window));
             tryVerify(() => label.mapToItem(page.flickable, label.width, 0).x <= page.flickable.width,
                 1000, "Help text exceeds viewport");
+        }
+
+        function test_compoundSpinBoxFitsLargeText_data() {
+            return [
+                {tag: "chart-scale", component: appearance, label: "Fixed maximum", spin: "fixedMaximum",
+                    properties: {cfg_panelDisplay: "two", cfg_autoScale: false, cfg_fixedMaximumMB: 100}},
+                {tag: "limit-warning", component: history, label: "When usage reaches", spin: "warningThreshold",
+                    properties: {cfg_limitEnabled: true, cfg_notifyLimit: true, cfg_warnPercent: 90}}
+            ];
+        }
+
+        function test_compoundSpinBoxFitsLargeText(data) {
+            const page = createTemporaryObject(data.component, host,
+                Object.assign({width: 360, height: host.height}, data.properties));
+            const label = labelWithText(page, data.label);
+            const spin = findChild(page, data.spin);
+            verify(label && spin);
+            label.font.pixelSize = 21;
+            spin.font.pixelSize = 21;
+            const percent = data.component === history ? labelWithText(page, spin.locale.percent) : null;
+            if (data.component === history) {
+                verify(percent);
+                percent.font.pixelSize = 21;
+            }
+            verify(waitForPolish(page.Window.window));
+            for (const control of [label, spin, percent].filter(Boolean)) {
+                tryVerify(() => control.mapToItem(page.flickable, control.width, 0).x <= page.flickable.width,
+                    300, (control.text || data.spin) + " must fit the settings viewport");
+            }
         }
 
         function test_smallForwardSkewKeepsCollectorStatusFresh() {
