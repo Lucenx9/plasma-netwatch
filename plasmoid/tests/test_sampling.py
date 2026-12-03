@@ -798,6 +798,26 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(self.history()["limit"]["used"], 0)
         self.assertEqual(self.live()["todayRx"], 0)
 
+    def test_clear_history_shrinks_database_while_daemon_is_running(self):
+        daemon = self.daemon(storeDomains=True)
+        with daemon.hist.db:
+            daemon.hist.add_hosts(daemon.day, {("app:browser", f"private-{i}.example"): (10, 0)
+                                              for i in range(5000)})
+        daemon.hist.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        path = Path(nw.DB)
+        self.assertIn(b"private-1000.example", path.read_bytes())
+        daemon.write_history(self.now)
+        original_size = self.history()["db"]["size"]
+        request = self.root / "clear-history"
+        request.touch()
+
+        daemon.clear_history(request)
+
+        self.assertFalse(request.exists())
+        self.assertLess(self.history()["db"]["size"], original_size)
+        self.assertEqual(Path(nw.DB + "-wal").stat().st_size, 0)
+        self.assertNotIn(b"private-1000.example", path.read_bytes())
+
     def test_snapshot_failure_after_clear_keeps_new_traffic(self):
         daemon = self.daemon(attribution="totals", limitEnabled=True)
         self.ifaces = {"test-ethernet": (1000, 0)}
@@ -883,6 +903,36 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(list(daemon.hist.db.execute("SELECT * FROM host_day")), [])
         self.assertEqual(self.live()["apps"][0]["domains"], [])
         self.assertEqual(self.live()["apps"][0]["todayRx"], 20)
+
+    def test_disabling_host_history_while_locked_purges_hosts_after_recovery(self):
+        daemon = self.daemon(storeDomains=True)
+        daemon.hist.db.execute("PRAGMA busy_timeout=0")
+        with daemon.hist.db:
+            daemon.hist.add_hosts(daemon.day, {("exe:/usr/bin/test-app:test-app", "saved.example"): (30, 0)})
+        self.sockets = [self.sock(100)]
+        daemon.tick()
+        self.now += 1
+        self.sockets = [self.sock(120)]
+        daemon.tick()
+        self.assertEqual(self.live()["apps"][0]["domains"], [["8.8.8.8", 20]])
+
+        with closing(sqlite3.connect(nw.DB)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+
+            def stop_after_sample(_):
+                writer.rollback()
+                daemon.stop.set()
+
+            self.now += 1
+            self.write_config(storeDomains=False)
+            Path(nw.HEARTBEAT).touch()
+            os.utime(nw.HEARTBEAT, (self.now, self.now))
+            with patch.object(daemon.stop, "wait", side_effect=stop_after_sample):
+                daemon.run()
+
+        self.assertEqual(self.live()["ts"], self.now)
+        self.assertEqual(self.live()["apps"][0]["domains"], [])
+        self.assertFalse(daemon.hist.hosts_today(daemon.day))
 
     def test_startup_with_host_history_disabled_removes_previous_rows(self):
         hist = nw.History(nw.DB)
@@ -1025,6 +1075,42 @@ class SamplingTest(unittest.TestCase):
                          [("2026-11-29", 20), ("2026-11-30", 30)])
         self.assertEqual(list(daemon.hist.db.execute("SELECT day, SUM(rx) FROM host_day GROUP BY day")),
                          [("2026-11-29", 20), ("2026-11-30", 30)])
+
+    def test_locked_history_keeps_live_rates_and_preserves_sample_buckets(self):
+        self.use_timezone("UTC")
+        self.enterContext(patch.object(nw, "iface_kind", return_value="ethernet"))
+        midnight = timestamp(2026, 11, 30)
+        self.now = midnight - 20
+        daemon = self.daemon(storeDomains=True)
+        daemon.hist.db.execute("PRAGMA busy_timeout=0")
+
+        def sample(now, rx):
+            self.now = now
+            self.ifaces = {"test-ethernet": (rx, 0)}
+            self.sockets = [self.sock(rx)]
+            daemon.tick()
+            self.assertEqual(self.live()["ts"], now)
+
+        sample(midnight - 20, 100)
+        sample(midnight - 10, 120)
+        with closing(sqlite3.connect(nw.DB)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            sample(midnight, 150)
+            self.assertEqual((self.live()["dl"], self.live()["todayRx"]), (3, 30))
+            self.assertEqual(self.live()["apps"][0]["todayRx"], 30)
+            sample(midnight + 1, 160)
+            writer.rollback()
+
+        sample(midnight + 10, 170)
+        self.assertEqual(sorted(daemon.hist.rows(midnight - 60, midnight + 60)), [
+            (midnight - 60, "test-ethernet", 20, 0), (midnight, "test-ethernet", 40, 0),
+        ])
+        daemon.flush()
+        self.assertEqual(self.live()["todayRx"], 50)
+        self.assertEqual(list(daemon.hist.db.execute("SELECT day, SUM(rx) FROM app_day GROUP BY day")),
+                         [("2026-11-29", 20), ("2026-11-30", 50)])
+        self.assertEqual(list(daemon.hist.db.execute("SELECT day, SUM(rx) FROM host_day GROUP BY day")),
+                         [("2026-11-29", 20), ("2026-11-30", 50)])
 
     def test_delayed_flush_keeps_interface_bytes_in_the_sample_day(self):
         self.use_timezone("UTC")

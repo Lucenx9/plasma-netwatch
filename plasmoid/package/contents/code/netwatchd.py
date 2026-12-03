@@ -98,6 +98,7 @@ DEFAULT_CONFIG = {
 
 IDLE_EXIT = 900  # exit when no widget touched the heartbeat for 15 min
 SOCKET_BASELINE_TTL = 60
+HISTORY_FLUSH_RETRY = 5
 
 
 def ensure_dirs():
@@ -928,6 +929,9 @@ class History:
                 self.db.execute("DELETE FROM " + t)
         try:
             self.db.execute("VACUUM")
+            busy, _, _ = self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            if busy:
+                log("history compaction checkpoint blocked by another database connection")
         except sqlite3.Error as error:
             log("history compaction failed: %r" % error)
 
@@ -1012,17 +1016,21 @@ class Daemon:
         self.app_today = {}
         self.host_today = collections.defaultdict(lambda: collections.defaultdict(int))
         self.cover = collections.deque(maxlen=30)
-        self.pend_if = collections.defaultdict(lambda: [0, 0])
+        self.pend_if = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0]))
         self.iface_kinds = self.hist.iface_kinds()
         self.pend_kinds = {}
-        self.pend_app = {}
-        self.pend_host = collections.defaultdict(lambda: [0, 0])
+        self.pend_app = collections.defaultdict(dict)
+        self.pend_host = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0]))
+        self.pend_delete_hosts = False
+        self.next_history_flush = None
         self.minute = None
         self.last_history = 0
         self.last_history_attempt = -math.inf
         self.last_rollup = -math.inf
         self.stop = threading.Event()
         self._load_today(self.started)
+        # A writer lock must not hold up the live sampling loop.
+        self.hist.db.execute("PRAGMA busy_timeout=100")
 
     @staticmethod
     def _mtime(p):
@@ -1034,13 +1042,20 @@ class Daemon:
     def _load_today(self, now):
         day = time.strftime("%Y-%m-%d", time.localtime(now))
         self.app_today = {k: list(v) for k, v in self.hist.app_today(day).items()}
+        for app, (_, rx, tx) in self.pend_app.get(day, {}).items():
+            totals = self.app_today.setdefault(app, [0, 0])
+            totals[0] += rx
+            totals[1] += tx
         self.host_today.clear()
         if self.cfg["storeDomains"]:
-            for a, hosts in self.hist.hosts_today(day).items():
-                self.host_today[a].update(hosts)
+            if not self.pend_delete_hosts:
+                for app, hosts in self.hist.hosts_today(day).items():
+                    self.host_today[app].update(hosts)
+            for (app, host), (rx, tx) in self.pend_host.get(day, {}).items():
+                self.host_today[app][host] += rx + tx
         start = local_midnight(now)
         tot = collections.defaultdict(lambda: [0, 0])
-        for _b, i, rx, tx in self.hist.rows(start, add_days(start, 1)):
+        for _b, i, rx, tx in self.history_rows(start, add_days(start, 1)):
             tot[i][0] += rx
             tot[i][1] += tx
         self.today_if = tot
@@ -1067,11 +1082,12 @@ class Daemon:
         old = self.cfg
         if old == cfg:
             return
-        drop_hosts = old["storeDomains"] and not cfg["storeDomains"]
-        self.flush(drop_hosts=drop_hosts)
-        self.cfg = cfg
-        if drop_hosts:
+        if old["storeDomains"] and not cfg["storeDomains"]:
+            self.pend_delete_hosts = True
+            self.pend_host.clear()
             self.host_today.clear()
+        self.try_history_flush(time.monotonic())
+        self.cfg = cfg
         if any(old[k] != cfg[k] for k in ("attribution", "unknownProcesses")):
             self.socket_cfg = None
             self.last_conns.clear()
@@ -1118,9 +1134,11 @@ class Daemon:
             now, clock = time.time(), time.monotonic()
             day = time.strftime("%Y-%m-%d", time.localtime(now))
             minute = int(now // 60 * 60)
-            if self.minute is not None and (self.minute, self.day) != (minute, day):
-                self.flush()
+            bucket_changed = self.minute is not None and (self.minute, self.day) != (minute, day)
+            retry_due = self.next_history_flush is not None and clock >= self.next_history_flush
+            if bucket_changed or retry_due:
                 self.minute = None
+                self.try_history_flush(clock)
             elif self.day != day:
                 self._load_today(now)
             else:
@@ -1135,9 +1153,10 @@ class Daemon:
             kind = self.iface_kinds.get(name, kind)
         elif self.iface_kinds.get(name) != kind:
             self.iface_kinds[name] = self.pend_kinds[name] = kind
-        pending = self.pend_if[name]
-        pending[0] += rx
-        pending[1] += tx
+        if rx or tx:
+            pending = self.pend_if[self.minute][name]
+            pending[0] += rx
+            pending[1] += tx
         today = self.today_if.setdefault(name, [0, 0])
         today[0] += rx
         today[1] += tx
@@ -1186,7 +1205,7 @@ class Daemon:
             ut[0] += un_rx
             ut[1] += un_tx
             if cfg["perAppHistory"]:
-                pa = self.pend_app.setdefault("unattributed", [("Unattributed traffic", "network-workgroup"), 0, 0])
+                pa = self.pend_app[self.day].setdefault("unattributed", [("Unattributed traffic", "network-workgroup"), 0, 0])
                 pa[1] += un_rx
                 pa[2] += un_tx
             if un_rx or un_tx:
@@ -1238,11 +1257,7 @@ class Daemon:
             "apps": apps, "connections": conns,
         }
         write_atomic(LIVE, json.dumps(live, separators=(",", ":")))
-        if day_changed or clock - self.last_history_attempt > 60:
-            if clock - self.last_rollup > 3600:
-                self.hist.rollup(cfg)
-                self.last_rollup = clock
-            self.write_history(now)
+        self.refresh_history(now, clock, day_changed)
 
     @staticmethod
     def _record_rate(history, start, end, dl, ul):
@@ -1287,7 +1302,7 @@ class Daemon:
             key = group["id"]
             self.host_today[key][peer] += rx + tx
             if self.cfg["storeDomains"] and self.cfg["perAppHistory"]:
-                pending = self.pend_host[(key, peer)]
+                pending = self.pend_host[self.day][(key, peer)]
                 pending[0] += rx
                 pending[1] += tx
 
@@ -1524,7 +1539,7 @@ class Daemon:
             t[0] += g["dl"]
             t[1] += g["ul"]
             if cfg["perAppHistory"]:
-                pa = self.pend_app.setdefault(akey, [(meta["name"], meta["icon"]), 0, 0])
+                pa = self.pend_app[self.day].setdefault(akey, [(meta["name"], meta["icon"]), 0, 0])
                 pa[0] = (meta["name"], meta["icon"])
                 pa[1] += g["dl"]
                 pa[2] += g["ul"]
@@ -1573,22 +1588,51 @@ class Daemon:
         return self.connection_rows(current), apps, attributed, sample_start
 
     # ---- persistence ------------------------------------------------------
-    def flush(self, drop_hosts=False):
+    def try_history_flush(self, clock):
+        if self.next_history_flush is not None and clock < self.next_history_flush:
+            return
+        try:
+            self.flush()
+        except sqlite3.Error as error:
+            self.next_history_flush = time.monotonic() + HISTORY_FLUSH_RETRY
+            log("history write failed: %r" % error)
+
+    def flush(self):
         with self.hist.db:
-            if self.minute is not None and self.pend_if:
-                self.hist.add_traffic(self.minute, self.pend_if)
+            for minute, interfaces in self.pend_if.items():
+                self.hist.add_traffic(minute, interfaces)
             if self.pend_kinds:
                 self.hist.add_iface_kinds(self.pend_kinds)
-            if self.cfg["perAppHistory"] and self.pend_app:
-                self.hist.add_apps(self.day, self.pend_app)
-            if drop_hosts:
+            for day, apps in self.pend_app.items():
+                self.hist.add_apps(day, apps)
+            if self.pend_delete_hosts:
                 self.hist.delete_hosts()
-            elif self.cfg["storeDomains"] and self.cfg["perAppHistory"] and self.pend_host:
-                self.hist.add_hosts(self.day, self.pend_host)
+            for day, hosts in self.pend_host.items():
+                self.hist.add_hosts(day, hosts)
+        self.clear_pending_history()
+
+    def clear_pending_history(self):
         self.pend_if.clear()
         self.pend_kinds.clear()
         self.pend_app.clear()
         self.pend_host.clear()
+        self.pend_delete_hosts = False
+        self.next_history_flush = None
+
+    def history_rows(self, start, end):
+        rows = self.hist.rows(start, end)
+        for minute, interfaces in self.pend_if.items():
+            if start <= minute < end:
+                rows.extend((minute, iface, rx, tx) for iface, (rx, tx) in interfaces.items())
+        return rows
+
+    def refresh_history(self, now, clock, day_changed):
+        if not day_changed and clock - self.last_history_attempt <= 60:
+            return
+        if self.next_history_flush is None and clock - self.last_rollup > 3600:
+            self.hist.rollup(self.cfg)
+            self.last_rollup = clock
+        self.write_history(now)
 
     def write_history(self, now):
         self.last_history_attempt = time.monotonic()
@@ -1599,10 +1643,7 @@ class Daemon:
         year_start = month_start(lt.tm_year, lt.tm_mon - 11)
         cstart, cend = cycle_bounds(now, cfg["cycleDay"])
         earliest = min(year_start, cstart, add_days(today, -6))
-        rows = self.hist.rows(earliest, tomorrow)
-        # include the minute not yet flushed
-        if self.minute is not None:
-            rows.extend((self.minute, i, v[0], v[1]) for i, v in self.pend_if.items())
+        rows = self.history_rows(earliest, tomorrow)
         kinds = {}
         names = sorted({r[1] for r in rows} | {i for i in self.today_if})
         for n in names:
@@ -1680,10 +1721,7 @@ class Daemon:
     # ---- main loop --------------------------------------------------------
     def clear_history(self, request):
         self.hist.clear()
-        self.pend_if.clear()
-        self.pend_kinds.clear()
-        self.pend_app.clear()
-        self.pend_host.clear()
+        self.clear_pending_history()
         self._pending_tcp_recovery.clear()
         self.iface_kinds.clear()
         self.app_today.clear()
