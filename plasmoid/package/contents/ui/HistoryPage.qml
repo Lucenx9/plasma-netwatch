@@ -10,7 +10,7 @@ import org.kde.plasma.extras as PlasmaExtras
 
 import "Fmt.js" as Fmt
 
-PlasmaComponents3.ScrollView {
+FocusScrollView {
     id: page
     required property var backend
     property bool active: false

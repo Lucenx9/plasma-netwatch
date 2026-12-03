@@ -222,24 +222,32 @@ SettingsPage {
             from: 1
             to: 28
         }
-        RowLayout {
+        GridLayout {
             Kirigami.FormData.label: i18n("Notify:")
             Kirigami.FormData.buddyFor: notify
+            Layout.fillWidth: true
+            Layout.maximumWidth: page.hintWidth
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+            columns: width < notify.implicitWidth + warnValue.implicitWidth + columnSpacing ? 1 : 2
             enabled: limitEnabled.checked
             QQC2.CheckBox { id: notify; text: i18n("When usage reaches") }
-            SettingsIntegerSpinBox {
-                id: warnPct
-                objectName: "warningThreshold"
+            RowLayout {
+                id: warnValue
+                spacing: Kirigami.Units.smallSpacing
                 enabled: notify.checked
-                Accessible.name: i18n("Warning threshold (percent)")
-                from: 50
-                to: 100
-                stepSize: 5
-            }
-            QQC2.Label {
-                text: warnPct.locale.percent
-                Accessible.ignored: true
-                enabled: notify.checked
+                SettingsIntegerSpinBox {
+                    id: warnPct
+                    objectName: "warningThreshold"
+                    Accessible.name: i18n("Warning threshold (percent)")
+                    from: 50
+                    to: 100
+                    stepSize: 5
+                }
+                QQC2.Label {
+                    text: warnPct.locale.percent
+                    Accessible.ignored: true
+                }
             }
         }
 

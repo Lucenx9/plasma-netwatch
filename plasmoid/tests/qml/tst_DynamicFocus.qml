@@ -15,7 +15,11 @@ Item {
     }
     NetWatch.Backend {
         id: monitor
-        function run(cmd, callback) {}
+        property int restartRequests: 0
+        function run(cmd, callback) {
+            if (cmd.endsWith(" restart"))
+                ++restartRequests;
+        }
     }
     NetWatch.FullRepresentation {
         id: popup
@@ -58,18 +62,76 @@ Item {
             Plasmoid.configuration.advancedView = false;
             popup.view = "apps";
         }
-        function focusControl(text) {
-            const first = popup.nextItemInFocusChain();
+        function focusControl(text, container = popup) {
+            const first = container.nextItemInFocusChain();
             let control = first;
             do {
                 if (control.text === text) {
                     control.forceActiveFocus(Qt.TabFocusReason);
                     verify(control.visualFocus);
-                    return;
+                    return control;
                 }
                 control = control.nextItemInFocusChain();
             } while (control !== first);
             fail("Missing control: " + text);
+        }
+
+        function tabTo(text, key) {
+            for (let step = 0; step < 20; ++step) {
+                keyClick(key);
+                const focused = popup.Window.window.activeFocusItem;
+                if (focused?.text === text)
+                    return focused;
+            }
+            fail("Cannot reach control with Tab: " + text);
+        }
+
+        function verifyFocusInViewport(control, viewport) {
+            verify(control.visualFocus);
+            tryVerify(() => {
+                const bounds = control.mapToItem(viewport, 0, 0, control.width, control.height);
+                return bounds.y >= -1 && bounds.y + bounds.height <= viewport.height + 1;
+            }, 300, control.text + " should be visible in the viewport");
+        }
+
+        function test_serviceAvailabilityKeepsFocusVisible() {
+            focusControl("Browser");
+            monitor._latest = null;
+            tryVerify(() => popup.Window.window.activeFocusItem?.text === "Restart Service"
+                && popup.Window.window.activeFocusItem.visible && popup.Window.window.activeFocusItem.visualFocus);
+            const restart = popup.Window.window.activeFocusItem;
+
+            snapshot([{id: "browser", name: "Browser", dl: 1000, ul: 100}], []);
+            tryVerify(() => popup.Window.window.activeFocusItem?.text === "Applications"
+                && popup.Window.window.activeFocusItem.visible && popup.Window.window.activeFocusItem.visualFocus);
+            verify(!restart.activeFocus);
+            const requests = monitor.restartRequests;
+            keyClick(Qt.Key_Space);
+            compare(monitor.restartRequests, requests);
+        }
+
+        function test_restartMovesFocusOffHiddenButton() {
+            monitor._latest = null;
+            const restart = focusControl("Restart Service");
+            monitor.restartRequests = 0;
+            keyClick(Qt.Key_Space);
+            compare(monitor.restartRequests, 1);
+            verify(monitor.waitingForSample);
+            tryVerify(() => popup.Window.window.activeFocusItem?.visible);
+            verify(!restart.activeFocus);
+        }
+
+        function test_enablingAttributionMovesFocusOffHiddenConfigureButton() {
+            const apps = monitor.apps;
+            monitor.live = Object.assign({}, monitor.live, {attribution: "totals", apps: []});
+            const configure = focusControl("Configure monitoring…");
+            snapshot(apps, []);
+            tryVerify(() => popup.Window.window.activeFocusItem?.text === "Applications"
+                && popup.Window.window.activeFocusItem.visible && popup.Window.window.activeFocusItem.visualFocus);
+            verify(!configure.activeFocus);
+            const requests = Plasmoid.configureRequests;
+            keyClick(Qt.Key_Space);
+            compare(Plasmoid.configureRequests, requests);
         }
 
         function test_removedOverviewAppKeepsVisibleFocus() {
@@ -89,7 +151,7 @@ Item {
         function test_overviewScrollsFocusedApplicationIntoView() {
             snapshot(["Browser", "Mail", "Music", "Chat"].map((name, index) =>
                 ({id: name.toLowerCase(), name: name, dl: 1000 - index, ul: 100})), []);
-            const overview = createTemporaryObject(shortOverview, popup.parent);
+            const overview = createTemporaryObject(shortOverview, popup.parent, {height: 180});
             verify(overview !== null);
             verify(waitForPolish(overview));
             const viewport = overview.contentItem;
@@ -105,6 +167,40 @@ Item {
             keyClick(Qt.Key_Backtab);
             compare(focusedRow().text, "Music");
             tryVerify(() => focusedRow().mapToItem(viewport, 0, 0).y >= 0);
+            verifyFocusInViewport(tabTo("View all", Qt.Key_Backtab), viewport);
+        }
+
+        function test_appDetailsScrollToFocusedConnection() {
+            const browser = Object.assign({}, monitor.apps[0], {unknown: true, exe: "/usr/bin/browser",
+                comm: "browser", cmd: "/usr/bin/browser --new-window", user: "demo", started: monitor._now - 300,
+                todayRx: 1000, todayTx: 100, hist: {dl: [500, 1000], ul: [50, 100]}});
+            snapshot([browser], [{id: "c1", app: "browser", host: "example.org", ip: "192.0.2.1",
+                port: 443, proto: "TCP", state: "Established", dl: 100, ul: 10, rx: 100}]);
+            const small = createTemporaryObject(minimumPopup, popup.parent, {width: 400, height: 300});
+            small.openApp("browser");
+            verify(waitForPolish(small.Window.window));
+            verifyFocusInViewport(tabTo("example.org", Qt.Key_Tab), small.contentItem);
+            verifyFocusInViewport(tabTo("Back to Applications", Qt.Key_Backtab), small.contentItem);
+            keyClick(Qt.Key_Escape);
+            compare(small.view, "apps");
+        }
+
+        function test_historyScrollsToFocusedSettings() {
+            const range = {start: monitor._now - 3600, end: monitor._now + 3600,
+                bars: [{t: monitor._now - 3600, rx: 10, tx: 5}, {t: monitor._now, rx: 20, tx: 10}]};
+            monitor.history = {interfaces: [], limit: {enabled: true, used: 50e9, limit: 250e9,
+                end: monitor._now + 86400, warnPercent: 90}, data: {all: {week: range, totals: {
+                    today: {rx: 20, tx: 10}, week: {rx: 30, tx: 15}, month: {rx: 30, tx: 15, start: monitor._now}
+                }}}};
+            try {
+                const small = createTemporaryObject(minimumPopup, popup.parent,
+                    {width: 400, height: 300, view: "history"});
+                verify(waitForPolish(small.Window.window));
+                focusControl("History", small);
+                verifyFocusInViewport(tabTo("Configure History…", Qt.Key_Tab), small.contentItem);
+            } finally {
+                monitor.history = null;
+            }
         }
 
         function test_removedAppDetailConnectionKeepsVisibleFocus() {

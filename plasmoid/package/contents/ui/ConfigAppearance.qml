@@ -172,8 +172,14 @@ SettingsPage {
             onToggled: if (checked) page.cfg_autoScale = true
             QQC2.ButtonGroup.group: scaleGroup
         }
-        RowLayout {
+        GridLayout {
+            Layout.fillWidth: true
+            Layout.maximumWidth: page.maximumHintWidth(20)
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+            columns: width < fixedScale.implicitWidth + fixedMax.implicitWidth + columnSpacing ? 1 : 2
             QQC2.RadioButton {
+                id: fixedScale
                 text: i18n("Fixed maximum (MB/s):")
                 checked: !page.cfg_autoScale
                 onToggled: if (checked) page.cfg_autoScale = false

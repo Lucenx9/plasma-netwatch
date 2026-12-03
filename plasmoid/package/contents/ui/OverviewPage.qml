@@ -7,7 +7,7 @@ import org.kde.plasma.components as PlasmaComponents3
 
 import "Fmt.js" as Fmt
 
-PlasmaComponents3.ScrollView {
+FocusScrollView {
     id: page
     required property var backend
     signal openApp(string id)
@@ -117,14 +117,6 @@ PlasmaComponents3.ScrollView {
                     enabled: !modelData.unattributed
                     activeFocusOnTab: !modelData.unattributed
                     hoverEnabled: !modelData.unattributed
-                    onActiveFocusChanged: {
-                        if (!activeFocus)
-                            return;
-                        const viewport = page.contentItem;
-                        const top = mapToItem(viewport, 0, 0).y;
-                        const bottom = top + Math.min(height, viewport.height);
-                        viewport.contentY += Math.min(top, 0) + Math.max(bottom - viewport.height, 0);
-                    }
                     Keys.onReturnPressed: clicked()
                     Keys.onEnterPressed: clicked()
                     onClicked: if (!modelData.unattributed) page.openApp(modelData.id)
