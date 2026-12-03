@@ -494,8 +494,21 @@ BOOT = btime()
 HZ = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
 
 
+class SocketOwner(NamedTuple):
+    pid: int
+    fd_path: str
+
+
+def socket_inode(fd_path):
+    try:
+        target = os.readlink(fd_path)
+    except OSError:
+        return None
+    return int(target[8:-1]) if target.startswith("socket:[") else None
+
+
 def scan_socket_owners(wanted, unreadable):
-    """Match socket inodes to process IDs for processes the daemon can inspect."""
+    """Find an inspectable process and open descriptor for each socket inode."""
     owners = {}
     for ent in os.scandir("/proc"):
         if not ent.name.isdigit():
@@ -510,14 +523,10 @@ def scan_socket_owners(wanted, unreadable):
             unreadable.add(pid)
             continue
         for fd in fds:
-            try:
-                target = os.readlink(fd_dir + "/" + fd)
-            except OSError:
-                continue
-            if target.startswith("socket:["):
-                ino = int(target[8:-1])
-                if ino in wanted and ino not in owners:
-                    owners[ino] = pid
+            fd_path = fd_dir + "/" + fd
+            ino = socket_inode(fd_path)
+            if ino in wanted and ino not in owners:
+                owners[ino] = SocketOwner(pid, fd_path)
     return owners
 
 
@@ -646,7 +655,9 @@ class DesktopIndex:
 
 
 def unescape_unit(s):
-    return re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), s)
+    # KDE escapes each UTF-8 byte in a desktop ID separately.
+    raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), s.encode("utf-8"))
+    return raw.decode("utf-8", errors="surrogateescape")
 
 
 def scope_app_id(cgroup_text):
@@ -995,7 +1006,7 @@ class Daemon:
         self.missing_conns = {}
         self._scope_credits = {}
         self._pending_tcp_recovery = []
-        self.owner_cache = {}         # inode -> pid
+        self.owner_cache = {}         # inode -> SocketOwner or None
         self.unreadable = set()
         self.unreadable_reset = 0
         self.app_meta = {}
@@ -1395,35 +1406,30 @@ class Daemon:
             row.pop("cgroup")
         return rows
 
+    def refresh_socket_owners(self, inodes, clock):
+        # Retry missed owners and inaccessible processes periodically.
+        if clock >= self.unreadable_reset:
+            self.unreadable.clear()
+            self.owner_cache = {ino: owner for ino, owner in self.owner_cache.items() if owner is not None}
+            self.unreadable_reset = clock + 30
+        for ino in self.owner_cache.keys() - inodes:
+            del self.owner_cache[ino]
+        # A live process can close or reuse its descriptor after a handoff.
+        for ino, owner in list(self.owner_cache.items()):
+            if owner is not None and socket_inode(owner.fd_path) != ino:
+                del self.owner_cache[ino]
+        missing = inodes - self.owner_cache.keys()
+        if missing:
+            found = scan_socket_owners(missing, self.unreadable)
+            self.owner_cache.update(dict.fromkeys(missing) | found)
+
     def sample_sockets(self, start, now, dt):
         cfg = self.cfg
         window = self.sources.sample()
         baseline = self.socket_cfg is None or not window.continuous_tcp
         sample_start = start if self.sources.cgroup_active or not baseline else None
-
-        # Retry missed owners and inaccessible processes periodically.
         clock = time.monotonic()
-        if clock >= self.unreadable_reset:
-            self.unreadable.clear()
-            self.owner_cache = {ino: pid for ino, pid in self.owner_cache.items() if pid is not None}
-            self.unreadable_reset = clock + 30
-        # A socket outlives its owner when it was inherited or passed on
-        # (fork, socket activation): forget owners that have exited so the
-        # inode is looked up again.
-        gone = {pid for pid in set(self.owner_cache.values())
-                if pid is not None and not os.path.exists("/proc/%d" % pid)}
-        if gone:
-            self.owner_cache = {ino: pid for ino, pid in self.owner_cache.items() if pid not in gone}
-        inodes = {s.inode for s in window.sockets if s.inode}
-        missing = inodes - set(self.owner_cache)
-        if missing:
-            self.owner_cache.update(scan_socket_owners(missing, self.unreadable))
-            for ino in missing:
-                self.owner_cache.setdefault(ino, None)
-        for ino in list(self.owner_cache):
-            if ino not in inodes:
-                del self.owner_cache[ino]
-
+        self.refresh_socket_owners({s.inode for s in window.sockets if s.inode}, clock)
         self.desk.refresh()
         self.covered_scopes = self.scope_metadata(window.scope_paths)
         my_uid = os.getuid()
@@ -1452,7 +1458,8 @@ class Daemon:
             key = "%s-%d" % (s.proto, s.inode)
             if key in current:
                 continue
-            pid = self.owner_cache.get(s.inode)
+            owner = self.owner_cache.get(s.inode)
+            pid = owner.pid if owner else None
             info = process_info(pid) if pid else None
             akey = meta = None
             if info:

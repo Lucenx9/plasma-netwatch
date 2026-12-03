@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import socket
 import struct
+import subprocess
 import threading
 import tempfile
 import time
@@ -50,13 +51,22 @@ class SamplingTest(unittest.TestCase):
             "pid": pid, "started": 0, "exe": "/usr/bin/test-app", "comm": "test-app",
             "cmd": "", "cgroup": "", "uid": os.getuid(),
         }))
+        self.scan_proc = nw.scan_socket_owners
         self.scan_owners = self.enterContext(patch.object(
-            nw, "scan_socket_owners", side_effect=lambda wanted, _: {
-                ino: self.owner[ino] for ino in wanted if ino in self.owner
-            },
+            nw, "scan_socket_owners", side_effect=self.scan_fixture_owners,
         ))
         self.netlink = self.enterContext(patch.object(attribution, "netlink_sockets", side_effect=lambda: self.sockets))
         self.cfg = dict(nw.DEFAULT_CONFIG, resolveNames=False)
+
+    def scan_fixture_owners(self, wanted, _):
+        owners = {}
+        for inode in wanted & self.owner.keys():
+            pid = self.owner[inode]
+            fd_path = self.root / f"fd-{pid}-{inode}"
+            if not fd_path.is_symlink():
+                fd_path.symlink_to(f"socket:[{inode}]")
+            owners[inode] = nw.SocketOwner(pid, str(fd_path))
+        return owners
 
     def use_timezone(self, name):
         self.addCleanup(time.tzset)
@@ -1213,12 +1223,29 @@ class SamplingTest(unittest.TestCase):
 
         # pid 7 handed the socket to pid 8 and exited
         self.owner[42] = 8
-        real_exists = os.path.exists
-        self.enterContext(patch.object(nw.os.path, "exists",
-                                       side_effect=lambda p: False if p == "/proc/7" else real_exists(p)))
+        (self.root / "fd-7-42").unlink()
         self.now += 1
         daemon.tick()
         self.assertEqual(self.live()["connections"][0]["pid"], 8)
+
+    def test_socket_owner_is_looked_up_again_while_original_process_is_alive(self):
+        daemon = self.daemon()
+        self.scan_owners.side_effect = self.scan_proc
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
+            fd = connection.fileno()
+            self.sockets = [self.sock(100, inode=os.fstat(fd).st_ino)]
+            daemon.tick()
+            self.assertEqual(self.live()["connections"][0]["pid"], os.getpid())
+
+            with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"],
+                                  stdin=subprocess.PIPE, pass_fds=(fd,)) as worker:
+                try:
+                    connection.close()
+                    self.now += 1
+                    daemon.tick()
+                    self.assertEqual(self.live()["connections"][0]["pid"], worker.pid)
+                finally:
+                    worker.stdin.close()
 
     def test_netlink_recovery_baselines_counters_before_resuming(self):
         daemon = self.daemon()
