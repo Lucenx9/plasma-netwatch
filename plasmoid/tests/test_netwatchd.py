@@ -69,6 +69,19 @@ class ScopeTest(unittest.TestCase):
     def test_escaped(self):
         self.assertEqual(nw.scope_app_id(self.cg("app-org.kde.discover\\x2dnotifier@x.service"))[0], "org.kde.discover-notifier")
 
+    def test_utf8_unit_name_maps_to_desktop_entry(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "Café-Player.desktop").write_text("[Desktop Entry]\nName=Café Player\n", encoding="utf-8")
+        desk = nw.DesktopIndex()
+        with patch.object(nw, "desktop_dirs", return_value=[root]):
+            desk.refresh()
+
+        path = self.cg(r"app-KDE-Caf\xc3\xa9\x2dPlayer@123.service").split(":", 2)[-1]
+        entry, flatpak = nw.desktop_for_scope(path, desk)
+        expected = desk.lookup_id("Café-Player")
+        self.assertIsNotNone(expected)
+        self.assertEqual((entry, flatpak), (expected, False))
+
     def test_no_app(self):
         self.assertEqual(nw.scope_app_id("0::/system.slice/NetworkManager.service"), (None, False))
 
