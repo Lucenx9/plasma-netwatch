@@ -188,7 +188,7 @@ Item {
         function test_historyScrollsToFocusedSettings() {
             const range = {start: monitor._now - 3600, end: monitor._now + 3600,
                 bars: [{t: monitor._now - 3600, rx: 10, tx: 5}, {t: monitor._now, rx: 20, tx: 10}]};
-            monitor.history = {interfaces: [], limit: {enabled: true, used: 50e9, limit: 250e9,
+            monitor.history = {interfaces: [], limit: {enabled: false, used: 50e9, limit: 250e9,
                 end: monitor._now + 86400, warnPercent: 90}, data: {all: {week: range, totals: {
                     today: {rx: 20, tx: 10}, week: {rx: 30, tx: 15}, month: {rx: 30, tx: 15, start: monitor._now}
                 }}}};
@@ -197,7 +197,14 @@ Item {
                     {width: 400, height: 300, view: "history"});
                 verify(waitForPolish(small.Window.window));
                 focusControl("History", small);
-                verifyFocusInViewport(tabTo("Configure History…", Qt.Key_Tab), small.contentItem);
+                const settings = tabTo("Configure History…", Qt.Key_Tab);
+                verifyFocusInViewport(settings, small.contentItem);
+                const previousY = settings.y;
+                monitor.history = Object.assign({}, monitor.history, {
+                    limit: Object.assign({}, monitor.history.limit, {enabled: true})
+                });
+                tryVerify(() => settings.y > previousY);
+                verifyFocusInViewport(settings, small.contentItem);
             } finally {
                 monitor.history = null;
             }

@@ -943,6 +943,22 @@ class SamplingTest(unittest.TestCase):
         daemon = self.daemon(storeDomains=False)
         self.assertEqual(list(daemon.hist.db.execute("SELECT * FROM host_day")), [])
 
+    def test_locked_host_history_at_startup_keeps_sampling_and_retries_purge(self):
+        day = time.strftime("%Y-%m-%d", time.localtime(self.now))
+        app = "exe:/usr/bin/test-app:test-app"
+        hist = nw.History(nw.DB)
+        with closing(hist.db), hist.db:
+            hist.add_hosts(day, {(app, "saved.example"): (30, 0)})
+        with closing(sqlite3.connect(nw.DB)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            daemon = self.daemon(storeDomains=False)
+            self.sockets = [self.sock(100)]
+            daemon.tick()
+            self.assertEqual(self.live()["apps"][0]["domains"], [])
+        self.now += nw.HISTORY_FLUSH_RETRY + 1
+        daemon.tick()
+        self.assertEqual(daemon.hist.hosts_today(day), {})
+
     def test_clear_history_while_stopped_drops_old_snapshots(self):
         self.enterContext(patch.object(nw, "data_dir", return_value=str(self.root)))
         self.enterContext(patch.object(nw, "LOCK", str(self.root / "daemon.lock")))
