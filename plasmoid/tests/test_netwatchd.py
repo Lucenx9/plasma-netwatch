@@ -138,6 +138,29 @@ class IdentifyTest(unittest.TestCase):
         key, meta = nw.identify(self.info(exe="/usr/bin/kmail", comm="kmail"), self.desk, "exe")
         self.assertEqual((key, meta["name"], meta["unknown"]), ("app:org.kde.kmail2", "KMail", False))
 
+    def test_localized_desktop_name(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "Player.desktop").write_text(
+            "[Desktop Entry]\nName=Player\nName[it]=Lettore\nName[sr]=Generic\n"
+            "Name[sr_RS]=Regional\nName[sr@latin]=Latin\nName[sr_RS@latin]=Regional Latin\n",
+            encoding="utf-8")
+        cases = [
+            ({"LANG": "de_DE.UTF-8", "LANGUAGE": "de:it"}, "Lettore"),
+            ({"LANG": "de", "LC_MESSAGES": "sr", "LC_ALL": "it_IT.UTF-8"}, "Lettore"),
+            ({"LANG": "it", "LC_MESSAGES": "sr_RS.UTF-8@latin"}, "Regional Latin"),
+            ({"LANG": "sr_ME.UTF-8@latin"}, "Latin"),
+            ({"LANG": "sr_RS@other"}, "Regional"),
+            ({"LANG": "sr_ME"}, "Generic"),
+            ({"LANG": "it", "LANGUAGE": "de:C:it"}, "Player"),
+            ({"LC_ALL": "C", "LANGUAGE": "it"}, "Player"),
+        ]
+        for env, expected in cases:
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True), \
+                    patch.object(nw, "desktop_dirs", return_value=[root]):
+                desk = nw.DesktopIndex()
+                desk.refresh()
+                self.assertEqual(desk.lookup_id("Player")["name"], expected)
+
     def test_identifies_apps_with_the_same_executable_basename_by_path(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         user, vendor = root / "user", root / "vendor"

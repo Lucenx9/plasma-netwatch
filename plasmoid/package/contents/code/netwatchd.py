@@ -582,15 +582,34 @@ def index_desktop_executable(index, program, entry, hidden):
             index[alias] = (priority, entry)
 
 
+def desktop_locale_variants(locale):
+    name, separator, modifier = locale.partition("@")
+    region = name.partition(".")[0]
+    language = region.partition("_")[0]
+    suffix = separator + modifier
+    return dict.fromkeys((region + suffix, region, language + suffix, language))
+
+
+def desktop_name_locales():
+    messages = os.getenv("LC_ALL") or os.getenv("LC_MESSAGES") or os.getenv("LANG") or "C"
+    if messages.partition(".")[0] in ("C", "POSIX"):
+        return []
+    candidates = []
+    for locale in filter(None, (os.getenv("LANGUAGE") or messages).split(":")):
+        variants = desktop_locale_variants(locale)
+        if variants.keys() & {"C", "POSIX"}:
+            break
+        candidates.extend(variants)
+    return candidates
+
+
 class DesktopIndex:
     def __init__(self):
         self.by_id = {}
         self.by_exec = {}
         self.by_wmclass = {}
         self.loaded = 0
-        lang = (os.environ.get("LANGUAGE") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or "")
-        lang = lang.split(":")[0].split(".")[0]
-        self.langs = [x for x in (lang, lang.split("_")[0]) if x and x not in ("C", "POSIX")]
+        self.langs = desktop_name_locales()
 
     def refresh(self):
         if time.time() - self.loaded < 300:
@@ -984,9 +1003,6 @@ class Daemon:
         self.cfg = load_config()
         self.cfg_mtime = self._mtime(CONFIG)
         self.hist = History(DB)
-        if not self.cfg["storeDomains"]:
-            with self.hist.db:
-                self.hist.delete_hosts()
         self.res = Resolver()
         self.netname = NetName()
         self.desk = DesktopIndex()
@@ -1021,16 +1037,18 @@ class Daemon:
         self.pend_kinds = {}
         self.pend_app = collections.defaultdict(dict)
         self.pend_host = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0]))
-        self.pend_delete_hosts = False
+        self.pend_delete_hosts = not self.cfg["storeDomains"]
         self.next_history_flush = None
         self.minute = None
         self.last_history = 0
         self.last_history_attempt = -math.inf
         self.last_rollup = -math.inf
         self.stop = threading.Event()
-        self._load_today(self.started)
         # A writer lock must not hold up the live sampling loop.
         self.hist.db.execute("PRAGMA busy_timeout=100")
+        if self.pend_delete_hosts:
+            self.try_history_flush(time.monotonic())
+        self._load_today(self.started)
 
     @staticmethod
     def _mtime(p):
