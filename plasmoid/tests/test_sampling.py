@@ -47,7 +47,6 @@ class SamplingTest(unittest.TestCase):
         self.enterContext(patch.object(nw, "default_route_iface", return_value=None))
         self.enterContext(patch.object(nw, "Resolver"))
         self.enterContext(patch.object(nw.DesktopIndex, "refresh"))
-        self.original_proc_get = nw.ProcInfo.get
         self.enterContext(patch.object(nw.ProcInfo, "get", side_effect=lambda pid: {
             "pid": pid, "started": 0, "exe": "/usr/bin/test-app", "comm": "test-app",
             "cmd": "", "cgroup": "", "uid": os.getuid(),
@@ -279,6 +278,7 @@ class SamplingTest(unittest.TestCase):
 
         with closing(sqlite3.connect(nw.DB, check_same_thread=False)) as writer:
             writer.execute("BEGIN IMMEDIATE")
+            # Hold the lock past the live sampling timeout, then release it during shutdown.
             release = threading.Timer(0.3, writer.rollback)
             release.start()
             try:
@@ -291,9 +291,8 @@ class SamplingTest(unittest.TestCase):
 
     def test_non_utf8_executable_keeps_interface_app_and_host_history(self):
         daemon = self.daemon(storeDomains=True)
-        with patch.object(os, "readlink", return_value=os.fsdecode(b"/bin/music-\xff")):
-            info = self.original_proc_get(daemon.procs, os.getpid())
-        info["cgroup"] = ""
+        info = daemon.procs.get(7)
+        info["exe"] = os.fsdecode(b"/bin/music-\xff")
         nw.ProcInfo.get.side_effect = lambda pid: info
         for elapsed, rx in [(0, 0), (1, 500), (60, 500)]:
             self.now += elapsed

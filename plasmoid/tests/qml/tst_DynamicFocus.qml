@@ -148,12 +148,17 @@ Item {
             verify(popup.Window.window.activeFocusItem.visualFocus);
         }
 
-        function test_overviewScrollsFocusedApplicationIntoView() {
+        function createShortOverview() {
             snapshot(["Browser", "Mail", "Music", "Chat"].map((name, index) =>
                 ({id: name.toLowerCase(), name: name, dl: 1000 - index, ul: 100})), []);
             const overview = createTemporaryObject(shortOverview, popup.parent, {height: 180});
             verify(overview !== null);
             verify(waitForPolish(overview));
+            return overview;
+        }
+
+        function test_overviewScrollsFocusedApplicationIntoView() {
+            const overview = createShortOverview();
             const viewport = overview.contentItem;
             overview.forceActiveFocus(Qt.TabFocusReason);
             const row = overview.nextItemInFocusChain();
@@ -171,11 +176,8 @@ Item {
         }
 
         function test_focusedAppStaysInViewWhenRatesChangeOrder() {
-            const apps = ["Browser", "Mail", "Music", "Chat"].map((name, index) =>
-                ({id: name.toLowerCase(), name: name, dl: 1000 - index, ul: 100}));
-            snapshot(apps, []);
-            const overview = createTemporaryObject(shortOverview, popup.parent, {height: 180});
-            verify(waitForPolish(overview));
+            const overview = createShortOverview();
+            const apps = monitor.apps;
             const row = focusControl("Browser", overview);
             verifyFocusInViewport(row, overview.contentItem);
             const previousY = row.y;

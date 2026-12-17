@@ -43,6 +43,11 @@ Item {
         name: "PopupEscape"
         when: windowShown
 
+        function snapshot(overrides = {}) {
+            monitor._latest = Object.assign({ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0}, overrides);
+            monitor.live = monitor._latest;
+        }
+
         function activateControl(start, text) {
             let link = start.nextItemInFocusChain();
             while (link !== start && link.text !== text)
@@ -120,8 +125,7 @@ Item {
             const previous = monitor._latest;
             const previousLive = monitor.live;
             Plasmoid.configuration.advancedView = false;
-            monitor._latest = { ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0 };
-            monitor.live = monitor._latest;
+            snapshot();
             try {
                 host.escapeReachedHost = false;
                 keyboardTrigger.forceActiveFocus(Qt.TabFocusReason);
@@ -144,12 +148,9 @@ Item {
             const previous = monitor._latest;
             const previousLive = monitor.live;
             Plasmoid.configuration.advancedView = false;
-            monitor._latest = {
-                ts: monitor._now, interval: 1, attribution: "app",
-                dl: 0, ul: 0,
+            snapshot({
                 apps: [{ id: "browser", name: "Browser", dl: 0, ul: 0 }]
-            };
-            monitor.live = monitor._latest;
+            });
             try {
                 keyboardTrigger.forceActiveFocus(Qt.TabFocusReason);
                 popup.openApp("browser");
@@ -157,8 +158,7 @@ Item {
                 compare(oldBackButton.text, "Back to Applications");
                 verify(oldBackButton.visualFocus);
 
-                monitor._latest = { ts: monitor._now, interval: 1, attribution: "totals", dl: 0, ul: 0 };
-                monitor.live = monitor._latest;
+                snapshot({attribution: "totals"});
                 verify(!oldBackButton.visible);
                 tryVerify(() => host.Window.window.activeFocusItem?.visualFocus
                     && host.Window.window.activeFocusItem.visible, 250, "The visible back button should have keyboard focus");
@@ -178,12 +178,10 @@ Item {
             Plasmoid.configuration.advancedView = false;
             const previous = monitor._latest;
             const previousLive = monitor.live;
-            monitor._latest = {
-                ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0,
+            snapshot({
                 apps: [{ id: "browser", name: "Browser", dl: 0, ul: 0 }],
                 connections: [{ id: "one", app: "browser", host: "example.org", since: monitor._now }]
-            };
-            monitor.live = monitor._latest;
+            });
             try {
                 popup.openApp("browser");
                 activateControl(host.Window.window.activeFocusItem, "View all");
@@ -202,11 +200,9 @@ Item {
             Plasmoid.configuration.advancedView = false;
             const previous = monitor._latest;
             const previousLive = monitor.live;
-            monitor._latest = {
-                ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0,
+            snapshot({
                 apps: [{ id: "browser", name: "Browser", dl: 0, ul: 0 }]
-            };
-            monitor.live = monitor._latest;
+            });
             try {
                 popup.view = "overview";
                 popup.forceActiveFocus();
@@ -226,8 +222,7 @@ Item {
             const previous = monitor._latest;
             const previousLive = monitor.live;
             Plasmoid.configuration.advancedView = false;
-            monitor._latest = { ts: monitor._now, interval: 1, attribution: "totals", dl: 0, ul: 0 };
-            monitor.live = monitor._latest;
+            snapshot({attribution: "totals"});
             try {
                 compare(findChild(popup, "popupStatus").text, "Interface totals only");
                 for (const view of ["overview", "apps", "conns"]) {
@@ -250,8 +245,7 @@ Item {
             Plasmoid.configuration.advancedView = false;
             const previous = monitor._latest;
             const previousLive = monitor.live;
-            monitor._latest = { ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0, connections: [] };
-            monitor.live = monitor._latest;
+            snapshot({connections: []});
             applet.expanded = false;
             try {
                 popup.view = "conns";
