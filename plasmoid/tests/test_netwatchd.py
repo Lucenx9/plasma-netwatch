@@ -82,6 +82,16 @@ class ScopeTest(unittest.TestCase):
         self.assertIsNotNone(expected)
         self.assertEqual((entry, flatpak), (expected, False))
 
+    def test_non_utf8_scope_matches_a_storable_desktop_id(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / os.fsdecode(b"music-\xff.desktop")).write_text("[Desktop Entry]\nName=Music\n")
+        desk = nw.DesktopIndex()
+        with patch.object(nw, "desktop_dirs", return_value=[root]):
+            desk.refresh()
+        entry, _ = nw.desktop_for_scope(self.cg(r"app-KDE-music\x2d\xff@1.service"), desk)
+        self.assertEqual(entry["name"], "Music")
+        self.assertEqual(entry["id"], r"music-\xff")
+
     def test_no_app(self):
         self.assertEqual(nw.scope_app_id("0::/system.slice/NetworkManager.service"), (None, False))
 

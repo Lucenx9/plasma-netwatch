@@ -44,6 +44,7 @@ import sys
 import threading
 import time
 from contextlib import closing, suppress
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -603,6 +604,12 @@ def desktop_name_locales():
     return candidates
 
 
+def filesystem_text(path):
+    # Linux filenames can contain arbitrary bytes. SQLite TEXT cannot store
+    # the surrogate characters Python uses to round-trip those bytes.
+    return os.fsencode(path).decode("utf-8", errors="backslashreplace")
+
+
 class DesktopIndex:
     def __init__(self):
         self.by_id = {}
@@ -637,7 +644,7 @@ class DesktopIndex:
             for path in Path(d).rglob("*.desktop"):
                 fields = self._parse(path)
                 if fields is not None:
-                    did = str(path.relative_to(d))[:-8].replace("/", "-")
+                    did = filesystem_text(path.relative_to(d))[:-8].replace("/", "-")
                     # Index aliases in directory order after resolving overrides.
                     entries.pop(did, None)
                     entries[did] = fields
@@ -675,8 +682,8 @@ class DesktopIndex:
 
 def unescape_unit(s):
     # KDE escapes each UTF-8 byte in a desktop ID separately.
-    raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), s.encode("utf-8"))
-    return raw.decode("utf-8", errors="surrogateescape")
+    raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), os.fsencode(s))
+    return filesystem_text(raw)
 
 
 def scope_app_id(cgroup_text):
@@ -731,7 +738,7 @@ class ProcInfo:
         start = int(fields[19])
         comm = stat[stat.find("(") + 1:rp]
         try:
-            exe = os.readlink("/proc/%d/exe" % pid)
+            exe = filesystem_text(os.readlink("/proc/%d/exe" % pid))
         except OSError:
             exe = None
         hit = self.cache.get(pid)
@@ -748,7 +755,7 @@ class ProcInfo:
         except OSError:
             info["cmd"] = ""
         try:
-            with open("/proc/%d/cgroup" % pid) as f:
+            with open("/proc/%d/cgroup" % pid, errors="surrogateescape") as f:
                 info["cgroup"] = f.read()
         except OSError:
             info["cgroup"] = ""
@@ -956,8 +963,7 @@ class History:
 
 
 def local_midnight(ts):
-    t = time.localtime(ts)
-    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1)))
+    return add_days(ts, 0)
 
 
 def local_hour(ts):
@@ -967,11 +973,14 @@ def local_hour(ts):
 
 def add_days(ts, n):
     t = time.localtime(ts)
-    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday + n, 0, 0, 0, 0, 0, -1)))
+    # A fresh datetime selects the first midnight when clocks repeat it.
+    midnight = datetime(t.tm_year, t.tm_mon, t.tm_mday) + timedelta(days=n)
+    return int(midnight.timestamp())
 
 
 def month_start(year, month, day=1):
-    return int(time.mktime((year + (month - 1) // 12, (month - 1) % 12 + 1, day, 0, 0, 0, 0, 0, -1)))
+    year_offset, month_index = divmod(month - 1, 12)
+    return int(datetime(year + year_offset, month_index + 1, day).timestamp())
 
 
 def cycle_bounds(now, day):
@@ -1811,6 +1820,9 @@ class Daemon:
             self.sources.reset(disconnect=True)
             self.sample_final_interfaces()
         finally:
+            # There is no next sample to retry a busy writer. Leave time for
+            # the restart command to observe shutdown within its three seconds.
+            self.hist.db.execute("PRAGMA busy_timeout=2000")
             self.flush()
         log("netwatchd stopped")
 
