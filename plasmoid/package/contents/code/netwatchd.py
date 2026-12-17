@@ -100,6 +100,7 @@ DEFAULT_CONFIG = {
 IDLE_EXIT = 900  # exit when no widget touched the heartbeat for 15 min
 SOCKET_BASELINE_TTL = 60
 HISTORY_FLUSH_RETRY = 5
+SHUTDOWN_BUSY_TIMEOUT_MS = 2000
 
 
 def ensure_dirs():
@@ -604,12 +605,6 @@ def desktop_name_locales():
     return candidates
 
 
-def filesystem_text(path):
-    # Linux filenames can contain arbitrary bytes. SQLite TEXT cannot store
-    # the surrogate characters Python uses to round-trip those bytes.
-    return os.fsencode(path).decode("utf-8", errors="backslashreplace")
-
-
 class DesktopIndex:
     def __init__(self):
         self.by_id = {}
@@ -644,7 +639,7 @@ class DesktopIndex:
             for path in Path(d).rglob("*.desktop"):
                 fields = self._parse(path)
                 if fields is not None:
-                    did = filesystem_text(path.relative_to(d))[:-8].replace("/", "-")
+                    did = str(path.relative_to(d))[:-8].replace("/", "-")
                     # Index aliases in directory order after resolving overrides.
                     entries.pop(did, None)
                     entries[did] = fields
@@ -683,7 +678,7 @@ class DesktopIndex:
 def unescape_unit(s):
     # KDE escapes each UTF-8 byte in a desktop ID separately.
     raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), os.fsencode(s))
-    return filesystem_text(raw)
+    return os.fsdecode(raw)
 
 
 def scope_app_id(cgroup_text):
@@ -738,7 +733,7 @@ class ProcInfo:
         start = int(fields[19])
         comm = stat[stat.find("(") + 1:rp]
         try:
-            exe = filesystem_text(os.readlink("/proc/%d/exe" % pid))
+            exe = os.readlink("/proc/%d/exe" % pid)
         except OSError:
             exe = None
         hit = self.cache.get(pid)
@@ -818,6 +813,29 @@ def desktop_for_scope(path, desk):
     return entry, flatpak
 
 
+def display_path(path):
+    if not path or path.isascii():
+        return path
+    return path.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="backslashreplace")
+
+
+def application_key(kind, identity):
+    # Python's sqlite3 cannot bind surrogate escapes from Linux filenames.
+    # Keep raw bytes distinct from a literal escape sequence in a UTF-8 name.
+    try:
+        identity.encode("utf-8")
+    except UnicodeEncodeError:
+        return kind + "-bytes:" + identity.encode("utf-8", errors="surrogateescape").hex()
+    return kind + ":" + identity
+
+
+def desktop_identity(entry, flatpak):
+    return application_key("app", entry["id"]), {
+        "name": display_path(entry["name"]), "icon": display_path(entry["icon"]),
+        "desktopId": display_path(entry["id"]), "flatpak": flatpak, "unknown": False,
+    }
+
+
 def identify(info, desk, unknown_mode):
     """Return (key, meta) for a process."""
     entry, flatpak = desktop_for_scope(info["cgroup"], desk)
@@ -829,8 +847,7 @@ def identify(info, desk, unknown_mode):
         entry = (desk.by_exec.get(path, desk.by_exec.get(base))
                  or desk.by_exec.get(info["comm"]) or desk.by_wmclass.get(info["comm"].lower()))
     if entry is not None:
-        return "app:" + entry["id"], {"name": entry["name"], "icon": entry["icon"], "unknown": False,
-                                      "flatpak": flatpak, "desktopId": entry["id"]}
+        return desktop_identity(entry, flatpak)
     if unknown_mode == "hide":
         return None, None
     if unknown_mode == "group":
@@ -843,8 +860,8 @@ def identify(info, desk, unknown_mode):
         script = interpreter_target(base, args)
         if script:
             name = "%s (%s)" % (name, os.path.basename(script))
-    return "exe:" + (exe or info["comm"]) + ":" + name, {"name": name, "icon": "application-x-executable",
-                                                          "unknown": True, "flatpak": flatpak}
+    key = application_key("exe", (exe or info["comm"]) + ":" + name)
+    return key, {"name": display_path(name), "icon": "application-x-executable", "unknown": True, "flatpak": flatpak}
 
 # --------------------------------------------------------------------------
 # History database
@@ -1309,8 +1326,7 @@ class Daemon:
         for cg, path in paths.items():
             entry, flatpak = desktop_for_scope(path, self.desk)
             if entry:
-                scopes[cg] = ("app:" + entry["id"], {"name": entry["name"], "icon": entry["icon"],
-                              "desktopId": entry["id"], "flatpak": flatpak, "unknown": False})
+                scopes[cg] = desktop_identity(entry, flatpak)
         self.indexed_paths = paths
         self.indexed_desktops = self.desk.loaded
         return scopes
@@ -1512,7 +1528,7 @@ class Daemon:
                 "dl": drx / dt, "ul": dtx / dt, "rx": s.rx, "tx": s.tx, "since": first,
                 "sinceApprox": first <= self.started + 1, "uid": s.uid,
                 "user": self.procs.user(s.uid) if s.uid != my_uid else None,
-                "pid": pid if info else None, "exe": info.get("exe") if info else None,
+                "pid": pid if info else None, "exe": display_path(info.get("exe")) if info else None,
                 "app": akey, "appName": meta["name"] if meta else None, "icon": meta["icon"] if meta else None,
                 "tuple": tup, "cgroup": s.cgroup if s.uid == my_uid else None,
             }
@@ -1574,7 +1590,7 @@ class Daemon:
             main = infos[0] if infos else None
             # remembered for when the app only has closed connections left
             if main:
-                meta["last"] = {"pid": main["pid"], "exe": main.get("exe"), "cmd": main.get("cmd"),
+                meta["last"] = {"pid": main["pid"], "exe": display_path(main.get("exe")), "cmd": main.get("cmd"),
                                 "comm": main["comm"], "user": self.procs.user(main["uid"]), "started": main["started"]}
             doms = sorted(self.host_today[akey].items(), key=lambda kv: -kv[1])[:5]
             apps.append({
@@ -1822,7 +1838,7 @@ class Daemon:
         finally:
             # There is no next sample to retry a busy writer. Leave time for
             # the restart command to observe shutdown within its three seconds.
-            self.hist.db.execute("PRAGMA busy_timeout=2000")
+            self.hist.db.execute(f"PRAGMA busy_timeout={SHUTDOWN_BUSY_TIMEOUT_MS}")
             self.flush()
         log("netwatchd stopped")
 

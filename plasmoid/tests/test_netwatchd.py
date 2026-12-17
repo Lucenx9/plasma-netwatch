@@ -88,9 +88,11 @@ class ScopeTest(unittest.TestCase):
         desk = nw.DesktopIndex()
         with patch.object(nw, "desktop_dirs", return_value=[root]):
             desk.refresh()
-        entry, _ = nw.desktop_for_scope(self.cg(r"app-KDE-music\x2d\xff@1.service"), desk)
-        self.assertEqual(entry["name"], "Music")
-        self.assertEqual(entry["id"], r"music-\xff")
+        scope = self.cg(r"app-KDE-music\x2d\xff@1.service")
+        key, meta = nw.identify({"cgroup": scope, "comm": "music"}, desk, "hide")
+        self.assertEqual(meta["name"], "Music")
+        self.assertNotEqual(key, r"app:music-\xff")
+        key.encode("utf-8")
 
     def test_no_app(self):
         self.assertEqual(nw.scope_app_id("0::/system.slice/NetworkManager.service"), (None, False))
@@ -147,6 +149,32 @@ class IdentifyTest(unittest.TestCase):
     def test_by_exec(self):
         key, meta = nw.identify(self.info(exe="/usr/bin/kmail", comm="kmail"), self.desk, "exe")
         self.assertEqual((key, meta["name"], meta["unknown"]), ("app:org.kde.kmail2", "KMail", False))
+
+    def test_alias_points_to_non_utf8_executable(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        target = root / os.fsdecode(b"music-\xff")
+        target.touch(mode=0o755)
+        (root / "player").symlink_to(target)
+        (root / "Music.desktop").write_text(f"[Desktop Entry]\nName=Music\nExec={root}/player\n")
+        with patch.object(nw, "desktop_dirs", return_value=[root]):
+            desk = nw.DesktopIndex()
+            desk.refresh()
+        with patch.object(os, "readlink", return_value=str(target)):
+            info = nw.ProcInfo().get(os.getpid())
+        info["cgroup"] = ""
+        key, _ = nw.identify(info, desk, "hide")
+        self.assertEqual(key, "app:Music")
+
+    def test_non_utf8_executable_and_literal_escape_have_distinct_history(self):
+        keys = []
+        for path in (b"/bin/music-\xff", rb"/bin/music-\xff"):
+            with patch.object(os, "readlink", return_value=os.fsdecode(path)):
+                info = nw.ProcInfo().get(os.getpid())
+            info["cgroup"] = ""
+            key, _ = nw.identify(info, self.desk, "exe")
+            keys.append(key)
+        self.assertNotEqual(*keys)
+        self.assertEqual(keys[1], r"exe:/bin/music-\xff:music-\xff")
 
     def test_localized_desktop_name(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

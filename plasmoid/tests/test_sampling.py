@@ -47,7 +47,7 @@ class SamplingTest(unittest.TestCase):
         self.enterContext(patch.object(nw, "default_route_iface", return_value=None))
         self.enterContext(patch.object(nw, "Resolver"))
         self.enterContext(patch.object(nw.DesktopIndex, "refresh"))
-        self.proc_get = nw.ProcInfo.get
+        self.original_proc_get = nw.ProcInfo.get
         self.enterContext(patch.object(nw.ProcInfo, "get", side_effect=lambda pid: {
             "pid": pid, "started": 0, "exe": "/usr/bin/test-app", "comm": "test-app",
             "cmd": "", "cgroup": "", "uid": os.getuid(),
@@ -292,7 +292,7 @@ class SamplingTest(unittest.TestCase):
     def test_non_utf8_executable_keeps_interface_app_and_host_history(self):
         daemon = self.daemon(storeDomains=True)
         with patch.object(os, "readlink", return_value=os.fsdecode(b"/bin/music-\xff")):
-            info = self.proc_get(daemon.procs, os.getpid())
+            info = self.original_proc_get(daemon.procs, os.getpid())
         info["cgroup"] = ""
         nw.ProcInfo.get.side_effect = lambda pid: info
         for elapsed, rx in [(0, 0), (1, 500), (60, 500)]:
@@ -1215,7 +1215,7 @@ class SamplingTest(unittest.TestCase):
         self.now = timestamp(2026, 10, 25, 12)
         daemon = self.daemon(attribution="totals", cycleDay=25)
         daemon.hist.add_traffic(first + 60, {"test-ethernet": (777, 0)})
-        daemon.hist.add_traffic(first + 3660, {"test-ethernet": (222, 0)})
+        daemon.hist.add_traffic(first + 3600 + 60, {"test-ethernet": (222, 0)})
         daemon.hist.commit()
 
         daemon.write_history(self.now)
