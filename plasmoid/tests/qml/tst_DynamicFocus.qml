@@ -170,6 +170,46 @@ Item {
             verifyFocusInViewport(tabTo("View all", Qt.Key_Backtab), viewport);
         }
 
+        function test_focusedAppStaysInViewWhenRatesChangeOrder() {
+            const apps = ["Browser", "Mail", "Music", "Chat"].map((name, index) =>
+                ({id: name.toLowerCase(), name: name, dl: 1000 - index, ul: 100}));
+            snapshot(apps, []);
+            const overview = createTemporaryObject(shortOverview, popup.parent, {height: 180});
+            verify(waitForPolish(overview));
+            const row = focusControl("Browser", overview);
+            verifyFocusInViewport(row, overview.contentItem);
+            const previousY = row.y;
+            snapshot([Object.assign({}, apps[0], {dl: 0}), ...apps.slice(1)], []);
+            tryVerify(() => row.y > previousY);
+            verifyFocusInViewport(row, overview.contentItem);
+        }
+
+        function test_hiddenViewAllReturnsFocus_data() {
+            return [{tag: "overview", view: "overview", target: "Overview"},
+                    {tag: "connections", view: "app", target: "Back to Applications"}];
+        }
+
+        function test_hiddenViewAllReturnsFocus(data) {
+            if (data.view === "app") {
+                snapshot(monitor.apps, [{id: "c1", app: "browser", ip: "192.0.2.1",
+                    port: 443, proto: "TCP", state: "Established", dl: 100, ul: 10, rx: 100}]);
+                popup.openApp("browser");
+            } else {
+                popup.view = "overview";
+            }
+            verify(waitForPolish(popup.Window.window));
+            const link = focusControl("View all");
+            snapshot([], []);
+            tryVerify(() => !link.visible && !link.activeFocus);
+            const focused = popup.Window.window.activeFocusItem;
+            compare(focused.text, data.target);
+            verify(focused.visible && focused.visualFocus);
+            if (data.view === "app") {
+                keyClick(Qt.Key_Escape);
+                compare(popup.view, "apps");
+            }
+        }
+
         function test_appDetailsScrollToFocusedConnection() {
             const browser = Object.assign({}, monitor.apps[0], {unknown: true, exe: "/usr/bin/browser",
                 comm: "browser", cmd: "/usr/bin/browser --new-window", user: "demo", started: monitor._now - 300,

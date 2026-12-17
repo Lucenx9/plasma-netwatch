@@ -28,4 +28,13 @@ PlasmaComponents3.ScrollView {
         target: view.Window.window
         function onActiveFocusItemChanged() { Qt.callLater(view.revealFocusedControl); }
     }
+
+    // A snapshot can reorder rows without changing the focused item.
+    Connections {
+        target: view.activeFocus ? view.Window.window?.activeFocusItem ?? null : null
+        function onYChanged() {
+            if (target?.visualFocus)
+                Qt.callLater(view.revealFocusedControl);
+        }
+    }
 }

@@ -99,6 +99,7 @@ FocusScrollView {
                 title: i18n("Top applications")
                 link: page.backend.apps.length ? i18n("View all") : ""
                 onLinkActivated: page.showApps()
+                onFocusFallback: reason => page.restoreTabFocus(reason)
                 Layout.bottomMargin: Kirigami.Units.smallSpacing
             }
 

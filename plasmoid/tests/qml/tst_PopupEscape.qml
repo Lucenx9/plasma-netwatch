@@ -120,7 +120,7 @@ Item {
             const previous = monitor._latest;
             const previousLive = monitor.live;
             Plasmoid.configuration.advancedView = false;
-            monitor._latest = { ts: monitor._now, interval: 1, attribution: "app" };
+            monitor._latest = { ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0 };
             monitor.live = monitor._latest;
             try {
                 host.escapeReachedHost = false;
@@ -179,7 +179,7 @@ Item {
             const previous = monitor._latest;
             const previousLive = monitor.live;
             monitor._latest = {
-                ts: monitor._now, interval: 1, attribution: "app",
+                ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0,
                 apps: [{ id: "browser", name: "Browser", dl: 0, ul: 0 }],
                 connections: [{ id: "one", app: "browser", host: "example.org", since: monitor._now }]
             };
@@ -203,7 +203,7 @@ Item {
             const previous = monitor._latest;
             const previousLive = monitor.live;
             monitor._latest = {
-                ts: monitor._now, interval: 1, attribution: "app",
+                ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0,
                 apps: [{ id: "browser", name: "Browser", dl: 0, ul: 0 }]
             };
             monitor.live = monitor._latest;
@@ -226,7 +226,7 @@ Item {
             const previous = monitor._latest;
             const previousLive = monitor.live;
             Plasmoid.configuration.advancedView = false;
-            monitor._latest = { ts: monitor._now, interval: 1, attribution: "totals" };
+            monitor._latest = { ts: monitor._now, interval: 1, attribution: "totals", dl: 0, ul: 0 };
             monitor.live = monitor._latest;
             try {
                 compare(findChild(popup, "popupStatus").text, "Interface totals only");
@@ -250,7 +250,7 @@ Item {
             Plasmoid.configuration.advancedView = false;
             const previous = monitor._latest;
             const previousLive = monitor.live;
-            monitor._latest = { ts: monitor._now, interval: 1, attribution: "app", connections: [] };
+            monitor._latest = { ts: monitor._now, interval: 1, attribution: "app", dl: 0, ul: 0, connections: [] };
             monitor.live = monitor._latest;
             applet.expanded = false;
             try {
