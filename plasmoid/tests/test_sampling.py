@@ -268,6 +268,44 @@ class SamplingTest(unittest.TestCase):
         self.assertEqual(daemon.hist.rows(midnight - 60, midnight + 60),
                          [(midnight, "test-ethernet", 100, 20)])
 
+    def test_shutdown_preserves_pending_traffic_after_a_short_writer_lock(self):
+        daemon = self.daemon(attribution="totals")
+        self.ifaces = {"test-ethernet": (0, 0)}
+        daemon.tick()
+        self.now += 1
+        self.ifaces = {"test-ethernet": (1500, 20)}
+        daemon.stop.set()
+
+        with closing(sqlite3.connect(nw.DB, check_same_thread=False)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            # Hold the lock past the live sampling timeout, then release it during shutdown.
+            release = threading.Timer(0.3, writer.rollback)
+            release.start()
+            try:
+                daemon.run()
+            finally:
+                release.join()
+
+        self.assertEqual(daemon.hist.rows(self.now - 60, self.now + 1),
+                         [(self.now // 60 * 60, "test-ethernet", 1500, 20)])
+
+    def test_non_utf8_executable_keeps_interface_app_and_host_history(self):
+        daemon = self.daemon(storeDomains=True)
+        info = daemon.procs.get(7)
+        info["exe"] = os.fsdecode(b"/bin/music-\xff")
+        nw.ProcInfo.get.side_effect = lambda pid: info
+        for elapsed, rx in [(0, 0), (1, 500), (60, 500)]:
+            self.now += elapsed
+            self.sockets = [self.sock(rx)]
+            self.ifaces = {"test-ethernet": (rx, 0)}
+            daemon.tick()
+
+        app = self.live()["apps"][0]
+        self.assertEqual(self.live()["ts"], self.now)
+        self.assertEqual(daemon.hist.rows(0, self.now + 1)[0][2], 500)
+        self.assertEqual(daemon.hist.app_today(daemon.day)[app["id"]], (500, 0))
+        self.assertEqual(daemon.hist.hosts_today(daemon.day)[app["id"]]["8.8.8.8"], 500)
+
     def test_final_sample_failure_preserves_pending_history(self):
         daemon = self.daemon(attribution="totals")
         self.ifaces = {"test-ethernet": (100, 10)}
@@ -1169,6 +1207,23 @@ class SamplingTest(unittest.TestCase):
                 self.assertEqual((chart["start"], chart["end"]), (start, end))
                 self.assertEqual([bar["t"] for bar in chart["bars"]], list(range(start, end, 3600)))
                 self.assertEqual([bar["rx"] for bar in chart["bars"]], [1] * hours)
+
+    def test_repeated_midnight_counts_both_hours_in_the_day_and_billing_cycle(self):
+        self.use_timezone("Atlantic/Azores")
+        first = timestamp(2026, 10, 24, 23) + 3600
+        self.now = timestamp(2026, 10, 25, 12)
+        daemon = self.daemon(attribution="totals", cycleDay=25)
+        daemon.hist.add_traffic(first + 60, {"test-ethernet": (777, 0)})
+        daemon.hist.add_traffic(first + 3600 + 60, {"test-ethernet": (222, 0)})
+        daemon.hist.commit()
+
+        daemon.write_history(self.now)
+
+        data = self.history()["data"]["all"]
+        self.assertEqual(len(data["day"]["bars"]), 25)
+        self.assertEqual([bar["rx"] for bar in data["day"]["bars"][:2]], [777, 222])
+        self.assertEqual(data["totals"]["today"]["rx"], 999)
+        self.assertEqual(self.history()["limit"]["used"], 999)
 
     def test_hourly_rollup_keeps_local_midnight_boundary(self):
         self.use_timezone("Asia/Kolkata")

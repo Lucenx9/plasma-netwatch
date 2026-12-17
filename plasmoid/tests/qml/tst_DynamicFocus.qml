@@ -148,12 +148,17 @@ Item {
             verify(popup.Window.window.activeFocusItem.visualFocus);
         }
 
-        function test_overviewScrollsFocusedApplicationIntoView() {
+        function createShortOverview() {
             snapshot(["Browser", "Mail", "Music", "Chat"].map((name, index) =>
                 ({id: name.toLowerCase(), name: name, dl: 1000 - index, ul: 100})), []);
             const overview = createTemporaryObject(shortOverview, popup.parent, {height: 180});
             verify(overview !== null);
             verify(waitForPolish(overview));
+            return overview;
+        }
+
+        function test_overviewScrollsFocusedApplicationIntoView() {
+            const overview = createShortOverview();
             const viewport = overview.contentItem;
             overview.forceActiveFocus(Qt.TabFocusReason);
             const row = overview.nextItemInFocusChain();
@@ -168,6 +173,43 @@ Item {
             compare(focusedRow().text, "Music");
             tryVerify(() => focusedRow().mapToItem(viewport, 0, 0).y >= 0);
             verifyFocusInViewport(tabTo("View all", Qt.Key_Backtab), viewport);
+        }
+
+        function test_focusedAppStaysInViewWhenRatesChangeOrder() {
+            const overview = createShortOverview();
+            const apps = monitor.apps;
+            const row = focusControl("Browser", overview);
+            verifyFocusInViewport(row, overview.contentItem);
+            const previousY = row.y;
+            snapshot([Object.assign({}, apps[0], {dl: 0}), ...apps.slice(1)], []);
+            tryVerify(() => row.y > previousY);
+            verifyFocusInViewport(row, overview.contentItem);
+        }
+
+        function test_hiddenViewAllReturnsFocus_data() {
+            return [{tag: "overview", view: "overview", target: "Overview"},
+                    {tag: "connections", view: "app", target: "Back to Applications"}];
+        }
+
+        function test_hiddenViewAllReturnsFocus(data) {
+            if (data.view === "app") {
+                snapshot(monitor.apps, [{id: "c1", app: "browser", ip: "192.0.2.1",
+                    port: 443, proto: "TCP", state: "Established", dl: 100, ul: 10, rx: 100}]);
+                popup.openApp("browser");
+            } else {
+                popup.view = "overview";
+            }
+            verify(waitForPolish(popup.Window.window));
+            const link = focusControl("View all");
+            snapshot([], []);
+            tryVerify(() => !link.visible && !link.activeFocus);
+            const focused = popup.Window.window.activeFocusItem;
+            compare(focused.text, data.target);
+            verify(focused.visible && focused.visualFocus);
+            if (data.view === "app") {
+                keyClick(Qt.Key_Escape);
+                compare(popup.view, "apps");
+            }
         }
 
         function test_appDetailsScrollToFocusedConnection() {

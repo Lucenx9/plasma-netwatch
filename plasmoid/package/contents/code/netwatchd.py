@@ -44,6 +44,7 @@ import sys
 import threading
 import time
 from contextlib import closing, suppress
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -99,6 +100,7 @@ DEFAULT_CONFIG = {
 IDLE_EXIT = 900  # exit when no widget touched the heartbeat for 15 min
 SOCKET_BASELINE_TTL = 60
 HISTORY_FLUSH_RETRY = 5
+SHUTDOWN_BUSY_TIMEOUT_MS = 2000
 
 
 def ensure_dirs():
@@ -675,8 +677,8 @@ class DesktopIndex:
 
 def unescape_unit(s):
     # KDE escapes each UTF-8 byte in a desktop ID separately.
-    raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), s.encode("utf-8"))
-    return raw.decode("utf-8", errors="surrogateescape")
+    raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda m: bytes([int(m[1], 16)]), os.fsencode(s))
+    return os.fsdecode(raw)
 
 
 def scope_app_id(cgroup_text):
@@ -748,7 +750,7 @@ class ProcInfo:
         except OSError:
             info["cmd"] = ""
         try:
-            with open("/proc/%d/cgroup" % pid) as f:
+            with open("/proc/%d/cgroup" % pid, errors="surrogateescape") as f:
                 info["cgroup"] = f.read()
         except OSError:
             info["cgroup"] = ""
@@ -811,6 +813,29 @@ def desktop_for_scope(path, desk):
     return entry, flatpak
 
 
+def display_path(path):
+    if not path or path.isascii():
+        return path
+    return path.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="backslashreplace")
+
+
+def application_key(kind, identity):
+    # Python's sqlite3 cannot bind surrogate escapes from Linux filenames.
+    # Keep raw bytes distinct from a literal escape sequence in a UTF-8 name.
+    try:
+        identity.encode("utf-8")
+    except UnicodeEncodeError:
+        return kind + "-bytes:" + identity.encode("utf-8", errors="surrogateescape").hex()
+    return kind + ":" + identity
+
+
+def desktop_identity(entry, flatpak):
+    return application_key("app", entry["id"]), {
+        "name": display_path(entry["name"]), "icon": display_path(entry["icon"]),
+        "desktopId": display_path(entry["id"]), "flatpak": flatpak, "unknown": False,
+    }
+
+
 def identify(info, desk, unknown_mode):
     """Return (key, meta) for a process."""
     entry, flatpak = desktop_for_scope(info["cgroup"], desk)
@@ -822,8 +847,7 @@ def identify(info, desk, unknown_mode):
         entry = (desk.by_exec.get(path, desk.by_exec.get(base))
                  or desk.by_exec.get(info["comm"]) or desk.by_wmclass.get(info["comm"].lower()))
     if entry is not None:
-        return "app:" + entry["id"], {"name": entry["name"], "icon": entry["icon"], "unknown": False,
-                                      "flatpak": flatpak, "desktopId": entry["id"]}
+        return desktop_identity(entry, flatpak)
     if unknown_mode == "hide":
         return None, None
     if unknown_mode == "group":
@@ -836,8 +860,8 @@ def identify(info, desk, unknown_mode):
         script = interpreter_target(base, args)
         if script:
             name = "%s (%s)" % (name, os.path.basename(script))
-    return "exe:" + (exe or info["comm"]) + ":" + name, {"name": name, "icon": "application-x-executable",
-                                                          "unknown": True, "flatpak": flatpak}
+    key = application_key("exe", (exe or info["comm"]) + ":" + name)
+    return key, {"name": display_path(name), "icon": "application-x-executable", "unknown": True, "flatpak": flatpak}
 
 # --------------------------------------------------------------------------
 # History database
@@ -956,8 +980,7 @@ class History:
 
 
 def local_midnight(ts):
-    t = time.localtime(ts)
-    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1)))
+    return add_days(ts, 0)
 
 
 def local_hour(ts):
@@ -967,11 +990,14 @@ def local_hour(ts):
 
 def add_days(ts, n):
     t = time.localtime(ts)
-    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday + n, 0, 0, 0, 0, 0, -1)))
+    # A fresh datetime selects the first midnight when clocks repeat it.
+    midnight = datetime(t.tm_year, t.tm_mon, t.tm_mday) + timedelta(days=n)
+    return int(midnight.timestamp())
 
 
 def month_start(year, month, day=1):
-    return int(time.mktime((year + (month - 1) // 12, (month - 1) % 12 + 1, day, 0, 0, 0, 0, 0, -1)))
+    year_offset, month_index = divmod(month - 1, 12)
+    return int(datetime(year + year_offset, month_index + 1, day).timestamp())
 
 
 def cycle_bounds(now, day):
@@ -1300,8 +1326,7 @@ class Daemon:
         for cg, path in paths.items():
             entry, flatpak = desktop_for_scope(path, self.desk)
             if entry:
-                scopes[cg] = ("app:" + entry["id"], {"name": entry["name"], "icon": entry["icon"],
-                              "desktopId": entry["id"], "flatpak": flatpak, "unknown": False})
+                scopes[cg] = desktop_identity(entry, flatpak)
         self.indexed_paths = paths
         self.indexed_desktops = self.desk.loaded
         return scopes
@@ -1503,7 +1528,7 @@ class Daemon:
                 "dl": drx / dt, "ul": dtx / dt, "rx": s.rx, "tx": s.tx, "since": first,
                 "sinceApprox": first <= self.started + 1, "uid": s.uid,
                 "user": self.procs.user(s.uid) if s.uid != my_uid else None,
-                "pid": pid if info else None, "exe": info.get("exe") if info else None,
+                "pid": pid if info else None, "exe": display_path(info.get("exe")) if info else None,
                 "app": akey, "appName": meta["name"] if meta else None, "icon": meta["icon"] if meta else None,
                 "tuple": tup, "cgroup": s.cgroup if s.uid == my_uid else None,
             }
@@ -1565,7 +1590,7 @@ class Daemon:
             main = infos[0] if infos else None
             # remembered for when the app only has closed connections left
             if main:
-                meta["last"] = {"pid": main["pid"], "exe": main.get("exe"), "cmd": main.get("cmd"),
+                meta["last"] = {"pid": main["pid"], "exe": display_path(main.get("exe")), "cmd": main.get("cmd"),
                                 "comm": main["comm"], "user": self.procs.user(main["uid"]), "started": main["started"]}
             doms = sorted(self.host_today[akey].items(), key=lambda kv: -kv[1])[:5]
             apps.append({
@@ -1811,6 +1836,9 @@ class Daemon:
             self.sources.reset(disconnect=True)
             self.sample_final_interfaces()
         finally:
+            # There is no next sample to retry a busy writer. Leave time for
+            # the restart command to observe shutdown within its three seconds.
+            self.hist.db.execute(f"PRAGMA busy_timeout={SHUTDOWN_BUSY_TIMEOUT_MS}")
             self.flush()
         log("netwatchd stopped")
 

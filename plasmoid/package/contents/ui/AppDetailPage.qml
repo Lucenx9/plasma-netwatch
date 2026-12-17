@@ -238,6 +238,7 @@ ColumnLayout {
                     title: i18n("Connections")
                     link: page.conns.length ? i18n("View all") : ""
                     onLinkActivated: page.showConnections(page.a.name, page.appId)
+                    onFocusFallback: reason => page.focusBack(reason)
                     Layout.bottomMargin: Kirigami.Units.smallSpacing
                 }
                 SnapshotRepeater {

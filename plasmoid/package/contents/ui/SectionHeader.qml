@@ -10,6 +10,7 @@ RowLayout {
     property alias title: t.text
     property string link: ""
     signal linkActivated()
+    signal focusFallback(int reason)
 
     Layout.fillWidth: true
     spacing: Kirigami.Units.smallSpacing
@@ -23,6 +24,7 @@ RowLayout {
     PlasmaComponents3.ToolButton {
         id: linkButton
         visible: sh.link !== ""
+        onVisibleChanged: if (!visible && activeFocus && sh.visible) sh.focusFallback(focusReason)
         text: sh.link
         flat: true
         font: Kirigami.Theme.smallFont

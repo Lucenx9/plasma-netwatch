@@ -307,7 +307,6 @@ FocusScrollView {
             Layout.bottomMargin: page.gutter
             icon.name: "configure"
             text: i18n("Configure History…")
-            onYChanged: if (visualFocus) Qt.callLater(page.revealFocusedControl)
             onClicked: page.configure()
         }
     }
